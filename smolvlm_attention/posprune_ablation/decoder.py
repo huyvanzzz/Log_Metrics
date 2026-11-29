@@ -148,7 +148,7 @@ def incoming_visual_attention(attn, kwargs, valid, last, visual, query_limit=ATT
 
 class _PrunePrompt:
     def __init__(self, inputs, image_id, visual_count, curve, count, method, weight, per_view,
-                 attention_normalization='none', predictor=None):
+                 attention_normalization='none', predictor=None, attention_scorer=None):
         ids, mask = inputs['input_ids'], inputs['attention_mask']
         self.valid = mask.bool()
         if not bool(self.valid[:, -1].all()) or bool((self.valid[:, :-1] & ~self.valid[:, 1:]).any()):
@@ -166,6 +166,7 @@ class _PrunePrompt:
         self.per_view = per_view
         self.attention_normalization = attention_normalization
         self.predictor = predictor
+        self.attention_scorer = attention_scorer
         if method in PREDICTOR_METHODS:
             self.positions = self.valid.long().cumsum(dim=1) - 1
         self.raw = self.corrected = self.picks = self.penalties = self.kept = None
@@ -176,6 +177,8 @@ class _PrunePrompt:
             # If beam search is used, every beam starts from the same prompt.
             if self.method == 'attention_mmr':
                 self.patterns, self.raw = incoming_visual_attention(attn, kwargs, self.valid, self.last, self.visual)
+            elif self.attention_scorer is not None:
+                self.raw = self.attention_scorer(attn, kwargs, self.valid, self.last, self.visual)
             else:
                 self.raw = _visual_attention(attn, kwargs, self.valid, self.last, self.visual)
             if self.curve is not None:
@@ -278,7 +281,7 @@ class _FirstTokenStep(StoppingCriteria):
 
 @torch.inference_mode()
 def generate(model, inputs, generation, shallow, *, method=None, curve=None, count=None, weight=0.9,
-             attention_normalization='none', predictor=None):
+             attention_normalization='none', predictor=None, attention_scorer=None):
     """Run the stock cached generation path, optionally pruning after layer `shallow`."""
     if method not in (None, 'corrected', 'mmr', 'raw', *RAW_MMR_METHODS, *PREDICTOR_METHODS):
         raise ValueError(f'Unknown pruning method {method!r}')
@@ -286,6 +289,8 @@ def generate(model, inputs, generation, shallow, *, method=None, curve=None, cou
         raise ValueError('The after2 predictor requires its trained checkpoint, layer index 2 and single-beam decoding')
     if attention_normalization not in ('none', 'minmax'):
         raise ValueError('Attention normalization must be none or minmax')
+    if attention_scorer is not None and method != 'raw':
+        raise ValueError('A custom visual attention scorer requires raw top-k pruning.')
     if method is not None and len(inputs['input_ids']) > 1:
         config = generation.get('generation_config', model.native.generation_config)
         if generation.get('num_beams', config.num_beams) != 1 or generation.get('do_sample', config.do_sample):
@@ -300,7 +305,7 @@ def generate(model, inputs, generation, shallow, *, method=None, curve=None, cou
         if method is not None:
             state = _PrunePrompt(inputs, model.native.config.image_token_id, model.visual_token_len,
                                  curve, count, method, weight, model.geometry['visual_tokens_per_view'],
-                                 attention_normalization, predictor)
+                                 attention_normalization, predictor, attention_scorer)
             state.install(model.native.model.text_model.layers, shallow, hooks)
         tokens = model.generate_from_features(**inputs, **generation, stopping_criteria=[timer])
         end = timer.mark()

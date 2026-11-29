@@ -118,7 +118,7 @@ SPLINE_SMOOTHING = {
         overview = '''
 # SmolVLM Spline + MMR, MLP Top-32 and MLP + MMR at block 3
 
-Select **GPU T4 ×2**, enable Internet, and use **Save & Run All**. The notebook downloads the verified after2 `checkpoints1/predictor_best.pt` from [attention-mlp, version 1](https://www.kaggle.com/models/z332k5/attention-mlp/other/default/1) through the public API, without attaching a Kaggle Input. To use another checkpoint source, clear `PREDICTOR_KAGGLE_MODEL` and set one of the alternative sources in the first code cell.
+Use **Add Input** to attach [z332k5/attention-mlp, Other, default, version 1](https://www.kaggle.com/models/z332k5/attention-mlp/other/default/1). The notebook locates the original after2 `checkpoints1/predictor_best.pt` under `/kaggle/input` by SHA-256. Leave the checkpoint options blank to use the mounted model. Select **GPU T4 ×2**, enable Internet for the SmolVLM backbone and DriveLM data, and use **Save & Run All**.
 
 All three variants keep 32 of 384 visual tokens immediately after decoder block 3 (`layers[2]`). They run on the same 4,204 stratified DriveLM test questions with the same six-camera features, backbone, batch and FP32 greedy decoding. The two MMR variants use λ = 0.9, min–max relevance normalization and cosine redundancy from block-3 outputs.
 
@@ -130,7 +130,7 @@ The report includes paired answers, selected token indices, quality and latency 
 '''
         settings = settings.replace('KEEP_COUNTS = (32, 64)', 'KEEP_COUNTS = (32,)').replace(
             'CAMERA_BIAS_LAYERS = (2, 23)', 'CAMERA_BIAS_LAYERS = (3, 23)') + '''
-PREDICTOR_KAGGLE_MODEL = 'z332k5/attention-mlp/other/default/1'
+PREDICTOR_KAGGLE_MODEL = ''  # Optional download override. Leave blank for Add Input.
 PREDICTOR_KAGGLE_MODEL_MEMBER = 'checkpoints1/predictor_best.pt'
 PREDICTOR_KAGGLE_MODEL_SHA256 = '80b3be94ed4659c08123df290c49c330e77e1ff657f962153f62cdbfcfbc324f'
 PREDICTOR_CHECKPOINT = ''  # Optional local replacement for the pinned after2 checkpoint.
@@ -151,14 +151,19 @@ PREDICTOR_KAGGLE_SECRET = ''  # Optional Kaggle Secret name holding an API token
         run_folder = 'smolvlm-posprune-spline-vs-mlp-after3-32'
         run_options += ',\n                      predictor_checkpoint=predictor_checkpoint'
         predictor_setup = '''
-from smolvlm_attention.posprune_ablation.predictor_input import resolve_predictor_input
+from smolvlm_attention.posprune_ablation.predictor_input import resolve_mounted_predictor, resolve_predictor_input
 
-predictor_checkpoint = resolve_predictor_input(
-    work / 'predictor_input', checkpoint=PREDICTOR_CHECKPOINT, hf_repo=PREDICTOR_HF_REPO,
-    hf_revision=PREDICTOR_HF_REVISION, hf_filename=PREDICTOR_HF_FILENAME, hf_repo_type=PREDICTOR_HF_REPO_TYPE,
-    kaggle_run=PREDICTOR_KAGGLE_RUN, kaggle_file=PREDICTOR_KAGGLE_FILE, kaggle_secret=PREDICTOR_KAGGLE_SECRET,
-    kaggle_model=PREDICTOR_KAGGLE_MODEL, kaggle_model_member=PREDICTOR_KAGGLE_MODEL_MEMBER,
-    kaggle_model_sha256=PREDICTOR_KAGGLE_MODEL_SHA256)
+if any((PREDICTOR_CHECKPOINT, PREDICTOR_HF_REPO, PREDICTOR_KAGGLE_RUN, PREDICTOR_KAGGLE_MODEL)):
+    predictor_checkpoint = resolve_predictor_input(
+        work / 'predictor_input', checkpoint=PREDICTOR_CHECKPOINT, hf_repo=PREDICTOR_HF_REPO,
+        hf_revision=PREDICTOR_HF_REVISION, hf_filename=PREDICTOR_HF_FILENAME, hf_repo_type=PREDICTOR_HF_REPO_TYPE,
+        kaggle_run=PREDICTOR_KAGGLE_RUN, kaggle_file=PREDICTOR_KAGGLE_FILE, kaggle_secret=PREDICTOR_KAGGLE_SECRET,
+        kaggle_model=PREDICTOR_KAGGLE_MODEL, kaggle_model_member=PREDICTOR_KAGGLE_MODEL_MEMBER,
+        kaggle_model_sha256=PREDICTOR_KAGGLE_MODEL_SHA256)
+else:
+    predictor_checkpoint = resolve_mounted_predictor(
+        Path('/kaggle/input'), PREDICTOR_KAGGLE_MODEL_MEMBER, PREDICTOR_KAGGLE_MODEL_SHA256)
+print(f'Using predictor checkpoint {predictor_checkpoint}')
 '''
     cells = [
         cell('markdown', overview),

@@ -91,6 +91,20 @@ def _download_kaggle_model(directory, reference, member, expected_sha256):
     return target
 
 
+def resolve_mounted_predictor(input_root, member, expected_sha256):
+    """Find a mounted checkpoint by content, even if other variants share its filename."""
+    filename = PurePosixPath(member).name
+    candidates = sorted(path for path in Path(input_root).rglob(filename) if path.is_file())
+    for path in candidates:
+        with path.open('rb') as stream:
+            if file_digest(stream, 'sha256').hexdigest() == expected_sha256:
+                return path
+    if candidates:
+        raise ValueError(f'Found {len(candidates)} mounted {filename} file(s), but none matched the pinned after2 checkpoint. '
+                         'Add attention-mlp, Other, default, version 1.')
+    raise FileNotFoundError('Add the Kaggle Model z332k5/attention-mlp, Other, default, version 1 as a notebook Input.')
+
+
 def resolve_predictor_input(directory, *, checkpoint='', hf_repo='', hf_revision='', hf_filename='predictor_best.pt',
                             hf_repo_type='model', kaggle_run='', kaggle_file='predictor_best.pt', kaggle_secret='',
                             kaggle_model='', kaggle_model_member='', kaggle_model_sha256=''):
