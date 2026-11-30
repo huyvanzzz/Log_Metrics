@@ -47,7 +47,7 @@ class PredictorDataset(original.PredictorDataset):
         super().__init__(receipt, split)
 
 
-GIFT_POS_TAGS = {'NOUN', 'PROPN', 'VERB', 'ADJ', 'ADV', 'NUM'}
+GIFT_POS_TAGS = {'NOUN', 'PROPN', 'VERB', 'ADJ', 'ADV'}
 
 
 class _PosFilterMixin:

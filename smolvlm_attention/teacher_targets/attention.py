@@ -5,11 +5,71 @@ normalization and Q/K projections, without V, FFN, later blocks, or LM head.
 """
 import math
 
+import spacy
 import torch
 from transformers.models.llama.modeling_llama import rotate_half, repeat_kv
 
 from smolvlm_attention.collector import _prepare
 from smolvlm_inference.decoder import _mask
+
+GIFT_POS_TAGS = {'NOUN', 'PROPN', 'VERB', 'ADJ', 'ADV'}
+_NLP = None
+_POS_CACHE = {}
+
+
+def _get_nlp():
+    global _NLP
+    if _NLP is None:
+        _NLP = spacy.load('en_core_web_sm', disable=['ner', 'parser', 'lemmatizer'])
+    return _NLP
+
+
+def _pos_query_columns(model, batch, images, last):
+    """Select GIFT POS-tagged question token columns [B, Q] and mask [B, Q]."""
+    tokenizer = model.processor.tokenizer
+    ids = batch['input_ids']
+    eou_id = tokenizer.convert_tokens_to_ids('<end_of_utterance>')
+    if eou_id == tokenizer.unk_token_id:
+        eou_id = None
+    per_row = []
+    for i in range(ids.shape[0]):
+        start = int(images[i].max().item()) + 1
+        end = int(last[i].item()) + 1
+        row_ids = ids[i, start:end].tolist()
+        if eou_id is not None and eou_id in row_ids:
+            row_ids = row_ids[:row_ids.index(eou_id)]
+        cache_key = tuple(row_ids)
+        if cache_key not in _POS_CACHE:
+            if not row_ids:
+                _POS_CACHE[cache_key] = []
+            else:
+                q_text = tokenizer.decode(row_ids, skip_special_tokens=False)
+                doc = _get_nlp()(q_text)
+                kept_spans = [(tok.idx, tok.idx + len(tok.text))
+                              for tok in doc if tok.pos_ in GIFT_POS_TAGS]
+                enc = tokenizer(q_text, add_special_tokens=False, return_offsets_mapping=True)
+                rel = []
+                if kept_spans and 'offset_mapping' in enc and len(enc['input_ids']) == len(row_ids):
+                    for pos, (s, e) in enumerate(enc['offset_mapping']):
+                        if s < e and any(not (e <= ks or s >= ke) for ks, ke in kept_spans):
+                            rel.append(pos)
+                else:
+                    kept_words = {tok.text.lower() for tok in doc if tok.pos_ in GIFT_POS_TAGS}
+                    for pos, tid in enumerate(row_ids):
+                        if tokenizer.decode([tid]).strip().lower() in kept_words:
+                            rel.append(pos)
+                _POS_CACHE[cache_key] = rel
+        rel = _POS_CACHE[cache_key]
+        cols = [start + p for p in rel] if rel else [int(last[i].item())]
+        per_row.append(cols)
+    max_q = max(len(c) for c in per_row)
+    device = last.device
+    q_cols = torch.zeros((ids.shape[0], max_q), dtype=torch.long, device=device)
+    q_mask = torch.zeros((ids.shape[0], max_q), dtype=torch.bool, device=device)
+    for i, cols in enumerate(per_row):
+        q_cols[i, :len(cols)] = torch.tensor(cols, dtype=torch.long, device=device)
+        q_mask[i, :len(cols)] = True
+    return q_cols, q_mask
 
 
 def _finite(name, value):
@@ -63,21 +123,34 @@ def collect_teacher_log_scores(model, batch, layer_index=22):
     _finite('target layer input', hidden)
     target = layers[layer_index]
     normalized = target.input_layernorm(hidden)
-    rows = torch.arange(hidden.shape[0], device=hidden.device)
+    q_cols, q_mask = _pos_query_columns(model, batch, images, last)
     attention = target.self_attn
-    query = attention.q_proj(normalized[rows, last]).view(
-        hidden.shape[0], attention.num_heads, 1, attention.head_dim)
+    q_norm = normalized.gather(1, q_cols[..., None].expand(-1, -1, normalized.shape[-1]))
+    query = attention.q_proj(q_norm).view(
+        hidden.shape[0], q_cols.shape[1], attention.num_heads, attention.head_dim).transpose(1, 2)
     keys = attention.k_proj(normalized).view(
         hidden.shape[0], hidden.shape[1], attention.num_key_value_heads, attention.head_dim).transpose(1, 2)
     _finite('target Q', query)
     _finite('target K', keys)
     cos, sin = rotary
-    query = query * cos[rows, last][:, None, None] + rotate_half(query) * sin[rows, last][:, None, None]
+    q_cos = cos.gather(1, q_cols[..., None].expand(-1, -1, cos.shape[-1]))[:, None]
+    q_sin = sin.gather(1, q_cols[..., None].expand(-1, -1, sin.shape[-1]))[:, None]
+    query = query * q_cos + rotate_half(query) * q_sin
     keys = keys * cos[:, None] + rotate_half(keys) * sin[:, None]
     keys = repeat_kv(keys, attention.num_key_value_groups)
-    logits = (query @ keys.transpose(-2, -1)).squeeze(2) / math.sqrt(attention.head_dim)
-    # Last valid query sees all valid keys, including text and image tokens.
-    result = normalized_visual_log_probs(logits, mask, images)
+    logits = (query @ keys.transpose(-2, -1)) / math.sqrt(attention.head_dim)
+    _finite('attention logits', logits)
+    t_idx = torch.arange(hidden.shape[1], device=hidden.device)[None, None, :]
+    causal_valid = mask.bool()[:, None, :] & (t_idx <= q_cols[:, :, None])
+    masked = logits.masked_fill(~causal_valid[:, None, :, :], -torch.inf)
+    log_attention = masked - masked.logsumexp(-1, keepdim=True)
+    visual = log_attention.gather(3, images[:, None, None, :].expand(-1, attention.num_heads, q_cols.shape[1], -1))
+    mean_head_log = visual.logsumexp(1) - math.log(attention.num_heads)
+    per_query_visual = mean_head_log - mean_head_log.logsumexp(-1, keepdim=True)
+    per_query_visual = per_query_visual.masked_fill(~q_mask[..., None], -torch.inf)
+    mean_query = per_query_visual.logsumexp(1) - q_mask.sum(1).to(per_query_visual.dtype).log().unsqueeze(-1)
+    result = mean_query - mean_query.logsumexp(-1, keepdim=True)
+    _finite('teacher log probabilities', result)
     if not bool(torch.allclose(result.logsumexp(-1), torch.zeros_like(result[:, 0]), atol=2e-5, rtol=0)):
         raise FloatingPointError('teacher log probabilities are not normalized')
     return result.float().cpu()
