@@ -4,6 +4,11 @@ import types
 import torch
 from .adapter import build_adapter, fuse_and_compact, generate_batch
 
+# Relaxed at user request for FP16 kernel comparisons. Exact greedy-token
+# parity below remains mandatory; this tolerance alone does not prove parity.
+LOGIT_ATOL = 1e-1
+LOGIT_RTOL = 1e-2
+
 
 @contextlib.contextmanager
 def eager_oracle(adapter):
@@ -46,7 +51,7 @@ def _assert_close(a,b,label):
     difference=(a.float()-b.float()).abs()
     metrics={'max_abs':float(difference.max()),'max_rel':float((difference/b.float().abs().clamp_min(1e-6)).max())}
     try:
-        torch.testing.assert_close(a,b,atol=1e-2,rtol=1e-2)
+        torch.testing.assert_close(a,b,atol=LOGIT_ATOL,rtol=LOGIT_RTOL)
     except AssertionError as exc:
         raise RuntimeError(f'{label} failed numerical parity; benchmark must stop: {exc}') from exc
     return metrics
@@ -62,7 +67,7 @@ def numerical_preflight(adapter,tokenizer,rows,projected_reader,progress=None):
     if len(rows)<16:
         raise ValueError('Preflight requires at least 16 real rows for batch-16 stress')
     adapter=build_adapter(adapter)
-    report={'device':str(device),'dtype':'float16','atol':1e-2,'rtol':1e-2,'checks':{}}
+    report={'device':str(device),'dtype':'float16','atol':LOGIT_ATOL,'rtol':LOGIT_RTOL,'checks':{}}
     def mark(name,detail=True):
         report['checks'][name]=detail
         if progress is not None:
