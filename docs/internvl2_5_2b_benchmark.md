@@ -23,6 +23,7 @@ Các đường dẫn tùy chọn ở cell 2:
 | `PREPARED_INPUT=''` | Tải đúng test.jsonl đã ghim; không tải train/val |
 | `IMAGE_INPUT=''` | Tải đúng ảnh test thiếu; path local phải chứa đủ ảnh được yêu cầu |
 | `PROJECTED_CACHE_INPUT=''` | Xây/dùng lại cache mặc định; path explicit phải là cache hoàn chỉnh đã giải nén |
+| `IMAGE_DOWNLOAD_WORKERS=8` | Tám luồng tải ảnh thiếu, dùng chung backoff khi HTTP 429 |
 | `RUN_MODE='auto'` | Chạy mới, resume hoặc report theo output hiện có |
 
 Output mặc định: `/kaggle/working/internvl2_5_2b_benchmark_outputs/`.
@@ -34,6 +35,9 @@ OOM/preflight thất bại thì dừng; không tự hạ batch hoặc precision.
 
 - Tqdm hiển thị download/hash, chuẩn bị prompts, xây cache, worker preparation,
   generation từng GPU/tổng, scoring và ZIP.
+- Download ảnh dùng một thanh tổng, cập nhật theo ảnh thực sự tải xong; ẩn các
+  progress bar riêng lẻ. Repo gốc không có archive ảnh, nên mỗi ảnh vẫn là một file
+  tải riêng. Không tải thêm ảnh ngoài test và không tải lại ảnh local đã có.
 - Generation hiển thị samples/batches đã commit, quota, batch age, elapsed và ETA
   ước tính theo số generation iterations của các batch. Không cập nhật từng token.
 - Preflight/stress có thể lâu; preparation bar vẫn hiện stage/heartbeat/elapsed.

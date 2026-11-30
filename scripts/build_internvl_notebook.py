@@ -93,6 +93,7 @@ vision/projector and separately prepared training-split cache.
         PREPARED_INPUT = ''
         IMAGE_INPUT = ''
         PROJECTED_CACHE_INPUT = ''  # complete cache directory, not ZIP; blank builds once
+        IMAGE_DOWNLOAD_WORKERS = 8  # missing test images only; shared backoff on HTTP 429
         BATCH_SIZE = 16  # fixed per GPU; OOM stops, never auto-reduces
         from internvl_benchmark.workflow import resolve_mode
         MODE = resolve_mode(OUTPUT, RUN_MODE)
@@ -110,7 +111,8 @@ vision/projector and separately prepared training-split cache.
         # 4. Reuse complete projected cache, or download requested test images + project once.
         if MODE != 'report':
             from internvl_benchmark.workflow import ensure_cache
-            cache_receipt = ensure_cache(OUTPUT, artifacts, projected_input=PROJECTED_CACHE_INPUT)
+            cache_receipt = ensure_cache(OUTPUT, artifacts, projected_input=PROJECTED_CACHE_INPUT,
+                download_workers=IMAGE_DOWNLOAD_WORKERS)
             print(dict(cache=cache_receipt['path'], shape=cache_receipt['manifest']['shape']))
         ''','''
         # 5. Cache ZIP is downloadable now; benchmark completion is not required.

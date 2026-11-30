@@ -72,7 +72,7 @@ def prepare_artifacts(output,*,mode='auto',checkpoint='',prepared_input='',image
         return artifacts
 
 
-def ensure_cache(output,artifacts,*,projected_input=''):
+def ensure_cache(output,artifacts,*,projected_input='',download_workers=8):
     """Download on CPU with live tqdm, then run vision in a disposable process."""
     from .cache import validate_cache, frame_key, _resolve_images
     from .runtime import pid_alive
@@ -97,7 +97,7 @@ def ensure_cache(output,artifacts,*,projected_input=''):
             before=time.time()
             image_root=artifacts.get('image_input') or str(root/'test_images')
             # This is the sole image download pass; the child finds these local files.
-            _resolve_images(frames,artifacts.get('image_input',''),image_root)
+            _resolve_images(frames,artifacts.get('image_input',''),image_root,download_workers=download_workers)
             atomic_json(config,dict(model_dir=artifacts['model_dir'],prepared_file=artifacts['prepared_file'],
                 image_input=image_root,output_cache=str(cache),model_identity=artifacts['model_identity']))
             env=dict(os.environ,PYTHONUNBUFFERED='1',CUDA_VISIBLE_DEVICES='0')

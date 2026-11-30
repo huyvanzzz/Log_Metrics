@@ -32,3 +32,12 @@ Top-32, in an isolated worktree. No training, attention collector or extra confi
 - Fresh report/workflow imports do not import Torch.
 - Original Visualize checkout unchanged; its preexisting untracked figures4papers
   directory was not touched.
+
+## Download-performance follow-up
+
+User requested faster image preparation. The pinned dataset metadata lists 24,442
+files with no ZIP/TAR/Parquet image archive. Default image concurrency changed from
+2 to 8, with completion-order aggregate tqdm, quiet per-file bars, local reuse and
+shared HTTP 429 Retry-After backoff. The benchmark measurement policy is unchanged.
+Fresh InternVL suite including concurrency/resume/progress cases: **66 passed**,
+14.47 seconds. Download speed on Kaggle has not been measured locally.

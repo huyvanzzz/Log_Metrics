@@ -121,35 +121,91 @@ def _build_frames(path,frames,model_identity,extractor,*,geometry=(6,256,2048),s
             'signatures':{name:_signature(path/name) for name in ('manifest.json','index.json','projected.npy')}}
 
 
-def _resolve_images(frames,image_input,destination):
-    """Fetch only requested raw paths, with at most two concurrent transfers."""
-    from concurrent.futures import ThreadPoolExecutor
+def _resolve_images(frames,image_input,destination,*,download_workers=8):
+    """Fetch only missing test images; aggregate completion progress, shared 429 backoff."""
+    from concurrent.futures import ThreadPoolExecutor,as_completed
+    from collections import defaultdict
+    from email.utils import parsedate_to_datetime
+    import datetime
+    import threading
+    from requests import ConnectionError,Timeout
+    from huggingface_hub.utils import are_progress_bars_disabled,disable_progress_bars,enable_progress_bars
     from .artifacts import IMAGE_ID,IMAGE_REVISION
+    if type(download_workers) is not int or not 1<=download_workers<=32:
+        raise ValueError('IMAGE_DOWNLOAD_WORKERS must be an integer from 1 to 32')
     paths=list(dict.fromkeys(p for frame in frames for p in _paths(frame)))
     root=Path(image_input) if image_input else Path(destination)
     root.mkdir(parents=True,exist_ok=True)
-    resolved={};missing=[]
+    resolved={};missing=[];by_name=None
     for raw in paths:
         relative=raw[5:] if raw.startswith('data/') else raw
         candidates=[root/raw,root/relative]
         found=next((p for p in candidates if p.is_file()),None)
         if found is None and image_input:
-            matches=list(root.rglob(Path(raw).name))
+            if by_name is None:
+                by_name=defaultdict(list)
+                for candidate in root.rglob('*'):
+                    if candidate.is_file():by_name[candidate.name].append(candidate)
+            matches=by_name[Path(raw).name]
             if len(matches)==1:found=matches[0]
         if found is not None:resolved[raw]=found
         elif image_input:raise FileNotFoundError(f'Missing requested image: {raw}')
         else:missing.append((raw,relative))
+    if not missing:
+        print(f'Reusing {len(resolved)} local test images; no image downloads.',flush=True)
+        return resolved
+    throttle=threading.Lock();next_allowed=[0.]
+    def wait_for_server():
+        while True:
+            with throttle:delay=next_allowed[0]-time.monotonic()
+            if delay<=0:return
+            time.sleep(delay)
+    def retry_delay(exc,attempt):
+        response=getattr(exc,'response',None)
+        header=response.headers.get('Retry-After') if response is not None else None
+        if header is not None:
+            try:return max(0.,float(header))
+            except ValueError:
+                try:
+                    stamp=parsedate_to_datetime(header)
+                    if stamp.tzinfo is None:stamp=stamp.replace(tzinfo=datetime.timezone.utc)
+                    return max(0.,stamp.timestamp()-time.time())
+                except (TypeError,ValueError,OverflowError):pass
+        return float(2**attempt)
     def download(item):
         raw,relative=item
         from huggingface_hub import hf_hub_download
         for attempt in range(4):
+            wait_for_server()
             try:return raw,Path(hf_hub_download(IMAGE_ID,relative,repo_type='dataset',revision=IMAGE_REVISION,local_dir=str(root)))
-            except Exception:
-                if attempt==3:raise
-                time.sleep(2**attempt)
+            except Exception as exc:
+                response=getattr(exc,'response',None)
+                status=response.status_code if response is not None else None
+                transient=(status==429 or status is not None and 500<=status<600
+                           or status is None and isinstance(exc,(ConnectionError,Timeout,OSError)))
+                if not transient or attempt==3:raise
+                delay=retry_delay(exc,attempt)
+                if status==429:
+                    with throttle:next_allowed[0]=max(next_allowed[0],time.monotonic()+delay)
+                else:time.sleep(delay)
     from tqdm.auto import tqdm
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        for raw,path in tqdm(pool.map(download,missing),total=len(missing),desc='Requested images',unit='image'):resolved[raw]=path
+    groups=('huggingface_hub.http_get','huggingface_hub.xet_get')
+    old_bars={name:are_progress_bars_disabled(name) for name in groups}
+    for name in groups:disable_progress_bars(name)
+    try:
+        with ThreadPoolExecutor(max_workers=min(download_workers,len(missing))) as pool, \
+             tqdm(total=len(paths),initial=len(resolved),desc='Test images',unit='image') as progress:
+            progress.set_postfix(workers=min(download_workers,len(missing)),reused=len(resolved))
+            futures=[pool.submit(download,item) for item in missing]
+            try:
+                for future in as_completed(futures):
+                    raw,path=future.result();resolved[raw]=path;progress.update(1)
+            except BaseException:
+                for future in futures:future.cancel()
+                raise
+    finally:
+        for name,was_disabled in old_bars.items():
+            if not was_disabled:enable_progress_bars(name)
     return resolved
 
 def _project_native(vision,mlp,cfg,pixels):
