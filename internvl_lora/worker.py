@@ -37,7 +37,7 @@ def execute_training(config,model,inputs,*,loader_fn=None,loss_fn=None,on_progre
     local_attempt=root/'attempts'/attempt_id;local_attempt.mkdir(parents=True)
     durable_attempt=drive/'attempts'/attempt_id;durable_attempt.mkdir(parents=True)
     from .backend import inspect_environment
-    provenance=dict(attempt=attempt_id,environment=inspect_environment(),profile=profile,
+    provenance=dict(attempt=attempt_id,environment=inspect_environment(),profile=profile,backend=profile.get('backend'),
         fingerprint=config['fingerprint'],started_at=time.time(),resumed_from=str(previous) if previous else None,
         source_identity=config.get('source_identity',{}))
     probes=sorted(root.glob('preflight-*.json'))
@@ -145,7 +145,7 @@ def main():
     from .runtime import validate_run
     from .inputs import load_inputs
     from .backend import inspect_environment
-    from .model import load_training_model,native_vs_optimized
+    from .model import load_training_model,padded_preflight
     config=validate_run(read_json(args.config)); root=Path(config['output'])
     with FileLock(str(root/'training.lock'),timeout=0):
         try:
@@ -157,10 +157,8 @@ def main():
             model=load_training_model(config['artifacts']['model_dir'],backend=config['profile']['backend'],
                 checkpointing=config['profile']['checkpointing'])
             inputs=load_inputs(config['artifacts']['inputs_dir'])
-            from .data import make_loader
-            # Preflight native loss + gradients on a small real batch before any update.
-            probe=next(iter(make_loader(inputs.split('train'),config['cache_receipt'],1,shuffle=False,workers=0)))
-            preflight=native_vs_optimized(model,probe)
+            # Recheck current-GPU kernels with two distinct real lengths, including right padding.
+            preflight=padded_preflight(model,inputs.split('train'),config['cache_receipt'])
             atomic_json(root/f'preflight-{time.time_ns()}.json',dict(environment=inspect_environment(),result=preflight))
             execute_training(config,model,inputs)
         except BaseException as exc:

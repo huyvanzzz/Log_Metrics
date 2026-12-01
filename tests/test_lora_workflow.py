@@ -57,3 +57,26 @@ def test_notebook_compute_guard_is_removed_on_error(tmp_path):
             assert (tmp_path/'calibration_worker.json').is_file()
             raise RuntimeError('probe')
     assert not (tmp_path/'calibration_worker.json').exists()
+
+
+@pytest.mark.parametrize('old_backend,new_backend',[('flash_attention_2','flash_attention_2'),
+    ('flash_attention_2','sdpa'),('sdpa','flash_attention_2')])
+def test_cold_resume_prepares_current_backend(tmp_path,monkeypatch,old_backend,new_backend):
+    from internvl_lora.runtime import prepare_run,approved_profile
+    from internvl_lora.workflow import _calibrate_training
+    from test_lora_runtime import fixture_artifacts
+    import internvl_lora.backend as backend
+    artifacts=fixture_artifacts(tmp_path);cache=dict(manifest={},path='/cache')
+    profile=dict(microbatch=8,gradient_accumulation_steps=8,checkpointing=True,backend=old_backend)
+    prepare_run(tmp_path/'one',tmp_path/'drive',artifacts,cache,profile)
+    calls=[]
+    def prepare():
+        calls.append('prepare_backend')
+        return dict(backend=new_backend,environment={'gpu':'current'},verified_forward_backward=True)
+    monkeypatch.setattr(backend,'prepare_backend',prepare)
+    monkeypatch.setattr(backend,'verify_backend',lambda *a:pytest.fail('Do not blindly import the previous backend'))
+    report=_calibrate_training(tmp_path/'two',tmp_path/'drive',artifacts,cache)
+    assert calls==['prepare_backend'] and report['backend']==new_backend
+    assert report['backend_resolution']['verified_forward_backward']
+    selected=approved_profile(report,True)
+    assert selected==dict(profile,backend=new_backend)

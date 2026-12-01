@@ -35,6 +35,20 @@ def collate(rows):
             'projected':torch.from_numpy(np.stack([r['projected'] for r in rows])),
             'sample_ids':[r['sample_id'] for r in rows]}
 
+
+def preflight_batch(dataset,cache_receipt):
+    """Two shortest distinct real lengths keep the native eager oracle bounded."""
+    if len(dataset)<2:raise ValueError('Right-padding preflight needs two different sequence lengths')
+    if hasattr(dataset,'parent') and hasattr(dataset.parent,'offsets'):
+        lengths=np.diff(dataset.parent.offsets)[dataset.start:dataset.end]
+    else:
+        lengths=np.asarray([len(dataset[i]['input_ids']) for i in range(len(dataset))])
+    first=int(np.argmin(lengths));different=np.flatnonzero(lengths!=lengths[first])
+    if not len(different):raise ValueError('Right-padding preflight needs two different sequence lengths')
+    second=int(different[np.argmin(lengths[different])])
+    features=FeatureDataset(dataset,cache_receipt)
+    return collate([features[first],features[second]])
+
 def make_loader(dataset,cache_receipt,batch_size,*,epoch=0,start=0,shuffle=True,workers=2):
     if not 0<=start<=len(dataset): raise ValueError('Invalid committed sample cursor')
     if batch_size<=0 or workers<0: raise ValueError('Invalid loader settings')

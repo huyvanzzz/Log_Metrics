@@ -28,7 +28,7 @@ def test_optimizer_boundary_resume_equals_continuous(tmp_path):
     from internvl_lora.worker import execute_training
     def config(name):
         return dict(output=str(tmp_path/name),drive=str(tmp_path/(name+'-drive')),fingerprint='same',
-            profile=dict(microbatch=32,gradient_accumulation_steps=2),cache_receipt={},
+            profile=dict(microbatch=32,gradient_accumulation_steps=2,backend='flash_attention_2'),cache_receipt={},
             artifacts=dict(inputs_receipt=dict(counts=dict(train=65))))
     torch.manual_seed(123); a=Tiny(); initial={k:v.clone() for k,v in a.state_dict().items()}
     torch.manual_seed(99)
@@ -43,7 +43,7 @@ def test_optimizer_boundary_resume_equals_continuous(tmp_path):
     (Path(c['output'])/'stop.json').unlink()
     # Simulate a different process and RNG state; checkpoint must restore both.
     b=Tiny(); torch.manual_seed(999)
-    cold=dict(c,output=str(tmp_path/'new-colab-local'))
+    cold=dict(c,output=str(tmp_path/'new-colab-local'),profile=dict(c['profile'],backend='sdpa'))
     resumed=execute_training(cold,b,Inputs(),loader_fn=loader,loss_fn=loss,
         adapter_loader=lambda m,p:m.load_state_dict(torch.load(p/'adapter.pt',weights_only=True)))
     assert full['step']==resumed['step']==4
@@ -52,6 +52,7 @@ def test_optimizer_boundary_resume_equals_continuous(tmp_path):
     assert len(attempts)==2
     assert all((p/'environment.json').is_file() for p in attempts)
     import json
+    assert {json.loads((p/'environment.json').read_text())['backend'] for p in attempts}=={'flash_attention_2','sdpa'}
     steps=[]
     for file in (Path(c['drive'])/'attempts').rglob('training.jsonl'):
         steps.extend(json.loads(line)['step'] for line in file.read_text().splitlines())

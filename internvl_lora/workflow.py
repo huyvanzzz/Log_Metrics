@@ -139,13 +139,14 @@ def _calibrate_training(output,drive,artifacts,receipt):
             model=artifacts['model_identity'],cache=receipt['manifest'],sources=measurement_sources(),versions=versions())
         if any(old['measurement'].get(k)!=v for k,v in expected.items()):
             raise ValueError('Existing Drive run identity differs; refusing a new calibration over that run')
-        from .backend import verify_backend,inspect_environment
-        verify_backend(old['profile']['backend'])
-        selected=dict(old['profile'],passed=True)
-        return dict(backend=selected['backend'],selected=selected,environment=inspect_environment(),
+        from .backend import prepare_backend
+        backend=prepare_backend()
+        selected=dict(old['measurement']['profile'],backend=backend['backend'],passed=True)
+        return dict(backend=backend['backend'],selected=selected,environment=backend['environment'],
+                    backend_resolution=backend,
                     resumed_profile=True,selection='existing run; microbatch/GAS preserved')
     from .backend import prepare_backend
-    from .model import load_training_model,native_vs_optimized
+    from .model import load_training_model,padded_preflight
     from .inputs import load_inputs
     from .data import make_loader
     from .calibration import calibrate
@@ -164,7 +165,7 @@ def _calibrate_training(output,drive,artifacts,receipt):
         def __getitem__(self,index):return data[longest[index]]
     def factory(size):return next(iter(make_loader(LongBatch(),receipt,size,shuffle=False,workers=0)))
     try:
-        preflight=native_vs_optimized(model,factory(1))
+        preflight=padded_preflight(model,data,receipt)
         report=calibrate(model,factory,Path(output)/'calibration.json')
         report.update(native_preflight=preflight,backend_resolution=backend)
         atomic_json(Path(output)/'calibration.json',report)

@@ -54,3 +54,17 @@ def test_iterator_does_not_consume_training_rng():
     actual=torch.nn.functional.dropout(torch.ones(50),p=.05,training=True)
     assert torch.equal(actual,expected)
     del iterator
+
+
+def test_preflight_uses_two_short_distinct_lengths_and_right_padding(monkeypatch):
+    from internvl_lora.data import preflight_batch
+    import internvl_lora.cache
+    monkeypatch.setattr(internvl_lora.cache,'open_cache',lambda _:np.zeros((4,6,1,3),dtype=np.float16))
+    dataset=[dict(sample_id=str(i),input_ids=np.ones(n,dtype=np.int64),labels=np.array([-100]*(n-1)+[7]),
+        image_positions=np.arange(6),feature_index=i) for i,n in enumerate([20,8,10,8])]
+    batch=preflight_batch(dataset,{})
+    assert batch['sample_ids']==['1','2']  # Keep native eager probe small, while genuinely testing padding.
+    assert batch['attention_mask'].sum(-1).tolist()==[8,10]
+    assert batch['attention_mask'][0,-2:].tolist()==[0,0]
+    with pytest.raises(ValueError,match='different'):
+        preflight_batch([dataset[1],dataset[3]],{})

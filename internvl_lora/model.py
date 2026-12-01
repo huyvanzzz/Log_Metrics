@@ -190,3 +190,13 @@ def native_vs_optimized(model,batch,*,rtol=.02,atol=.002):
         for p,g in zip(trainables,saved_grads): p.grad=g
         torch.set_rng_state(rng)
         if cuda is not None: torch.cuda.set_rng_state_all(cuda)
+
+
+def padded_preflight(model,dataset,cache_receipt):
+    from .data import preflight_batch
+    batch=preflight_batch(dataset,cache_receipt)
+    lengths=batch['attention_mask'].sum(-1).tolist()
+    if len(lengths)!=2 or lengths[0]==lengths[1]:
+        raise ValueError('Native preflight must exercise real right padding')
+    result=native_vs_optimized(model,batch)
+    return dict(result,batch_size=2,sequence_lengths=lengths,right_padding_verified=True)

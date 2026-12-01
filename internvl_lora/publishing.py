@@ -334,14 +334,22 @@ def preflight_publish(handle):
     """Read Kaggle Secrets before any large source downloads; never log values."""
     owner, _, version = _handle(handle)
     if version: raise PublishError('Publish requires an unversioned handle')
-    try:
-        from kaggle_secrets import UserSecretsClient
-        secrets = UserSecretsClient()
-        for name in ('KAGGLE_USERNAME', 'KAGGLE_KEY'):
-            if not os.environ.get(name): os.environ[name] = secrets.get_secret(name)
-    except Exception:
-        if not (os.environ.get('KAGGLE_API_TOKEN') or (os.environ.get('KAGGLE_USERNAME') and os.environ.get('KAGGLE_KEY'))):
-            raise PublishError('Kaggle Secrets credentials are missing') from None
+    def ready():
+        return bool(os.environ.get('KAGGLE_API_TOKEN') or (os.environ.get('KAGGLE_USERNAME') and os.environ.get('KAGGLE_KEY')))
+    if not ready():
+        try:
+            from kaggle_secrets import UserSecretsClient
+            secrets=UserSecretsClient()
+        except Exception:
+            secrets=None
+        if secrets is not None:
+            for name in ('KAGGLE_API_TOKEN','KAGGLE_USERNAME','KAGGLE_KEY'):
+                if not os.environ.get(name):
+                    try:value=secrets.get_secret(name)
+                    except Exception:continue  # Missing optional credentials must not hide the other mechanism.
+                    if value:os.environ[name]=value
+                if ready():break
+        if not ready():raise PublishError('Kaggle Secrets credentials are missing') from None
     api, authenticated_owner = authenticate_publisher()
     if owner != authenticated_owner: raise PublishError('Kaggle publisher owner mismatch')
     preflight_dataset(api, handle)

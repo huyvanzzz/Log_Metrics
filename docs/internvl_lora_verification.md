@@ -55,3 +55,29 @@ reservation for the production LoRA size; measured throughput is still not known
 Before full training, the notebook presents the actual hardware profile and
 requires the user's explicit profile approval as specified in the accepted plan.
 No source commit, push, merge or worktree deletion was performed.
+
+## Follow-up: cold resume and execution backend
+
+External review identified two real resume defects: a fresh runtime attempted to
+import the old backend without preparing it, and backend was part of the semantic
+profile hash. Both were reproduced by failing regression tests before correction.
+
+- Each cold resume now calls `prepare_backend()` for the current runtime.
+- Semantic profile locks microbatch, GAS and checkpointing; backend is an
+  execution choice recorded per attempt, outside the training fingerprint.
+- Regression tests cover FA2 → SDPA and SDPA → FA2, unchanged checkpoint identity
+  and optimizer/cursor restoration, while batch/GAS/checkpointing changes fail.
+- A live worker's backend cannot be changed underneath that attempt.
+- Both native preflights use two short real samples of distinct lengths, checking
+  right padding. This is verified against the real native tiny model on CPU;
+  current-GPU kernel parity remains a runtime gate.
+- Notebook wait now displays a separate validation batch progress bar.
+- Publishing reads either `KAGGLE_API_TOKEN` or the username/key pair from Secrets;
+  tests cover optional missing secrets and ensure values are not printed.
+- New notebooks were regenerated; existing benchmark inference remains unchanged.
+
+Final follow-up suite: **196 passed, 6 warnings in 67.92 seconds** using
+`python -m pytest tests -q`. Compile checks and `git diff --check` passed.
+No GPU run, live publishing or source push occurred during this fix.
+Earlier-source runs remain source-locked; no existing fingerprint or checkpoint
+manifest is silently rewritten to permit a code-version migration.

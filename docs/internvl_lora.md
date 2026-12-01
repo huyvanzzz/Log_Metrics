@@ -7,8 +7,9 @@ benchmark experiments and their reference-length timing quotas are unchanged.
 ## 1. Build the cache on Kaggle
 
 Open [the cache notebook](../notebooks/kaggle_internvl2_5_2b_projected_cache.ipynb).
-Enable **Internet + T4 x2**. Add Secrets `KAGGLE_USERNAME` and `KAGGLE_KEY` and grant
-the notebook access. Set `DATASET_HANDLE` to your own `owner/dataset-slug`.
+Enable **Internet + T4 x2**. Add Secret `KAGGLE_API_TOKEN`, or the pair
+`KAGGLE_USERNAME` and `KAGGLE_KEY`, and grant the notebook access. Set
+`DATASET_HANDLE` to your own `owner/dataset-slug`.
 Other source paths may stay empty; they use pinned HF artifacts.
 
 Run cells in order. The notebook validates full prepared splits, downloads only
@@ -62,7 +63,9 @@ Base language weights are BF16; adapters and optimizer states are FP32.
 
 Only answer/EOS labels are supervised. The vocabulary head receives selected
 prediction hidden states, rather than logits for all 1,536 visual positions.
-Native loss and LoRA-gradient preflight must pass before a full run.
+Native loss and LoRA-gradient preflight must pass before a full run. Both initial
+calibration and worker preflight use two short real examples of different lengths,
+so right padding is tested against the native eager oracle on the current GPU.
 
 Loss matches the selected 256M policy: mean token CE within each microbatch,
 then mean across actual microbatches in the accumulation window, including its
@@ -75,7 +78,8 @@ is never used for optimizer updates or selecting best.
 
 ## 3. Progress and safe resume
 
-Wait cells show tqdm with elapsed/ETA and committed progress. Interrupting wait
+Wait cells show tqdm with elapsed/ETA and committed progress, including a separate
+validation batch bar for each epoch. Interrupting wait
 leaves workers alive; rerun wait to reconnect. Pull refuses live workers.
 Use the separate optional stop control to request checkpoint-and-stop at an
 optimizer boundary; it is disabled during Run All.
@@ -87,8 +91,14 @@ recent resume checkpoints are retained, separately from best adapter. An abrupt
 session loss replays work since the last completed Drive checkpoint.
 
 To resume, use the same source/library versions, data, `DRIVE_RUN`, microbatch/GAS
-and profile. New local paths are allowed. Hardware/backend checks run again;
-GPU changes are recorded, without promising bitwise cross-GPU equivalence.
+and checkpointing policy. New local paths are allowed. Each new session prepares
+its backend again (including an exact official wheel attempt where applicable).
+Verified `flash_attention_2` and `sdpa` are execution choices: switching between
+them does not change the semantic training fingerprint or checkpoint identity.
+Actual GPU/backend are recorded in each attempt's `environment.json`, without
+promising bitwise cross-GPU/backend equivalence.
+Runs created by earlier source versions remain source-locked: this fix does not
+silently rewrite old fingerprints or checkpoint manifests to bypass that check.
 Never edit fingerprints to bypass compatibility errors.
 
 ## 4. Optional quality test and export

@@ -159,6 +159,21 @@ def test_checkpoint_saves_only_adapter_without_base_config_network(tiny_native,t
     best=save_best_adapter(model,tmp_path/'best',fingerprint='x',epoch=1,validation_loss=1.)
     assert all('lora_' in name for name in load_file(str(best/'adapter_model.safetensors')))
 
+
+def test_padded_preflight_runs_native_oracle_on_distinct_real_lengths(tiny_native,monkeypatch):
+    import numpy as np
+    import internvl_lora.cache
+    from internvl_lora.model import padded_preflight
+    model=adapter_fixture(tiny_native)
+    source=native_batch();rows=[]
+    for i,n in enumerate([5,3]):
+        rows.append(dict(sample_id=str(i),input_ids=source['input_ids'][i,:n].numpy(),
+            labels=source['labels'][i,:n].numpy(),image_positions=np.array([0]),feature_index=i))
+    monkeypatch.setattr(internvl_lora.cache,'open_cache',lambda _:np.zeros((2,1,32),dtype=np.float16))
+    result=padded_preflight(model,rows,{})
+    assert result['right_padding_verified'] and result['adapter_gradients_verified']
+    assert result['batch_size']==2 and result['sequence_lengths']==[3,5]
+
 def test_full_native_geometry_has_120_targets_and_31457280_lora_parameters(tiny_native,monkeypatch):
     from peft import LoraConfig,get_peft_model
     from internvl_lora.model import TARGETS

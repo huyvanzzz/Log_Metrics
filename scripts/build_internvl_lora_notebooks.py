@@ -61,7 +61,8 @@ def make_notebooks():
     cache=notebook('''# InternVL2.5-2B: all-split frozen projected cache
 
 Enable Internet and **T4 x2**, push branch `internvl2-5-2b-benchmark`.
-Add Kaggle Secrets **KAGGLE_USERNAME** and **KAGGLE_KEY** and allow this notebook access.
+Add Kaggle Secret **KAGGLE_API_TOKEN**, or **KAGGLE_USERNAME + KAGGLE_KEY**,
+and allow this notebook access.
 Set DATASET_HANDLE once to your own `owner/dataset-slug` before running.
 
 Full source splits: 341,381 train / 19,785 val / 16,817 test questions.
@@ -136,7 +137,9 @@ Cache download is deferred until cell 5 so changing runtime does not discard a l
 set APPROVE_PROFILE=True in cell 7. The notebook deliberately stops there until you approve.
 After starting, batch/GAS stay fixed; OOM stops instead of changing the objective.
 Rerunning wait reconnects. Stop command is provided separately and is off by default.
-Resume uses the same DRIVE_RUN; source/library/data/profile mismatch is rejected.
+Resume uses the same DRIVE_RUN and fixed batch/GAS/checkpointing. Each fresh session
+prepares its own verified backend; FA2/SDPA may change without changing run identity.
+Source/library/data/semantic-profile mismatches are rejected.
 
 RUN_TEST=False by default: optional test is greedy natural-EOS <=512 tokens,
 using **best validation-loss adapter**, then corpus BLEU/METEOR/ROUGE-L/CIDEr.
