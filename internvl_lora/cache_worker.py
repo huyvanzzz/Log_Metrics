@@ -32,15 +32,20 @@ def resolve_images(frames,image_input,destination,download_workers=8,*,feature_b
             with path.open('rb') as f:actual=hashlib.file_digest(f,'sha256').hexdigest()
             return actual==expected
         data=path.read_bytes();return hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==meta.blob_id
-    missing=[n for n in set(mapping.values()) if not valid(root/n,metadata[n])]
+    from tqdm.auto import tqdm
+    unique_names=sorted(set(mapping.values()))
+    with ThreadPoolExecutor(max_workers=min(16,max(1,len(unique_names)))) as verify_pool:
+        checked=list(tqdm(verify_pool.map(lambda n:(n,valid(root/n,metadata[n])),unique_names),total=len(unique_names),desc='Verify images',unit='img'))
+    missing=[n for n,ok in checked if not ok]
     if image_input and missing:raise ValueError('Local image metadata mismatch: '+missing[0])
     required=sum(metadata[n].size for n in missing)
     if feature_directory is not None and Path(feature_directory).stat().st_dev==root.stat().st_dev:required+=feature_bytes
     if shutil.disk_usage(root).free<required:raise OSError('Insufficient image/cache filesystem space')
+    if not missing:return {raw:root/name for raw,name in mapping.items()}
     disable_progress_bars()
     import threading
     stop=threading.Event()
-    total_images=len(set(mapping.values()));already_valid=total_images-len(missing);completed=0
+    total_images=len(unique_names);already_valid=total_images-len(missing);completed=0
     def download(name):
         if stop.is_set():return None
         try:
@@ -58,11 +63,10 @@ def resolve_images(frames,image_input,destination,download_workers=8,*,feature_b
             if retry_after is not None:details.append(f'Retry-After={retry_after}')
             details.append(f'{type(exc).__name__}: {exc}')
             raise RuntimeError('; '.join(details)) from None
-    from tqdm.auto import tqdm
     pool=ThreadPoolExecutor(max_workers=download_workers)
     futures=[pool.submit(download,n) for n in missing]
     try:
-        for f in tqdm(as_completed(futures),total=len(missing),desc='HF images'):
+        for f in tqdm(as_completed(futures),initial=already_valid,total=total_images,desc='HF images',unit='img'):
             if f.result() is not None:completed+=1
     except Exception as exc:
         stop.set()
