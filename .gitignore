@@ -5,10 +5,8 @@
 __pycache__/
 *.pyc
 
-# Frontend
-frontend/node_modules/
-frontend/dist/
-frontend/.cache/
+# Preserved local artifacts are never removed by repository cleanup.
+node_modules/
 
 # OS files
 Thumbs.db
@@ -29,3 +27,12 @@ smolvlm_prompt_attention_outputs/
 smolvlm_topk_benchmark_outputs/
 smolvlm_combined_visual_attention_outputs/
 smolvlm_combined_topk_outputs/
+
+# InternVL local/Kaggle artifacts and exports.
+internvl2_5_2b_benchmark_outputs*/
+projected_cache/
+test_images/
+*.zip
+internvl_lora_outputs*/
+internvl_lora_cache/
+*.copying

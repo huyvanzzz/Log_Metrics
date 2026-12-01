@@ -1,4 +1,4 @@
-"""Standard-library-only Git setup, embedded verbatim in both Kaggle notebooks."""
+"""Standard-library-only InternVL Git setup, embedded in the Kaggle notebook."""
 import hashlib
 import importlib
 import importlib.util
@@ -12,27 +12,41 @@ import zipfile
 
 
 def ensure_no_workers(output_roots):
-    for name in ('smolvlm_attention.runtime', 'smolvlm_attention.generated_runtime',
-                 'dinov2_attention.runtime', 'smolvlm_probing.runtime',
-                 'smolvlm_attention.sample_runtime', 'smolvlm_topk_benchmark.runtime',
-                 'smolvlm_attention.combined_runtime', 'smolvlm_combined_topk.runtime'):
+    runtime_names = ('internvl_benchmark.runtime', 'internvl_benchmark.workflow',
+                     'internvl_lora.runtime', 'internvl_lora.cache')
+    for name in runtime_names:
         module = sys.modules.get(name)
         if module is not None and any(process.poll() is None for process in getattr(module, '_PROCESSES', {}).values()):
             raise RuntimeError('A measurement worker is still running. Wait for it to finish before pulling source.')
-    # The canonical probing output is shared by all notebooks. Also inspect it
-    # after a kernel restart, when the new runtime is no longer in sys.modules.
-    roots = set(map(Path, output_roots)) | {Path('/kaggle/working/smolvlm_probing_outputs'),
-                                          Path('/kaggle/working/smolvlm_prompt_attention_outputs'),
-                                          Path('/kaggle/working/smolvlm_topk_benchmark_outputs'),
-                                          Path('/kaggle/working/smolvlm_topk_benchmark_outputs_batch64'),
-                                          Path('/kaggle/working/smolvlm_topk_benchmark_outputs_batch64_two_waves'),
-                                          Path('/kaggle/working/smolvlm_combined_visual_attention_outputs'),
-                                          Path('/kaggle/working/smolvlm_combined_topk_outputs')}
+    # Include custom output directories from loaded runtimes and sibling runs
+    # after kernel restart. No measurement package needs importing before pull.
+    roots = set(map(Path, output_roots)) | {Path('/kaggle/working/internvl2_5_2b_benchmark_outputs'),
+        Path('/kaggle/tmp/internvl_lora_cache'), Path('/content/internvl_lora_outputs')}
+    for root in list(roots):
+        if root.parent.exists():
+            roots.update(p.parent for p in root.parent.glob('*/worker[01].json'))
+            roots.update(p.parent for p in root.parent.glob('*/cache_worker.json'))
+            roots.update(p.parent for p in root.parent.glob('*/train_worker.json'))
+            roots.update(p.parent for p in root.parent.glob('*/cache_worker[01].json'))
+            roots.update(p.parent for p in root.parent.glob('*/calibration_worker.json'))
+            roots.update(p.parent for p in root.parent.glob('*/test_worker.json'))
     for root in roots:
-        paths = list((Path(root) / 'logs').glob('*.pid.json'))
-        paths += list((Path(root) / 'benchmark' / 'logs').glob('*.pid.json'))
+        paths = list(root.glob('worker[01].json'))
+        paths += list(root.glob('cache_worker.json'))
+        paths += list(root.glob('train_worker.json')) + list(root.glob('cache_worker[01].json'))
+        paths += list(root.glob('calibration_worker.json')) + list(root.glob('test_worker.json'))
         for path in paths:
-            pid = json.loads(path.read_text(encoding='utf-8'))['pid']
+            pid = int(json.loads(path.read_text(encoding='utf-8'))['pid'])
+            if pid <= 0:
+                raise RuntimeError(f'Invalid worker PID in {path}; inspect the record before pulling.')
+            process = next((getattr(sys.modules[name], '_PROCESSES', {}).get(pid)
+                            for name in runtime_names if name in sys.modules
+                            and pid in getattr(sys.modules[name], '_PROCESSES', {})), None)
+            if process is not None and process.poll() is not None:
+                continue
+            procstat = Path(f'/proc/{pid}/stat')
+            if procstat.exists() and procstat.read_text().rsplit(')', 1)[-1].split()[0] == 'Z':
+                continue
             try:
                 os.kill(pid, 0)
             except (OSError, ProcessLookupError):
@@ -40,7 +54,7 @@ def ensure_no_workers(output_roots):
             raise RuntimeError(f'A measurement worker PID {pid} may still be running ({path}). Finish it before pulling.')
 
 
-def sync_source(repository, branch, directory, packages=('smolvlm_inference', 'smolvlm_attention')):
+def sync_source(repository, branch, directory, packages=('internvl_benchmark',)):
     directory = Path(directory).resolve()
     def git(*args):
         return subprocess.check_output(['git', '-C', str(directory), *args], text=True).strip()
@@ -73,7 +87,7 @@ def sync_source(repository, branch, directory, packages=('smolvlm_inference', 's
     return dict(commit=git('rev-parse', 'HEAD'), sha256=hashlib.sha256(buffer.getvalue()).hexdigest())
 
 
-def activate_source(directory, packages=('smolvlm_inference', 'smolvlm_attention')):
+def activate_source(directory, packages=('internvl_benchmark',)):
     directory = Path(directory).resolve()
     for package in packages:
         for path in (directory / package).glob('*.py'):

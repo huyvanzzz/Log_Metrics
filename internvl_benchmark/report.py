@@ -14,7 +14,7 @@ from .store import atomic_json, atomic_jsonl, digest, identity, read_json, read_
 def score_rows(rows,expected_count):
     """Use the established caption scorer policy, with metric-stage progress."""
     import math
-    from smolvlm_topk_benchmark.scoring import _identity, _meteor, _meteor_text
+    from .scoring import _identity, _meteor, _meteor_text
     from pycocoevalcap.bleu.bleu import Bleu
     from pycocoevalcap.rouge.rouge import Rouge
     from pycocoevalcap.cider.cider import Cider
@@ -85,13 +85,13 @@ def report_run(config_path,*,score_fn=None):
     if len(rows)!=config['count']:raise ValueError('Input coverage mismatch')
     score_fn=score_fn or score_rows
     if score_fn is score_rows:
-        from smolvlm_topk_benchmark.scoring import _identity
+        from .scoring import _identity
         scorer_identity=_identity()
     else:
         scorer_identity={'fixture':getattr(score_fn,'__name__','injected')}
     scoring_fingerprint=identity(dict(scorer=scorer_identity,
         implementation=inspect.getsource(score_fn),
-        shared_scorer_sha256=digest(Path(__file__).resolve().parents[1]/'smolvlm_topk_benchmark/scoring.py')))
+        shared_scorer_sha256=digest(Path(__file__).with_name('scoring.py'))))
     summary=dict(model='OpenGVLab/InternVL2_5-2B',fingerprint=config['fingerprint'],
         source_commit=config.get('source_commit'),count=len(rows),configs={},
         interpretation='Pretrained checkpoint with reference-derived forced output lengths; timing experiment, not natural-EOS accuracy.')

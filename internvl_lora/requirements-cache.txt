@@ -1,0 +1,4 @@
+# Vision/projector extraction and Dataset publishing only; preserve CUDA Torch.
+-r ../internvl_benchmark/requirements.txt
+kaggle==2.2.5
+kagglehub==1.0.3

@@ -39,7 +39,7 @@ def setup_cell():
     helper=(ROOT/'scripts/kaggle_source_setup.py').read_text(encoding='utf-8')
     tail='''\
         ensure_no_workers([OUTPUT])
-        PACKAGES = ('internvl_benchmark', 'smolvlm_topk_benchmark')
+        PACKAGES = ('internvl_benchmark',)
         SOURCE_IDENTITY = sync_source(SOURCE_REPOSITORY, SOURCE_BRANCH, SOURCE, packages=PACKAGES)
         import importlib.metadata
         CUDA_PACKAGES = {name:importlib.metadata.version(name) for name in ('torch', 'torchvision')}

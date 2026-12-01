@@ -1,0 +1,3569 @@
+{
+  "root": "D:\\AD\\Visualize-InternVL2_5-2B",
+  "commit": "3c52cb3e8449c0dcb08b3d872d55e6edeb281717",
+  "inventory": [
+    {
+      "path": ".gitattributes",
+      "action": "keep",
+      "destination": ".gitattributes",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "18d2a370ce1c99c8f464ea95c0fffebe8001903d076deac3b1f64f6b652c4128"
+    },
+    {
+      "path": ".gitignore",
+      "action": "keep",
+      "destination": ".gitignore",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "6b9fcf8191e7c5deea45e40d599c54185e22ca73ff7c453cd31507b8ff671be9"
+    },
+    {
+      "path": "Log/Base/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "0d46d221ff3010c82533f1d6feef81a987a07598db5bdde528d44a401cb408e9"
+    },
+    {
+      "path": "Log/Base/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "8d8d734b5985fcf803b5b1e727f4929595abd3fa410cf109472ebf9166b7ea71"
+    },
+    {
+      "path": "Log/Base/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "6b4898145cbdc0ce7f856749c07f3c68d04efdbcf577426ab2a462ae919cf742"
+    },
+    {
+      "path": "Log/Base/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "422524f2202275db3fe2b629a6ce3231c608a006643d67e63755f1da47e3b2c0"
+    },
+    {
+      "path": "Log/Cola_vla/finetune_only_fix_token/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "ac059a2560f0e0f460712facb5fb108116ba66d444d010844d761c42bc9d8046"
+    },
+    {
+      "path": "Log/Cola_vla/finetune_only_fix_token/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "6aa4fc7f66dcbac0f5924ee8c462d340a346b131f3918e344d0d089c8a54dbee"
+    },
+    {
+      "path": "Log/Cola_vla/finetune_only_fix_token/predictions1.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "f6271a7bf6aebcc36d6d6dd781c56936a432da36014a72be1a2efe89f7b28a15"
+    },
+    {
+      "path": "Log/Cola_vla/finetune_only_fix_token/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "a6212e109d952e39bab7855230890a2db990e69ef5d4d36f6c4aadbab0550d34"
+    },
+    {
+      "path": "Log/Cola_vla/finetune_only_fix_token/train_progress1.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "ab1718e55e6bfacde7a53414b00659f9c078a42a62530596347bd531fe50bf41"
+    },
+    {
+      "path": "Log/Cola_vla/layernorm_2đầu/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "84ae168bbde8c68f2bc52635991fc6e18322b486896eae89f0b6aea7130ff69a"
+    },
+    {
+      "path": "Log/Cola_vla/layernorm_2đầu/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "5244a797edfae24cd5a9c0a92a92a12d32e4d1d4771e5d26edb98126524e56e8"
+    },
+    {
+      "path": "Log/Cola_vla/layernorm_2đầu/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "bd5b094a8805e30577ccc1661d5687317bb8b9ae5b38512c37d1345c9a919029"
+    },
+    {
+      "path": "Log/Cola_vla/layernorm_2đầu/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "8ed69608a7c5f2f622755ff8a6be0504f4db647599b79dc3799bd3360b20a7e2"
+    },
+    {
+      "path": "Log/Cola_vla/layernorm_2đầu/train_progress1.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "449aff7a3c5a4924b0c440605f971857d13a90da7af3a3b9d65556da0e13d421"
+    },
+    {
+      "path": "Log/Cola_vla/router_49/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "c9680662b0e9a11b559a71e653af28fa77269f01611ce18a0970d127fb5ed4c3"
+    },
+    {
+      "path": "Log/Cola_vla/router_49/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "16be62cbb9f43acfe5a7956fc7ff73e8c300ee81598d243d3b5fd680c8f9464c"
+    },
+    {
+      "path": "Log/Cola_vla/router_49/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "c9a54275219d6642f3128760d13cc60d3aff0c5bc86e6763aa94caeadfda5aad"
+    },
+    {
+      "path": "Log/Cola_vla/router_49/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "2bdde4031734be7d5602ffb6a74434dd3ad5092a270a56b88790f02e1b5a4843"
+    },
+    {
+      "path": "Log/Cola_vla/router_49/train_progress1.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "a6f9d0128e40b8bf67d7a12b48434b86c646ae1c49c3f80d8e05755f0d615186"
+    },
+    {
+      "path": "Log/Cola_vla/router_49/train_progress2.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "a78248db3d57ee93682a11a67e95173997e3890a97257a907f29bcb3e07de5a2"
+    },
+    {
+      "path": "Log/Cola_vla/router_98/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "441616940e446171ea4d68c5d95064ac6bc1b88fc9c755dd9a64b14d9b99f1b5"
+    },
+    {
+      "path": "Log/Cola_vla/router_98/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "7a9849e167aa26979b83ac2cd3ac76750f988fa443506c447caf96ff82e4fb43"
+    },
+    {
+      "path": "Log/Cola_vla/router_98/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "4ddf1fd2b0a748ca76398f5b6501c598816c29c3c6a009c1f16c6b1a709a94f4"
+    },
+    {
+      "path": "Log/Cola_vla/router_98/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "4cab9b169b69879f14400d3885bc407af4aec73c17cfb93d5840822c0281eadb"
+    },
+    {
+      "path": "Log/Cola_vla/router_98/train_progress1.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "07ceff386f10aa63bd41d69423fdce4926709d0c627d79baa87f1a56fece1b74"
+    },
+    {
+      "path": "Log/Cola_vla/vsa_layernorm_topk/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "6e12bff2abba1d25573f24ec28c2aa0190cb139b0d3fbb7e5d356c6ab0b4cc3a"
+    },
+    {
+      "path": "Log/Cola_vla/vsa_layernorm_topk/metrics (8).json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "13f72f4c9e18fa004b03520cf614ea2dc9ffa35f3df36eea7adb61c758220326"
+    },
+    {
+      "path": "Log/Cola_vla/vsa_layernorm_topk/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "68d41a7d39adc64b1bfd163e7bedb64d4f1b95c0c093fc558966f427d88686d7"
+    },
+    {
+      "path": "Log/Cola_vla/vsa_layernorm_topk/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "0909f88f03beb31bfe08d23a607355c05149bfd7ecd6d3612ddc9f919dd07fde"
+    },
+    {
+      "path": "Log/Cola_vla/vsa_layernorm_topk/train_progress (16).jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "33ca4a63be0c3ecdcb7c2dfe355f75cb0af6513cb188cd83830de290b5ff465e"
+    },
+    {
+      "path": "Log/EM_VLM4AD/Adapter/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "f535f14db85f31cdc58e7032c0f2ecf5af60d1acf525cd0661af9a896de0fed3"
+    },
+    {
+      "path": "Log/EM_VLM4AD/Adapter/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "4238814977f5c650a46e12f451a76cb5a2c8f875b89a2feb1c1b0da4bcc545b0"
+    },
+    {
+      "path": "Log/EM_VLM4AD/Adapter/train_progress-6.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "6d7526da7d047597ef002e256593f9fbe517d321a8e0cf67ed7fe07d1c01eb61"
+    },
+    {
+      "path": "Log/EM_VLM4AD/Adapter/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "c69b13cbd35e0e833ccbc6f31c7eb21ed9970c071face913be9af7023082c9a0"
+    },
+    {
+      "path": "Log/EM_VLM4AD/Adapter/train_progress1.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "7cf466d019cf307483be4fff4d1c08c373b3a7a482af8b908a17ef101941aa48"
+    },
+    {
+      "path": "Log/EM_VLM4AD/Base/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "aae4e7ced47a7df5cbb8806d0170dede708622d80dbebc735a35ca0e8893d6ea"
+    },
+    {
+      "path": "Log/EM_VLM4AD/Freeze/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "19e7c94d8b9e9c1f625d354e4a60e496a8f814a1a1446c9feb0eb4ed8d859985"
+    },
+    {
+      "path": "Log/EM_VLM4AD/Freeze/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "d373e8088827f893f7e4df432847dff39a026ceed1f4cdcfb45920a41d283722"
+    },
+    {
+      "path": "Log/EM_VLM4AD/Freeze/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "7d0815c87671600be90c61cdbc58837a10406403a08db3fc145cec6bc43c3b0d"
+    },
+    {
+      "path": "Log/EM_VLM4AD/Freeze/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "2716f7bce6f2dd60dbb0257f996640248e409afcac80b51dd3bc6eff0a67aee6"
+    },
+    {
+      "path": "Log/EM_VLM4AD/Freeze/train_progress1.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "1a31eddbec7acae623f5b4f7cc61527157c77867cfd679528de8421cb073b7e0"
+    },
+    {
+      "path": "Log/EM_VLM4AD/GPA-question-multiplicative-finetune-10-ep/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "6621e07b4759819efce236ef469cd224ba73c73296485c0317ed3ec49ac6763a"
+    },
+    {
+      "path": "Log/EM_VLM4AD/GPA-question-multiplicative-finetune-10-ep/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "cc77aee21f47bbf14265f935aa7f90303f72b26bced393c523b1c9768b8237b6"
+    },
+    {
+      "path": "Log/EM_VLM4AD/GPA-question-multiplicative-finetune-10-ep/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "75f1d4407b54184cf9a57f09c01394b5e4962a88b0dd57ff01310d9e271f1e9c"
+    },
+    {
+      "path": "Log/EM_VLM4AD/GPA-question-multiplicative-finetune-10-ep/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "02a7cdf4769f26e1562228a7f06c095a3a7eee16e39d2725b2cb800e5fa3d3d1"
+    },
+    {
+      "path": "Log/EM_VLM4AD/GPA-question-multiplicative-finetune-6-ep/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "b2cae0c318d12cef7d3d4f46891b09ccd9622a734bd487f0d93429e7dd4f865c"
+    },
+    {
+      "path": "Log/EM_VLM4AD/GPA-question-multiplicative-finetune-6-ep/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "169d21e103277437afbcffcc263de8b82b5dc500f0b504384f5f9cdaf401dc05"
+    },
+    {
+      "path": "Log/TFPS/GPA+TFPS/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "cbe6d350c1d07b4423afb1d1a20b443b325b16a777c0de7ffe63b1f0bcc0ea26"
+    },
+    {
+      "path": "Log/TFPS/GPA+TFPS/metrics.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "376ac8d5248871a18d68f06e982b9aee68fbc39514b5e92e51c5180642577886"
+    },
+    {
+      "path": "Log/TFPS/GPA+TFPS/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "171f4007d2e72f3e4c99636a21a4f0e3fa384c2dfb589cf94564f7a2ae1a13fc"
+    },
+    {
+      "path": "Log/TFPS/GPA+TFPS/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "c4af239c29ba1454c5eda37212881872f77a60851953c5957438c83cb3e64159"
+    },
+    {
+      "path": "Log/TFPS/GPA+TFPS/train_progress_finetune_epoch10.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "f1bb6c60aed22c1e167d4b36e234ac72431fea25ea5e60222f125d7f76804ca8"
+    },
+    {
+      "path": "Log/TFPS/GPA+TFPS/train_progress_train_finetune_epoch2.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "15ae989486f91d669c53cf4f2b26feaaf6ca3eab53f3eb27b93c19a24e0786f3"
+    },
+    {
+      "path": "Log/TFPS/TFPS/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "978ae8fa68045c7c9be2f4a47bdb69acfb1733cd44e2b8b8a85f25e382691530"
+    },
+    {
+      "path": "Log/TFPS/TFPS/metrics.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "7b0cb836aa96e70fc56bf1c5ddcdd31a96ba985bd109dc847cbfc064c74161f0"
+    },
+    {
+      "path": "Log/TFPS/TFPS/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "796bfa33e92f1b638f9b025b48add7812a928b180dd0b5d7d7a7918fd5d983c7"
+    },
+    {
+      "path": "Log/TFPS/TFPS/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "a559ed3e94a89efbc79a0894943ccd5f10b478beab48b6b3abf45d2103a460d8"
+    },
+    {
+      "path": "Log/TFPS/TFPS/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "7b5894df99b68df788b4cf06ceba1ae76c4a502ab7cb312181a26f6528bfed7f"
+    },
+    {
+      "path": "Log/TFPS/TFPS/train_progress_align.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "0438330c02d19cfab4a44e5e48688f35aaadfcf2c50042e92321f4b0e59cb6c6"
+    },
+    {
+      "path": "Log/TFPS/TFPS/train_progress_finetune_epoch4.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "3f2198a36b8599ab4633734faf278eb32df5a719a9344c383f12a4e5d7a89ecf"
+    },
+    {
+      "path": "Log/dinov2/Base/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "eff69b340daac47ab0c4b5f65537b8a86f1162f7a0be96eaa216ccea74b6fdc6"
+    },
+    {
+      "path": "Log/dinov2/Base/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "74f63e968c5260bb70b1a6ae6632ffdfa8f6ca6c0e5ebdea262eef39f2a81c2e"
+    },
+    {
+      "path": "Log/dinov2/Base/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "7d35cf31b6f4124905145a19740aa77063e0fc58c4daa5bde53280830d5b67ba"
+    },
+    {
+      "path": "Log/dinov2/Base/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "56dfac304a09d3380df4dcd1627cc89c6b7bd28307691ba8ac29b92463849411"
+    },
+    {
+      "path": "Log/dinov2/Base/train_progress1.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "5a77255be4491ae6a4e490e790f1a6ed068d223c36eb701a6e369e8459ee7baa"
+    },
+    {
+      "path": "Log/dinov2/mvpruner-stage2-only full finetune/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "69a51b47d859da4749d98ff06647658ba6bec5ae9b6924a60863ab2a598408b7"
+    },
+    {
+      "path": "Log/dinov2/mvpruner-stage2-only full finetune/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "8a7918a560b4e9e547d0d814ba4686a8ac5e552879d30e2a506c12b55fc52c1b"
+    },
+    {
+      "path": "Log/dinov2/mvpruner-stage2-only full finetune/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "68acc9299f88ee957cdebcca5a3725694b7959d017d4230901aeff16c7519ca8"
+    },
+    {
+      "path": "Log/dinov2/mvpruner-stage2-only full finetune/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "3b42c80e20bcbf7bcb164a491ca0f2acd3f08645b72f960a6141077a46f4b7d0"
+    },
+    {
+      "path": "Log/dinov2/mvpruner/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "474693cc12ddc1d7d45ae04d538ae9409895dc99ce16a0a3c20c5fb99b4b3c46"
+    },
+    {
+      "path": "Log/dinov2/mvpruner/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "ccb276c96393c2f96d182f400d7949e9c496d91a8bb148cb0ed47321392c4c53"
+    },
+    {
+      "path": "Log/dinov2/mvpruner/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "e04421fcd2844e76ba9a6eb74151abda3285b99441c6edf6942466b9319d3ec7"
+    },
+    {
+      "path": "Log/dinov2/mvpruner/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "dd520b8da41d650a2cf533e468c856c38b194277d513700a66893c0479b82cad"
+    },
+    {
+      "path": "Log/dinov2/query/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "dc4ecf9fac1e25067810dcd0cc7eeb946c80dc675957abf540db1ebac918852f"
+    },
+    {
+      "path": "Log/dinov2/query/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "aa99abeb1fc5da3f543f2ddae2d9b15915eef62dbe6031a4c33f8ab27649320b"
+    },
+    {
+      "path": "Log/dinov2/query/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "33995927baec296e5fd8e76ff6a4820e0618abfcbb35c64ae74e8bccf5f34836"
+    },
+    {
+      "path": "Log/dinov2/query/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "2ac5f8721464f6aad353597531a682476330b25cb73062e341949b48e0d7f772"
+    },
+    {
+      "path": "Log/dinov2/query_choose/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "08a2b4eb56eec3ab83ea28841732260b6c77c5666f8dfee8adc1f732d167c78d"
+    },
+    {
+      "path": "Log/dinov2/query_choose/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "2f78c22964a06c1fc5d7fdc028cc9657255e85bd3951a7e2b222f29a4ea8517e"
+    },
+    {
+      "path": "Log/dinov2/query_choose/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "5e67eb135cf9c0e67744616ff708e2c6dc0a7bf3c9967a006714882b90e39d58"
+    },
+    {
+      "path": "Log/dinov2/query_choose/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "a55b37fe8ea9adf373274ed316b833ff02681d2283554aa92254e16668b92ef8"
+    },
+    {
+      "path": "Log/dinov2/query_qaware/ver1/benchmark.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "6a7e20b3770376e9411d21178ad78b77b0c2d58edc3b388155614b3bf4eafeb6"
+    },
+    {
+      "path": "Log/dinov2/query_qaware/ver1/metrics.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "e2d6e0905d3776dcede366974eda51269ea14ab9646a868fc0271b8eef4da386"
+    },
+    {
+      "path": "Log/dinov2/query_qaware/ver1/metrics_display.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "ca823a0d658c958d00f85ccc63e1e122040cdd8e6ffbb2939ee9b2d2c4fefd31"
+    },
+    {
+      "path": "Log/dinov2/query_qaware/ver1/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "f4106e161ae538499f756be1ccf000f556112ab66626235bfffacdbfea35e034"
+    },
+    {
+      "path": "Log/dinov2/query_qaware/ver2/benchmark.txt",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "5982d6d392c0a9f8c2829682eb44b8134852368c94b0c050724e3d5d7acae61f"
+    },
+    {
+      "path": "Log/dinov2/query_qaware/ver2/metrics.txt",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "4d2d7571eefbac09d521997d1d480819fe8f22c2c25a8935548cccf09bc70b05"
+    },
+    {
+      "path": "Log/dinov2/query_qaware/ver2/metrics_display.txt",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "ec634185dba909688bb7ff2807830c1a79e7505caf6fd3091e85c1c8a89ed60a"
+    },
+    {
+      "path": "Log/dinov2/query_qaware/ver2/predictions.txt",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "f4c587ff11302a01850b6c66fd9c6682a4295a922a3f5c12898ea2bd525ce879"
+    },
+    {
+      "path": "Log/dinov2/stage2_choose/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "2a6489913951c20f83b92ed635c1f9fb7dc8a7522ccb4769d6b9bb17f4200d25"
+    },
+    {
+      "path": "Log/dinov2/stage2_choose/metrics.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "8fd61a2a00f0756b39165beb6e20502fe609bad6ea742ca547d248dbdb7a8d74"
+    },
+    {
+      "path": "Log/dinov2/stage2_choose/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "43a52e7e39f7e5cf9cd04feb0233213a16a01250ab6da865587fecb2b3ee02d1"
+    },
+    {
+      "path": "Log/dinov2/stage2_choose/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "ca53b78264532f471090c2d1f7e7b4f72eaf7c9a095174a44cecf5ce74e9374b"
+    },
+    {
+      "path": "Log/mvpruner/ablation1/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "90924a1ed0c4a2093fe3cefc250ef00b6dbc5cb165bbad64b6eeff589aa437a0"
+    },
+    {
+      "path": "Log/mvpruner/ablation1/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "cb933ca3856adaec43eb95db8fd0990e3d8dc83d4d7ce54d494a09d94eed7539"
+    },
+    {
+      "path": "Log/mvpruner/ablation1/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "ee5433581d2118ef4928cb6741962ea95fc67035b5fc4f4cc29658e62d0bd9ea"
+    },
+    {
+      "path": "Log/mvpruner/ablation1/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "9c8f42457a056385ca2193d6521095e1a214332a6a9858111bf7823be9f49389"
+    },
+    {
+      "path": "Log/mvpruner/ablation4/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "f3a016b0c4946c87bc478cf215b12ca9ec587cab55f3a7ca3cd631ffae2667c8"
+    },
+    {
+      "path": "Log/mvpruner/ablation4/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "eccb1803191dd8cb4d2530499e8b40ba78dc9ba18929a563c7671f12c7f2c81a"
+    },
+    {
+      "path": "Log/mvpruner/ablation4/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "5a195138889534ce5a09f60cbdf5650af53d65ae95d0ae25699d37893b4464cf"
+    },
+    {
+      "path": "Log/mvpruner/ablation4/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "4973ed26e16347c7f6fffa41cbbbce69438cada99a03274624bf5f9324ecc729"
+    },
+    {
+      "path": "Log/mvpruner/chuan/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "f22523c7be04ba27f9ada98c9a871f18d69a1b3ff7382e1e8cff3ddb7954a7f3"
+    },
+    {
+      "path": "Log/mvpruner/chuan/debug_events.txt",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "4d07d6685d8278c7c7b79777871fc4825a96c0a30248983e0239b8cf87389ca5"
+    },
+    {
+      "path": "Log/mvpruner/chuan/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "0b6b1075824dca25654986dfffc0b33a56d0fd3b6f8e8c110cd5d1d905f9b3ed"
+    },
+    {
+      "path": "Log/mvpruner/chuan/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "b3d8e8ca6d8d91c9e7582882f6d703417b9dbb788dbbf4a48eb77dd21898c4d1"
+    },
+    {
+      "path": "Log/mvpruner/chuan/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "0ed0d39cdf2f902ef6f671fb00ac7db82e7ae62f0a363fc6b224d45eb8cce9b5"
+    },
+    {
+      "path": "Log/mvpruner/chuan/train_progress1.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "cfb0ae4581a14df21444e627402724044d23432bdbfaa6576cac406aa996e65a"
+    },
+    {
+      "path": "Log/mvpruner/stage1+2/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "64fca49cde9e3d9db8c285bc4c4bb1a6c87f05d0da175fa1adb27a21f022d59c"
+    },
+    {
+      "path": "Log/mvpruner/stage1+2/metrics (8).json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "28bb842f2a0764f006ad3942ade916e83f21ecfb34e15d84b1d5836ebd8f3e1d"
+    },
+    {
+      "path": "Log/mvpruner/stage1+2/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "df029a0c6e50944dbdddabbeb0bc0a32de37e224ee808030f217d4b624234a42"
+    },
+    {
+      "path": "Log/mvpruner/stage1+2/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "c688e3a255cabb8569a1029b14907ab51ddf3d5337ba41aa71c47162f5450486"
+    },
+    {
+      "path": "Log/mvpruner/stage1+2/train_progress (20).jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "b4f7ef4d5dee29cce4d87c003f7201c0265f8dfc6070282af8a997179d3e9ba7"
+    },
+    {
+      "path": "Log/mvpruner/stage1+2/train_progress (8).jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "2ea6d9b9f39473b5aca632641e1f38e3c6f652ad472870fdd5c0a8ab9d455120"
+    },
+    {
+      "path": "Log/smolvlm256M/base/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "47e9fdc15fa15c2e5f0a2f9bc89bdf5843dc3c8983098ce43e513c014d0b7d98"
+    },
+    {
+      "path": "Log/smolvlm256M/base/metrics.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "bd1ae12d32439470cb309de0b1c40dcebea677e0ef7a7706ed03e4b854747255"
+    },
+    {
+      "path": "Log/smolvlm256M/base/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "bc66fc507dc9a384eeb0c1c97ebad38e2517704cedf238c60f2bf770594ea4fb"
+    },
+    {
+      "path": "Log/smolvlm256M/base/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "3ea46e37fadeabd414fb179d1b3ce21c6fd522a437383c2607b1f7e5e6173f2d"
+    },
+    {
+      "path": "Log/smolvlm256M/base/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "e7ffa520995e6559477034cda5ccb39ed56bdfc3958500ffded476f847f4c8ab"
+    },
+    {
+      "path": "Log/smolvlm256M/base/training_status.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "271c3992a7250873cdf8e29e36f16d1160a555136dd8c4d93b374fb0a6eca1be"
+    },
+    {
+      "path": "Log/smolvlm256M/reverse/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "10795e8be8061f585288457a97056288a55f9c0ca993120345d17a3393f414a1"
+    },
+    {
+      "path": "Log/smolvlm256M/reverse/metrics.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "675b3491ac63c952c2bc0458258dcd6f0c7ca1d5618cfa7d7ac5a7413a2d2fa9"
+    },
+    {
+      "path": "Log/smolvlm256M/reverse/metrics_display.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "d64ce23a99071381cc497ef55f33d10f91a4e5eb8ffeb9dc2728f156b8026480"
+    },
+    {
+      "path": "Log/smolvlm256M/reverse/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "a70e3d614bc1768917bae8dc5de9844eb9531b2ec2f2b517c77d1927048db109"
+    },
+    {
+      "path": "Log/smolvlm256M/reverse/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "e1ca21a0331a04c9ccd0815684b1824dfec5f147e379604dfb1382d1af846024"
+    },
+    {
+      "path": "Log/smolvlm256M/reverse/train_progress1.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "bffc028cde51d5bdef62344c947b36487f047ca1d62704001016bba118f92b3e"
+    },
+    {
+      "path": "Log/smolvlm256M/reverse/training_status.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "8e21947f657d87e939f30d026bad2cad6470f0bc07728532f39e8a74a0aebc7e"
+    },
+    {
+      "path": "Log/v2drop/stage1+v2drop/benchmark.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "da56468470cc1682201a952a954a7912cbfeff561abbe53d6fc6427f15e2f9a1"
+    },
+    {
+      "path": "Log/v2drop/stage1+v2drop/metrics.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "8b7642fc5fb97dce18402dcac7e21d34df74476aeb73a2380615f70f9967564f"
+    },
+    {
+      "path": "Log/v2drop/stage1+v2drop/predictions.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "a01e47f325bd21d59b86d74cffe000f82705beb3611906efc1695e11bd43d63b"
+    },
+    {
+      "path": "Log/v2drop/stage1+v2drop/train_progress.jsonl",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "c5acb6aa54b29fa7e1450d3754053473e760a4e45b69ea59c2a2ec5168884b03"
+    },
+    {
+      "path": "README.md",
+      "action": "keep",
+      "destination": "README.md",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "2674426c47e1df4c065706e6aadd98eb3700d3c5d1746c8e018f7da7e3bcf705"
+    },
+    {
+      "path": "backend/__init__.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "fca6ff3a8b63e486b05e677049be109883bc9d551e0887346412242dff2d5177"
+    },
+    {
+      "path": "backend/main.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "27842f4c2a120888e035c156ec12268a50305a0e94461ce7001a257af12d6342"
+    },
+    {
+      "path": "backend/parser.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "8c3b767563e1625b2924f3c47f97840371c1aafd52e904c03c94e774d370e779"
+    },
+    {
+      "path": "backend/test_parser.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "b8c5d4c826f075f834d49d58737d4bcc78777f793fd5f21ca11446b51619c866"
+    },
+    {
+      "path": "configs/mvpruner_layer_index_15.json",
+      "action": "reference",
+      "destination": "reference/smolvlm/configs/mvpruner_layer_index_15.json",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "131ab285e1262dd99a718e9e89142988c0d189b304e341e5d576087672485819"
+    },
+    {
+      "path": "configs/mvpruner_layer_index_2.json",
+      "action": "reference",
+      "destination": "reference/smolvlm/configs/mvpruner_layer_index_2.json",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "31ca96233a31520a0ec3fa75fbc3ebc8bdbc3fe46fa778344d540f5d8b52f78d"
+    },
+    {
+      "path": "configs/mvpruner_prune_index_2_score_index_22.json",
+      "action": "reference",
+      "destination": "reference/smolvlm/configs/mvpruner_prune_index_2_score_index_22.json",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "4e585a6c5c99608308dd8490d639ae33980facd1f8823a11fb0edcd2887cd951"
+    },
+    {
+      "path": "configs/smolvlm_map_predictor_after2_lastquery_index22.json",
+      "action": "reference",
+      "destination": "reference/smolvlm/configs/smolvlm_map_predictor_after2_lastquery_index22.json",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "db803c5d9105efe58fd6f46b73d22606a1b13825ffcfc64f230bd73c41f434ef"
+    },
+    {
+      "path": "configs/smolvlm_map_predictor_index22.json",
+      "action": "reference",
+      "destination": "reference/smolvlm/configs/smolvlm_map_predictor_index22.json",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "db6867e11b86756d85febed2af04fec2f3e5428fe1fa0c7e601b0b6a12815a72"
+    },
+    {
+      "path": "configs/smolvlm_predictor_after2_mmr.json",
+      "action": "reference",
+      "destination": "reference/smolvlm/configs/smolvlm_predictor_after2_mmr.json",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e3ed92e366388625eb1d77964f67bfaad94c2cc1f003a415af4f39b6eddcdf30"
+    },
+    {
+      "path": "configs/smolvlm_predictor_after2_preserve_mass.json",
+      "action": "reference",
+      "destination": "reference/smolvlm/configs/smolvlm_predictor_after2_preserve_mass.json",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "324101713f9e5096d9818ef8970f42f94ffc9890ff3813d6c3ff82cf30a9775f"
+    },
+    {
+      "path": "configs/smolvlm_predictor_before_mmr.json",
+      "action": "reference",
+      "destination": "reference/smolvlm/configs/smolvlm_predictor_before_mmr.json",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "76d96873c9047057a3127051415b4ae5e19567c59a73349e2d9d46793a471c3c"
+    },
+    {
+      "path": "configs/smolvlm_predictor_before_preserve_mass.json",
+      "action": "reference",
+      "destination": "reference/smolvlm/configs/smolvlm_predictor_before_preserve_mass.json",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b3cd3253a78d9fecfadc2c0c4fa8cbafe03856ee1074452ea14576f0c8ce012b"
+    },
+    {
+      "path": "configs/smolvlm_teacher_index22_train_val.json",
+      "action": "reference",
+      "destination": "reference/smolvlm/configs/smolvlm_teacher_index22_train_val.json",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "cbd881eaba249a6fe137d579b13d6f9161314c2d06f17f6ddb1e12f0a1db9fd1"
+    },
+    {
+      "path": "configs/smolvlm_top32_score22_prune_input_vs_after2.json",
+      "action": "reference",
+      "destination": "reference/smolvlm/configs/smolvlm_top32_score22_prune_input_vs_after2.json",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3b38c08febcb95fbc0e450c5ae1291f935a8f5338b5b377b2f4fe1f2a7b1d447"
+    },
+    {
+      "path": "data/drivelm_attention_v1/README.md",
+      "action": "keep",
+      "destination": "data/drivelm_attention_v1/README.md",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "4c8e34a5ce9e5c7618e10c992b6cad860274ec2b92aeae12e56b4a12d3556253"
+    },
+    {
+      "path": "data/drivelm_attention_v1/audit.jsonl",
+      "action": "keep",
+      "destination": "data/drivelm_attention_v1/audit.jsonl",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "b216e210f39e5eca33185c997c2bc9a0712963c748a0848f6b39077bb1b0707e"
+    },
+    {
+      "path": "data/drivelm_attention_v1/causal.jsonl",
+      "action": "keep",
+      "destination": "data/drivelm_attention_v1/causal.jsonl",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "54364156c984b014f9eef874f41dd993aa0bf53f4672ec615507f79195f21bc7"
+    },
+    {
+      "path": "data/drivelm_attention_v1/localization_with_coordinates.jsonl",
+      "action": "keep",
+      "destination": "data/drivelm_attention_v1/localization_with_coordinates.jsonl",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "2cc5ce8716eddc29e6325052524a6f744885ffb64158423413feeec095132efd"
+    },
+    {
+      "path": "data/drivelm_attention_v1/localization_without_coordinates.jsonl",
+      "action": "keep",
+      "destination": "data/drivelm_attention_v1/localization_without_coordinates.jsonl",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "630af50dda209197ac5b1b1e849475b92a34bb4c817057bf95e2d19a76676216"
+    },
+    {
+      "path": "data/drivelm_attention_v1/manifest.json",
+      "action": "keep",
+      "destination": "data/drivelm_attention_v1/manifest.json",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "957636ce01ceb9cb1676cb834b66e885e2e5cd092629446206f4658d85ffe90d"
+    },
+    {
+      "path": "data/drivelm_attention_v1/policy.json",
+      "action": "keep",
+      "destination": "data/drivelm_attention_v1/policy.json",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "28e3fb76fad25170194833cb68954cd0062fe5593b39068b3cd37b59768782ae"
+    },
+    {
+      "path": "data/drivelm_attention_v1/statistics.json",
+      "action": "keep",
+      "destination": "data/drivelm_attention_v1/statistics.json",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "6fe448348c0c5fe9c42538af239c10f7a6b7591f13d0696288989f75b507e908"
+    },
+    {
+      "path": "dinov2_attention/__init__.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "a0b3cadb003d3560ea184950c1ae51d38f7447c5299de505b9bce36f66076e0a"
+    },
+    {
+      "path": "dinov2_attention/collector.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "8e2f46a15cf455f4eaf6d699fbbfc46f24c3ddb0f9b728b17fc6091389c04f18"
+    },
+    {
+      "path": "dinov2_attention/config.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "3695f5de4ba163243f8a29aaf58cd119755a3f787c54069f42a03b48612b2425"
+    },
+    {
+      "path": "dinov2_attention/data.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "95c2cdf9de317c9c024077b76133659f48ab8a51d5c5a9fccdc978a3a4e95b82"
+    },
+    {
+      "path": "dinov2_attention/model.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "54fc17614a8ac2c76bfd67ee1c8a6fdc1ae175519df6c9d8369dbdb27f934db8"
+    },
+    {
+      "path": "dinov2_attention/plotting.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "4402e074c487bdb70d5ca49cfed6cc74ea6df6a461a664a293b2ab754621124c"
+    },
+    {
+      "path": "dinov2_attention/requirements.txt",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "6a7ea4cc8ae039fd0caa440b430a440206ee24bdb08a0b783869f22368fc0b4d"
+    },
+    {
+      "path": "dinov2_attention/runtime.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "08642d92e593a72c3d0e66a507e3918fe80ca329e8062d42b1e594fed0d0da9e"
+    },
+    {
+      "path": "docs/CACHE_GUIDE.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/CACHE_GUIDE.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "c531208be0849179ae56dd9712cddeefac20196e851735df785fc395ccafc3b1"
+    },
+    {
+      "path": "docs/dinov2-attention.md",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "d4211bf7ee76f3c51751a1baff3161e32866b3d891d3a73e11f0d2538b84de6b"
+    },
+    {
+      "path": "docs/internvl2_5_2b_benchmark.md",
+      "action": "keep",
+      "destination": "docs/internvl2_5_2b_benchmark.md",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "43f5785262a99be75e9fe74e2724d20ad203b3b95efe67e198153a557729fc0d"
+    },
+    {
+      "path": "docs/predictor_mmr.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/predictor_mmr.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "06ceeb67e4cf0f5d0f2aabbeb7b9729843cc2d227bdcd9b29e60327b5c054d3d"
+    },
+    {
+      "path": "docs/predictor_preserve_mass.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/predictor_preserve_mass.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e872313cab15ac5a077c09063e40a558582326cbc924ec3ac7c1dd1e1e59c656"
+    },
+    {
+      "path": "docs/smolvlm-attention-residual-research.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-attention-residual-research.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "7ffcd66d639b3d6de634ca507b9060c25b01d12c69e7a3b499e3431d2cdb01ab"
+    },
+    {
+      "path": "docs/smolvlm-attention-topk-audit.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-attention-topk-audit.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "cb005a75bd3d556da70cd1e8ae4f1389a241490cbe8dbaacc78fd773e8aac08a"
+    },
+    {
+      "path": "docs/smolvlm-attention.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-attention.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "a3e2b35c7cbbccb6794a2c6b45ca1297a0f021fdae05d5fab339fe23048711f9"
+    },
+    {
+      "path": "docs/smolvlm-combined-visual-attention.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-combined-visual-attention.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "945b513a9d7061cc535a126f32a66a66da217ea5c02efa8fe6d48724a18797bb"
+    },
+    {
+      "path": "docs/smolvlm-generated-attention.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-generated-attention.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3e6538e6483df5cfd704c279ae5154f569753c05d902650b6f036c076fff1ea0"
+    },
+    {
+      "path": "docs/smolvlm-inference.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-inference.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "2e899bce41ad2c357c058327c2f024e547e9510268a22718170c9b174513679f"
+    },
+    {
+      "path": "docs/smolvlm-map-predictor-after2.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-map-predictor-after2.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3aef49cfc1be6923da660dee69cd42946be8ae731d884980ce742f8d1a554bba"
+    },
+    {
+      "path": "docs/smolvlm-map-predictor.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-map-predictor.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "1a007eb00161f1be4f96c8577184ca2abe417ec0de811815d465f88b86d95164"
+    },
+    {
+      "path": "docs/smolvlm-mvpruner-saved-attention.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-mvpruner-saved-attention.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "7250842e55253428a4301a3351db683ffa1664e733db0341c5023eb8b9b74a7e"
+    },
+    {
+      "path": "docs/smolvlm-mvpruner.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-mvpruner.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "061c82248c312114f195547e9369b5f250bb907ec03edaa299615f202c576d69"
+    },
+    {
+      "path": "docs/smolvlm-probing.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-probing.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "d0657f50807b3184bea12298b162dac7e9ace17397331457f5015af024d0c8d6"
+    },
+    {
+      "path": "docs/smolvlm-prompt-attention-export.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-prompt-attention-export.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "a703d4f099d7b33344ec382e76307874fb198ca727b7892d038a6b882361d21d"
+    },
+    {
+      "path": "docs/smolvlm-teacher-targets.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-teacher-targets.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "a60f6964ed8522d29910e08318aba964323c26472a613d57244657397d0ebe90"
+    },
+    {
+      "path": "docs/smolvlm-top32-deferred.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-top32-deferred.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "df0910f7878e1743fd5c63fed02cc94ff34ad2e9db5f3ee8a064f28853e4b349"
+    },
+    {
+      "path": "docs/smolvlm-topk-benchmark.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm-topk-benchmark.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b2caf4f5bafaa489562ed3984f1b2e19ced5f0c563a45928c36b156319dd5f64"
+    },
+    {
+      "path": "docs/smolvlm_combined_topk.md",
+      "action": "reference",
+      "destination": "reference/smolvlm/docs/smolvlm_combined_topk.md",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "8f404d74aa1f70a31186cb94a036d3608485df1cd60f19c361ad56e52f442a19"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-09-30-model-visualizer-dashboard.md",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "a6ba3bf5fe19e2d553c136c28fc6f309dccb320e8f9dd6908c06ea4fe87b3bf8"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-11-redirect-cache-to-drive-d.md",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "18b0e8dac9928863669d1ef709c34b662a1f459a1565cdf3f9f370746faa51c7"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-11-30-internvl-benchmark.md",
+      "action": "keep",
+      "destination": "docs/superpowers/plans/2026-11-30-internvl-benchmark.md",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "50a4e7956f8072629097c9adb8e759a137ffed0c67780c8c10e60c5973685d3e"
+    },
+    {
+      "path": "frontend/.gitignore",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "d50ab07e11fa4bf3b1c7c3312e1d7baeab56cca756832ccf40476823ad2a38b7"
+    },
+    {
+      "path": "frontend/.oxlintrc.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "9a11085b48d1ea2c1cdd18c3438a669abcc635f5586019e5df87161369af70ef"
+    },
+    {
+      "path": "frontend/README.md",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "3fde43cae789b2a7011b266f6925d928e52d99012c7673141a22952eeef7a3c0"
+    },
+    {
+      "path": "frontend/index.html",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "efe2f9aa7779e8a21ed71c220218b25a67b9c12ace66ad3ed02b181ce4e44a1d"
+    },
+    {
+      "path": "frontend/package-lock.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "5dab6a17565289b5010b150e833710df9477625a05501807a0a0587425ecdec8"
+    },
+    {
+      "path": "frontend/package.json",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "4682c81aa80b7c15eece92d453349cec71e545976fbaf7cc56399427af273037"
+    },
+    {
+      "path": "frontend/public/favicon.svg",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "61bc9a161de58248288e6905425d7180f0624c2865007b97d763fdac12043a66"
+    },
+    {
+      "path": "frontend/public/icons.svg",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "7ca2d67c9c3aebf50cdc8709ee8aacf8cdb8cc7ea6325ea94939caef5da1c53d"
+    },
+    {
+      "path": "frontend/src/App.css",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "b925b2e40329cd04f4ce19793de449653996c13e3e5e14d21ec9d6e9dbd3b349"
+    },
+    {
+      "path": "frontend/src/App.jsx",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "fd4df0dded13aa17921cf977ff63fbb19a77ddc7e5ad4e22f5cadf44db151089"
+    },
+    {
+      "path": "frontend/src/assets/hero.png",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "881ffbcaafc212e49addad08846a5b82761355fa20624253af3477ba33262c5c"
+    },
+    {
+      "path": "frontend/src/assets/react.svg",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "35ef61ed53b323ae94a16a8ec659b3d0af3880698791133f23b084085ab1c2e5"
+    },
+    {
+      "path": "frontend/src/assets/vite.svg",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "2f1f6c6f90a0ef7422cbb4cfafcd8ad329c507a18afdc34cc21fa72179b9c54a"
+    },
+    {
+      "path": "frontend/src/components/BenchmarkTable.jsx",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "0a2662cb83b71feb5fdaa49229681db327d37f4ebee271bb41836c83d1a5eb65"
+    },
+    {
+      "path": "frontend/src/components/CompositeComparisonBoard.jsx",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "17c4dda073dc2c428f984ce43cc58a12a32bbf67dc1b1810cbe2923f7c97fb46"
+    },
+    {
+      "path": "frontend/src/components/Header.jsx",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "62462f8005b535fe236e6b038be8584eba716ca6987df6a4a720cfca295517df"
+    },
+    {
+      "path": "frontend/src/components/LossVisualizer.jsx",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "9648fe8ea8bc7b08eb914dc240465182fb807d4b633db2f4b6dbb208ce1f4db2"
+    },
+    {
+      "path": "frontend/src/components/MetricsTable.jsx",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "b31f3edd28f822abc7b42c09048ef57eb89fd716fcb834d367558f90472bf3dc"
+    },
+    {
+      "path": "frontend/src/components/ModelInspectorModal.jsx",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "81938d3707f6e90911ef42a5e9f1620c9f35b0c6148aed583755ef9a8c32e4a8"
+    },
+    {
+      "path": "frontend/src/components/TradeoffScatter.jsx",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "0afa4c501a9f4a02f3b9aedcfe029e65b224928e3deffbf446dc8482df97440c"
+    },
+    {
+      "path": "frontend/src/index.css",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "967dfc33bf247ea9cc3c1880662f4f343492e094af831fca3dd963645bce064c"
+    },
+    {
+      "path": "frontend/src/main.jsx",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "ae81f1c01f2c8018a1ba5cf73171921c8982d90b049bb6b039ea82f8e1dec958"
+    },
+    {
+      "path": "frontend/src/theme.js",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "9164264490d779a2efa48ad9df534eeaf3e7c60d5a9ea9971d495a6ae5a2f382"
+    },
+    {
+      "path": "frontend/vite.config.js",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "407950546ad48536141768edf567da68184f99307d3a9a2423d6bac1a8b9a001"
+    },
+    {
+      "path": "internvl_benchmark/__init__.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/__init__.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "5e44ac61a362bdfafb9b45a48a907083abaa73266a8c52c8628810c1f5cb356a"
+    },
+    {
+      "path": "internvl_benchmark/adapter.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/adapter.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "a0c48d25f8c39af805d01cc6dbb193736209612d68adececd22097c3a7f5aad6"
+    },
+    {
+      "path": "internvl_benchmark/artifacts.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/artifacts.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "8be99af6d0da52e55befdd8e6aed679e048eebdd31057f8627d10e4e08d9540d"
+    },
+    {
+      "path": "internvl_benchmark/cache.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/cache.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "903736741bac698c042ac671911a8074c3ec0f0da262f3f5b9e61a443463fe9f"
+    },
+    {
+      "path": "internvl_benchmark/config.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/config.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "c452def342ea6dc1a8d883d9907e03c76d85bfda85831c7674c036d6ba6a1571"
+    },
+    {
+      "path": "internvl_benchmark/inputs.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/inputs.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "fdfdd57111a0558444729b7163325e028fd0ab9ee9f42cdef006c361aa4b691a"
+    },
+    {
+      "path": "internvl_benchmark/preflight.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/preflight.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "545f9244a81d162cdb7b4e59fedd4628f0338a438dedd76f7156d0128f27805c"
+    },
+    {
+      "path": "internvl_benchmark/report.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/report.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "0669f74c6279f570a1d8944754e03ab0f4d81a98a5268644f87b6105c1ef6fea"
+    },
+    {
+      "path": "internvl_benchmark/requirements.txt",
+      "action": "keep",
+      "destination": "internvl_benchmark/requirements.txt",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "8a3d83aa41cb4becc47eb90815ac565859fbe8fffc9e25370d8e63fe83afc39b"
+    },
+    {
+      "path": "internvl_benchmark/runtime.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/runtime.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "dabbf6960b21a3ca5db8570c9d2cd705bc983bfb7533d73e9bfef7dc16d8db1c"
+    },
+    {
+      "path": "internvl_benchmark/store.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/store.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "328d740b65354b9e1273d0d5f04731db8198643b738d6118a6a24063b9a9f838"
+    },
+    {
+      "path": "internvl_benchmark/worker.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/worker.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "222a57e3088c36333a2f91283e42445275ea020c76be0500118a80fdf749092d"
+    },
+    {
+      "path": "internvl_benchmark/workflow.py",
+      "action": "keep",
+      "destination": "internvl_benchmark/workflow.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "b6de18ae9fa979624a067d25859dcc80b103121270fba160742395cc7964f48d"
+    },
+    {
+      "path": "notebooks/kaggle_dinov2_base_attention.ipynb",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "baba35291a46cec7c5325dc57e773bc2b950bdcad503ec7cac1071b99ffd516e"
+    },
+    {
+      "path": "notebooks/kaggle_internvl2_5_2b_timing_benchmark.ipynb",
+      "action": "keep",
+      "destination": "notebooks/kaggle_internvl2_5_2b_timing_benchmark.ipynb",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "3006b7815a9f64983a982ed1e2f374faa21ddbd47b740abea400d9ff781fdb7c"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_attention_distribution.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_attention_distribution.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "122c2bee7db8c73d0bbabe9d861f972fcfd3429695a7382177861284cbf8b5f3"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_causal_localization.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_causal_localization.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "6d008ed95bb16d7dc11e5b3220da0ea6a9b6897b7b8ad457c2147f2db9eec7a9"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_checkpoint_inference.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_checkpoint_inference.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "83986a7026294dafebded2ecb3b42950d2eb85db4043080e94a4203c1e1cae97"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_combined_attention_topk_benchmark.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_combined_attention_topk_benchmark.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "40d18a91474b7d71d36d19a7ceafed0f9141804bc90deca107d3c0c760583b26"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_combined_visual_attention.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_combined_visual_attention.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e4b8e2a78ce6b28e230364faded3c8f4db372cb53d44824d95b2d1ddc482d051"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_generated_attention.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_generated_attention.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0a045ec9deab108852805331ced67d7bf3202a5e7384839c9b2e2cc0c219c66d"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_map_predictor_after2_lastquery_train_test.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_map_predictor_after2_lastquery_train_test.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "7f6103dc30a14e3e00427619b6b9134a0e14ffb4c8b4c020af9980373b55c803"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_map_predictor_train_test.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_map_predictor_train_test.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "39945524c17623439646451d3bdf7a4f3fe939a5211ebd956febece48654de70"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_mvpruner_saved_attention_test.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_mvpruner_saved_attention_test.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "40222d60cccc91f3bbdff4217d4b86817cfa2d33436b18b6f9bf939e1cd806bb"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_mvpruner_test.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_mvpruner_test.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "527f3a7eafe054abcefe3444c825106070cfdddee6253b1868e9be9270ac84f7"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_predictor_after2_mmr_test.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_predictor_after2_mmr_test.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "fb8febd39ff6d9b1cab3bd34f659198977a060b7aadab0a7f72e69cea3470dcb"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_predictor_after2_preserve_mass_test.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_predictor_after2_preserve_mass_test.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "d4011485d90265990412fc214bba01b3c69cf3863ba7e6afd6d0f9f0904fc364"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_predictor_before_mmr_test.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_predictor_before_mmr_test.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "efde814badd367450fef4d8cbdc7a1937a24ab3b9b1f3225eb09cdd13a8a4f12"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_predictor_before_preserve_mass_test.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_predictor_before_preserve_mass_test.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "4a5697435cbc107c299920e06c53344c5bf6dddda95a74329bc6e205c818d29a"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_prompt_attention_export.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_prompt_attention_export.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0e8be2f4d9e959a8db717cdec996d0120f77f98d3783c856dcdc47aef06bbee9"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_teacher_index22_train_val.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_teacher_index22_train_val.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "8af0af4ffd3b31da533942bb56d3d77e31e93a87ca494876bbd287b2c6cf7bbf"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_top32_score22_prune_input_vs_after2.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_top32_score22_prune_input_vs_after2.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "ef36a9f7b5837152e4130c0e8de4bf2553914ea0954516ecbc2aad3f7e1656b9"
+    },
+    {
+      "path": "notebooks/kaggle_smolvlm_topk_benchmark.ipynb",
+      "action": "reference",
+      "destination": "reference/smolvlm/notebooks/kaggle_smolvlm_topk_benchmark.ipynb",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "610c1c42f73a872b541df713b95d73dc4b9b697df37080fbf129c7174404e6f8"
+    },
+    {
+      "path": "run_dashboard.bat",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "2033fd20d13800232146395fb1db154cfdc52777ccae93094b40f3183117a0da"
+    },
+    {
+      "path": "scripts/build_attention_notebooks.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/scripts/build_attention_notebooks.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "8377e64164fa83940ce81df5dcc4dc2152f52bf4db088d03c9eb082bba2dfb5f"
+    },
+    {
+      "path": "scripts/build_combined_attention_notebook.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/scripts/build_combined_attention_notebook.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "5cf5dd76faccd33a05d7737c6d0c1cb6acd1783bb1006e0019ff0affe63850f0"
+    },
+    {
+      "path": "scripts/build_combined_topk_notebook.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/scripts/build_combined_topk_notebook.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "95b83a360337f831d2e9fe595afb4f0becbc861b2f34f8da10beb4aa2f72383d"
+    },
+    {
+      "path": "scripts/build_dinov2_attention_notebook.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "fb1123d84b45b62756f410f28598a733e6c1ca02e4aec767668597239b89a71b"
+    },
+    {
+      "path": "scripts/build_generated_attention_notebook.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/scripts/build_generated_attention_notebook.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e3d2315401b12f252b3b6237d2df2970e93a54e3789b4b8a16c65f7752e0b94b"
+    },
+    {
+      "path": "scripts/build_internvl_notebook.py",
+      "action": "keep",
+      "destination": "scripts/build_internvl_notebook.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "09ff88e2c7b47c823ba70bccc9677fa49e49721aad9d7aa8b70c9cc76a9685f3"
+    },
+    {
+      "path": "scripts/build_probing_notebook.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/scripts/build_probing_notebook.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "24d65ad7e0e08d6cfb76c66a887f2b177a80b11c6bfabdf1af0ec674869760b1"
+    },
+    {
+      "path": "scripts/build_sample_attention_notebook.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/scripts/build_sample_attention_notebook.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "aa55730c970806cf52a533cf11a7d6235a19507a2a05ae89c26c865d30f6b89d"
+    },
+    {
+      "path": "scripts/build_topk_benchmark_notebook.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/scripts/build_topk_benchmark_notebook.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b0cc618dd8a1c677156441869222a27eb6e5b24d73ce31421f5d67c80f6f3661"
+    },
+    {
+      "path": "scripts/drivelm_localization.py",
+      "action": "keep",
+      "destination": "scripts/drivelm_localization.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "5f4d14dcf31e5f2a85fbf1a63eaa0aa30ae3e0325a10893ab0b20bc79be0f8e9"
+    },
+    {
+      "path": "scripts/filter_drivelm_attention_data.py",
+      "action": "keep",
+      "destination": "scripts/filter_drivelm_attention_data.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "6ab9b9199d1e6ff0e6862fce483b820fa79c6737c19b6f083c56ec0e50c8cb17"
+    },
+    {
+      "path": "scripts/kaggle_source_setup.py",
+      "action": "keep",
+      "destination": "scripts/kaggle_source_setup.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "508d09d26f3347d023752aa89982ee5a9c02ec8fc46b5be8b6acd1ec484db405"
+    },
+    {
+      "path": "smolvlm_attention/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "beca7300355a0bee9da473c2c57c6be68de7d83969db9b46faa494f0125192a9"
+    },
+    {
+      "path": "smolvlm_attention/aggregate.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/aggregate.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e8e6a6741167ae3450d0cab882c3517d320cab49f330c0e323fa40fe67af3955"
+    },
+    {
+      "path": "smolvlm_attention/collector.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/collector.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "08513864299d6994b0abe755fd1de4b05961bd39c760fb3067a19fd20c906e08"
+    },
+    {
+      "path": "smolvlm_attention/combined_collector.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/combined_collector.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b0470741cb3f12151c0e737bf051293a148e81efbbce0a30a0cce1023710fd53"
+    },
+    {
+      "path": "smolvlm_attention/combined_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/combined_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "4051e7201448962d006052ef8d135727246ae8653d901e533d1a095139e402ab"
+    },
+    {
+      "path": "smolvlm_attention/combined_state.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/combined_state.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "cfbf48562d19f4818a530520b04e8f28352e557525df3536a0b15078998983a6"
+    },
+    {
+      "path": "smolvlm_attention/combined_worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/combined_worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "fd31ce2a735a92aafb78c94febfa5bc526ecd5673334cf4706feee3d9218db1d"
+    },
+    {
+      "path": "smolvlm_attention/config.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/config.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "f5b4874438c24998026a0ade7c9f253940eba297c0c64471ba799d4add2929da"
+    },
+    {
+      "path": "smolvlm_attention/data.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/data.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "acb6582aa2ffd7b9e4675c7030013f7544fd47b45c4323383473a18f892e4273"
+    },
+    {
+      "path": "smolvlm_attention/generated_collector.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/generated_collector.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "8edbd3125bef86ae52c084db9897c6f48627dd5f1b1baffb5b93f6dbaa20356c"
+    },
+    {
+      "path": "smolvlm_attention/generated_plotting.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/generated_plotting.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0be72e853922296a2d6e2ad9a9c0bdc9bb9c2a2dd0972edeb9c9d31ec68fd6a2"
+    },
+    {
+      "path": "smolvlm_attention/generated_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/generated_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "065763da4949722b3689e7fcc7c2ae06f21effbb2a316ec8a15b09b1e672a974"
+    },
+    {
+      "path": "smolvlm_attention/generated_state.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/generated_state.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "f6415ade212c22bd70d132c8ef6b53d6652ece24ec3eea879581b8fcaef7c728"
+    },
+    {
+      "path": "smolvlm_attention/plotting.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/plotting.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "a8215e9e5eca9ecaf1d50fa2c7b4f23dae016462f3085503b21698165b3b5e78"
+    },
+    {
+      "path": "smolvlm_attention/requirements.txt",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/requirements.txt",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "174097aec6ad16d9017a85819e8194977c6659c92fbee250c560b87a59074b15"
+    },
+    {
+      "path": "smolvlm_attention/runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0053402dfa325eef54af056f9fa9a6e19a2017f5fe6a8cee5878efd79d190250"
+    },
+    {
+      "path": "smolvlm_attention/sample_inputs.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/sample_inputs.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "9f3b0cdf799b0ba24e8c79d58bebcb5b80bf9e0b7dc463056e8d76ffe281f1a4"
+    },
+    {
+      "path": "smolvlm_attention/sample_requirements.txt",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/sample_requirements.txt",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "cfac4dbbeecf39a747d82f3cab1527d0018e8ec50b81f67b64e21d51083c3023"
+    },
+    {
+      "path": "smolvlm_attention/sample_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/sample_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "fd3fbbd1d24f4b98182d1ae0fe680a5bfe8dd814ebcd66b21ce33fc019e86714"
+    },
+    {
+      "path": "smolvlm_attention/sample_store.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/sample_store.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "504e78f9ae0c0f8ec5b4312c2d70a91b5cc7fc593799f2b4377589f95f4eeee4"
+    },
+    {
+      "path": "smolvlm_attention/sample_worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/sample_worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "4647289e6baf4ee2ab97c515b612fcd7cf966edf8351628b641d5b6dc666e7cd"
+    },
+    {
+      "path": "smolvlm_attention/teacher_targets/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/teacher_targets/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "2148cb393a071ea6c1c9e517850d2d5dfd4badd561b4c4579794f711cd933c1e"
+    },
+    {
+      "path": "smolvlm_attention/teacher_targets/__main__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/teacher_targets/__main__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "cb43e2cef6d86bb1a755304a187d3b7c1648ac6d4f71107ec9d588ac2b675fca"
+    },
+    {
+      "path": "smolvlm_attention/teacher_targets/attention.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/teacher_targets/attention.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "5f4e11b956a13cb228eb9224b212f7dd6d3c4eb112b3a9536a1c68ec1f5cdfc1"
+    },
+    {
+      "path": "smolvlm_attention/teacher_targets/diagnostics.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/teacher_targets/diagnostics.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "70b3a00e7f4f73d02f8e2bad1ad6bc6aff510a09b37c1a1da5f4e580f0ebd097"
+    },
+    {
+      "path": "smolvlm_attention/teacher_targets/loader.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/teacher_targets/loader.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "45c2dd83c896844c375305f1943598c560ebeecf68abda1939eb2d3274f49f98"
+    },
+    {
+      "path": "smolvlm_attention/teacher_targets/prompts.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/teacher_targets/prompts.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "137e95db14da20768d16d867d0b9d26c48234d99ef9dc61328a272259b0ac14f"
+    },
+    {
+      "path": "smolvlm_attention/teacher_targets/runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/teacher_targets/runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "4e81be402e310bf925ddd714819f68e2b670746b5fba05d1c7c1c54ce77c4987"
+    },
+    {
+      "path": "smolvlm_attention/teacher_targets/schedule.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/teacher_targets/schedule.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "22b2230e7d55703ff6b27c810080f66310a1f091c4faaaccb73835385ba27f91"
+    },
+    {
+      "path": "smolvlm_attention/teacher_targets/storage.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/teacher_targets/storage.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3aa8311a4046877684ca2d09bc582ab44c1453ea5a8c8be9b94f210034af7a2e"
+    },
+    {
+      "path": "smolvlm_attention/worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_attention/worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "d2dc28e95668c214fb393f016f37641edb8614d2f1c6e806837f44186ea48c65"
+    },
+    {
+      "path": "smolvlm_combined_topk/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_combined_topk/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "10865b62ee66659a6c3c95ab4cc4596b0edac4eab792f9a57cd588bc68ad3e18"
+    },
+    {
+      "path": "smolvlm_combined_topk/attention_worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_combined_topk/attention_worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0ab8c2f587bd16ffcfe85a4106e648f149692a0636ca7f5541e04d79cb983658"
+    },
+    {
+      "path": "smolvlm_combined_topk/benchmark.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_combined_topk/benchmark.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "52ec396bec1c480eab256c93f8b95e79946d625dee39bb8ce1a12500488319bb"
+    },
+    {
+      "path": "smolvlm_combined_topk/benchmark_worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_combined_topk/benchmark_worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "35d5e9355107e8f77ea36b6e3ebe85e870e3c166bb4ee281812640fe851f2a4d"
+    },
+    {
+      "path": "smolvlm_combined_topk/config.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_combined_topk/config.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e103184195bfea089e38abf281af2c128ae1fb9bcabf494d9b4e256dbc3cd5fc"
+    },
+    {
+      "path": "smolvlm_combined_topk/inputs.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_combined_topk/inputs.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "2d36090e7780649b7aa902d8e5badb0fdc196758ff7624e9cfd2743443646c67"
+    },
+    {
+      "path": "smolvlm_combined_topk/projected.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_combined_topk/projected.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "04e6e0d7d307bf0dce2d69b688249c9268e325545edf05d3b1ea05f8b81758da"
+    },
+    {
+      "path": "smolvlm_combined_topk/resume.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_combined_topk/resume.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "d9c41d512fc47645277b897035cb7eda957b4ceb693ab6770850e7b8d738be64"
+    },
+    {
+      "path": "smolvlm_combined_topk/runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_combined_topk/runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "49c15c8cb2477bb38396562c31d08f534249f320968298aa73330207d2df8c77"
+    },
+    {
+      "path": "smolvlm_combined_topk/store.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_combined_topk/store.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0acda5c5ecd068ea1919bd1592ac3ce4a578cc867962faa862444b380867f969"
+    },
+    {
+      "path": "smolvlm_inference/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "c8267db1199b04ef8021c9b90c220b3a4daa237855b7d17b625fbbc4f899d6c2"
+    },
+    {
+      "path": "smolvlm_inference/cache.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/cache.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "9c2e9735c110dd2d519e6ab5dc0ebad96afbe103cc614613241b89b564f26dcb"
+    },
+    {
+      "path": "smolvlm_inference/decoder.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/decoder.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "ef005614e24e4e76b54af357e5740ef3dc09e7a19fafe8145dc2c544c77f4985"
+    },
+    {
+      "path": "smolvlm_inference/model.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/model.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "4df556da11bc8fcbb0fefb9950db9081a9b0448d9335bb96bf54480e035553f6"
+    },
+    {
+      "path": "smolvlm_inference/pruning.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/pruning.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "f25fa09793df4be7c1096fc6b81bff90fcf0023bcd5c5912a7470cec84a42210"
+    },
+    {
+      "path": "smolvlm_inference/pruning_run.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/pruning_run.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "5bf72b73043a6e59761a48e61166211447505789a59552cb5c1e558dfabf1752"
+    },
+    {
+      "path": "smolvlm_inference/pruning_text.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/pruning_text.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "7de8dca1f28a16c58d9753626f03632f0c2695b440e8d4ffd6c1fd0322d99273"
+    },
+    {
+      "path": "smolvlm_inference/requirements-pruning-metrics.txt",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/requirements-pruning-metrics.txt",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "c477d117b5fcea5b646ab8d65d2dadbf461767db560c37adc0ec5a003c90b9c9"
+    },
+    {
+      "path": "smolvlm_inference/requirements.txt",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/requirements.txt",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "ddcf30983bad3f9f9e0d3ce8fb2ea5dee34b1d719d132bc2092a655c6c0926b9"
+    },
+    {
+      "path": "smolvlm_inference/saved_attention_run.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/saved_attention_run.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "a211568e9b35d17c6adf3ac15c85e6704b1313cc7528a6259827063adaf6624b"
+    },
+    {
+      "path": "smolvlm_inference/session.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/session.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "952c04505641d3b56bc85c88d69f6781140eec3410a428120eea91604907c3dc"
+    },
+    {
+      "path": "smolvlm_inference/text.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_inference/text.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "6e590b47b1cc4aa2e983abbe6fde9b20c525cde3c66dfcfaa90a5895632cb687"
+    },
+    {
+      "path": "smolvlm_map_predictor/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "c63394308a66bcd8cabaa7dabcda7169790d6d6ee8e93b0cfa3a6572cc0a8531"
+    },
+    {
+      "path": "smolvlm_map_predictor/__main__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/__main__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "4e17197a9a6c28d2fcc96feea327eb0224c21361209b471c3270ca8a2f760ca6"
+    },
+    {
+      "path": "smolvlm_map_predictor/checkpoint.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/checkpoint.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "52da8372bebda0c6a5e11c57aadde96e164f2d769f481d773fcd36f3b184e901"
+    },
+    {
+      "path": "smolvlm_map_predictor/cli.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/cli.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "82a7503f0f2a72d0bf936cbf186bda7258ddc13969be775b3e5c98ce1f8f74d8"
+    },
+    {
+      "path": "smolvlm_map_predictor/config.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/config.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "160ca54e4184dc398fa99319b9b18a7821ec2c72ae6ad17b1b287638ede091ba"
+    },
+    {
+      "path": "smolvlm_map_predictor/data.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/data.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "fdd7c7712e052ef7b848cc1ad80a1b2b99895a18b540bc4910c8f002df5d7e38"
+    },
+    {
+      "path": "smolvlm_map_predictor/diagnostics.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/diagnostics.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3ad73318fb4bddca1169889f74d09a90e7fad31c10a1a9539b86fe74450ac367"
+    },
+    {
+      "path": "smolvlm_map_predictor/evaluation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/evaluation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "18b92b50e05d24a497b041ed1f58f51ac24415ac19c93ece8e1e97064d55158c"
+    },
+    {
+      "path": "smolvlm_map_predictor/model.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/model.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "a479890dce045ade564c17024b496a23ecdf87348af4a7d5c91af6113f5fcada"
+    },
+    {
+      "path": "smolvlm_map_predictor/requirements.txt",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/requirements.txt",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "2a79f51b96b8cbc42c376dc5b36f8e175b5e0472574cddaa6c48b5bd217f490f"
+    },
+    {
+      "path": "smolvlm_map_predictor/runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b9faa024cd318f74dd34e62e822f600cae30c6827ba3e1639f0a8dc1760ee566"
+    },
+    {
+      "path": "smolvlm_map_predictor/training.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor/training.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "20d745f6a47a53f1085ac557909a9a1aecebcf1bd60e38ed6777fd9b0654404e"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3d2397eaab486252383aeceaeda0f149871677aeb621aa81e2b12b3d08cef089"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/__main__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/__main__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "102942c02cdbea1e98069b7486b9c6e21d2694d84d78fca0ff104d352566d68b"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/checkpoint.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/checkpoint.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "1f7afe247676dc3eeaa789b9978ac7ef76ed8e95a3d2086bb5c9da3153bdade6"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/cli.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/cli.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "88ad9f46b60bd8213a5587bbf5ce38ae26d1ae2513b7c972acc046bc8dcdb22a"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/config.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/config.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "df1e518a5ddd30e18bd64f0d72de0c72e12914fc7977ba35229fdc143841c026"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/data.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/data.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "107ed73285f2f56b419ceefe1d5cae006e8fd01592b64f60863c264adb95ba22"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/diagnostics.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/diagnostics.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "9e6b51b3ac985edcde93757e3e4d50ee598055725447032306b1a976b5b1d629"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/evaluation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/evaluation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "10b066664ddbad352f1db60c8833b780aa978578ed29cc15bdbc042aec11b171"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/generation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/generation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "9321de28d90b30bfe395defb6a521b588181328ff714d912a361f2f3931e6fcd"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/model.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/model.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "4fe8c84c910f33a712d866acdfb81d14bceff3661a5240fad66c218c158f2aeb"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/prefix.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/prefix.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "231d5c98144f1e8f4bb4cf1e1274faa3e15fc948917841c786c29767d64720ae"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/requirements.txt",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/requirements.txt",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "ff2293858c0b0b109ff16bbc1843959b8ab88c2f6592b49737a686a5125e2769"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "ded19086fc48a256e9425ee06bb3e760ca1129c4acd889ed238a1d3e94bfbdc3"
+    },
+    {
+      "path": "smolvlm_map_predictor_after2/training.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_map_predictor_after2/training.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "dd25dcdd2e5ae7a48a79787dff96cb8467f5c89379336d6c429c0988cbe7dc91"
+    },
+    {
+      "path": "smolvlm_predictor_io/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_io/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "024935efa76344e637fe40382a1abd41f1abe96d32985ab1faa29b440f2e999f"
+    },
+    {
+      "path": "smolvlm_predictor_io/__main__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_io/__main__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e23276cc9bd02da6e85b7c69ae7ac867eff6623f6a0f6e33a55b6973b38a8337"
+    },
+    {
+      "path": "smolvlm_predictor_io/compact.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_io/compact.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "33072c22cac2dbe18509c5428ed35652b9dd7685ee0cf4415dc7475e87e923af"
+    },
+    {
+      "path": "smolvlm_predictor_io/diagnostics.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_io/diagnostics.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "c49f551257af70972102460e0867fab57a6416f78f6571b3878342a8a78da8c1"
+    },
+    {
+      "path": "smolvlm_predictor_io/loader.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_io/loader.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "9d933f0e8f74ee13e3f30d7a9a9fb0ef84b18766bda3b0be99da3634cf4cee4f"
+    },
+    {
+      "path": "smolvlm_predictor_io/orchestration.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_io/orchestration.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0512dbb7042e059b274b70820122f8c9167f34f7db0293a8d033bdbf4d03c0af"
+    },
+    {
+      "path": "smolvlm_predictor_io/parity_diagnostics.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_io/parity_diagnostics.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "f6055e250fe38d12aa935976291d43bea3ae3bb873089ee9d32d9c424eb075f8"
+    },
+    {
+      "path": "smolvlm_predictor_io/progress.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_io/progress.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "1a209fb5a60d4de73c4f7c6e9882ca813e89f2ef532649b276270c57a604c500"
+    },
+    {
+      "path": "smolvlm_predictor_io/projected.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_io/projected.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "46b63e8279f23e4a6323965dd9f7b6dd9952752c49129229dab2501ef20a536d"
+    },
+    {
+      "path": "smolvlm_predictor_io/setup.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_io/setup.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "dbf804ab61b4385fe70c98fcaeda66400ad905a2222f62e5f943a03f236e552a"
+    },
+    {
+      "path": "smolvlm_predictor_mass/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mass/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "2eeadc80530406e648975417705889723662627662806f4c18da6972c23c5fb6"
+    },
+    {
+      "path": "smolvlm_predictor_mass/__main__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mass/__main__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "7829e9f825d59496b19963c3bd1cd4019c78d3323de6bc292bcb1595e5e35c3e"
+    },
+    {
+      "path": "smolvlm_predictor_mass/attention.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mass/attention.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "a9069a7837b25bcea0b255522cf45d7ba92f6cd4dfdf2ca0089cd70d07e15090"
+    },
+    {
+      "path": "smolvlm_predictor_mass/config.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mass/config.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "14a1e5ec7dfa157d4548b7f367e69c98f30d1fdfd5b1f815bea909ecd0b8a4df"
+    },
+    {
+      "path": "smolvlm_predictor_mass/generation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mass/generation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "dc8c2963e4c61acbc344d1770deac7b90c0e592ea0b3b00d0fdc937701f2e33b"
+    },
+    {
+      "path": "smolvlm_predictor_mass/runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mass/runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0571557e462ebbd20a6ccc22c8d07f0d9d6b5ff8f5f98ea944449b28aab9cbd2"
+    },
+    {
+      "path": "smolvlm_predictor_mmr/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mmr/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "6bca14d22251c49456e51d258c33bec8048f6a46357ab39a9edd304c84dd040c"
+    },
+    {
+      "path": "smolvlm_predictor_mmr/__main__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mmr/__main__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0e64a8f3ba4ab40afa3307803cdbf125894c82f2c5d5d12e42d4986ae0897f28"
+    },
+    {
+      "path": "smolvlm_predictor_mmr/config.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mmr/config.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b2093a6ffbfd867ec717f750afb13511862ff825725a77426f3fd0d0114fd0aa"
+    },
+    {
+      "path": "smolvlm_predictor_mmr/generation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mmr/generation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "72e7a192fd016770f32ce0b5f60b3f930a3362df5079c0dc0a6eccc7f0ad98fc"
+    },
+    {
+      "path": "smolvlm_predictor_mmr/runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mmr/runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "1244198ed7f63e0ed3420e4dfc6d42d1c029cf39b218c4a220a9ddb860f99697"
+    },
+    {
+      "path": "smolvlm_predictor_mmr/selector.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_predictor_mmr/selector.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "eeb7706390e11243d9faa2ed1517a658394a8f5816e76dad589d297cc5e6604b"
+    },
+    {
+      "path": "smolvlm_probing/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_probing/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b53651f55e7131f9951db4a2599ae7b77e26c66575359c3ff04ce000cd6fabb1"
+    },
+    {
+      "path": "smolvlm_probing/config.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_probing/config.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "824023a35f811b94a7b85ac771f37203ee128612e145b4e9fca6a1e37475cb31"
+    },
+    {
+      "path": "smolvlm_probing/data.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_probing/data.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "ca28ad2c8612f32f760a11bf90e6030d7695a53abd3c7355c22945933a76ccc9"
+    },
+    {
+      "path": "smolvlm_probing/localization.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_probing/localization.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "07f12fc42145ac4a2d56014ecf732aeeda1f3969ebec39eb6e46c004861e2f48"
+    },
+    {
+      "path": "smolvlm_probing/measurement.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_probing/measurement.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "1be4a06c9dca66463a5174331a8f4416b35dec5f404d513a161f73e0a48c01db"
+    },
+    {
+      "path": "smolvlm_probing/plotting.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_probing/plotting.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b7f16462e02839b295c23d8ff935b074cca9eeb0f1109c6fc2a988581365a06e"
+    },
+    {
+      "path": "smolvlm_probing/preflight.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_probing/preflight.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "96b24541d3119b9644bb21a8d198416b81ca1fb7ce546e53419e5d34d5f56e2a"
+    },
+    {
+      "path": "smolvlm_probing/requirements.txt",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_probing/requirements.txt",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e691a520ba8a9e1216a8b7717bb9b417e7aa40054e478ab043848f12f78330df"
+    },
+    {
+      "path": "smolvlm_probing/runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_probing/runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b611d63bfc7200ccf1057e81e1c51c8f28510e22e09d61439e621362add1fd8d"
+    },
+    {
+      "path": "smolvlm_probing/state.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_probing/state.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "66629360195527dbc0c1104f16f02ee638965c12b1586ec92cb78bf5106d9fff"
+    },
+    {
+      "path": "smolvlm_probing/worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_probing/worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b6efc096c12863a68707ecbc9d5f06d27dabd4597d96f5a79f357f7585c89be7"
+    },
+    {
+      "path": "smolvlm_topk_benchmark/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_benchmark/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "8482e49d272924fb1544dde803e9bf796a00be9895539f12baa6d42289a2adca"
+    },
+    {
+      "path": "smolvlm_topk_benchmark/config.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_benchmark/config.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "42fcd148fc831f241103a4bbb4af94faf1ee9e4e88ce5f33a804d46f055c02af"
+    },
+    {
+      "path": "smolvlm_topk_benchmark/data.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_benchmark/data.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "721e1c9f2aafd4d09f36f1760b839939833e403038953bbbed65e55ffc08db3b"
+    },
+    {
+      "path": "smolvlm_topk_benchmark/generation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_benchmark/generation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3194b95a2d64b09c3905c743022576d6b3d038895838a3554230fe6642be13ac"
+    },
+    {
+      "path": "smolvlm_topk_benchmark/preflight.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_benchmark/preflight.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "1eaf4d7ee08a61e5a77acfc2b7c9206f1336b0ac7b0e09de23b33e644d19715c"
+    },
+    {
+      "path": "smolvlm_topk_benchmark/requirements.txt",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_benchmark/requirements.txt",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "53df22346ab88e019bc3cb29048559c7a4b2faa22cb86a6f17f11f51605b5e3c"
+    },
+    {
+      "path": "smolvlm_topk_benchmark/runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_benchmark/runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "46522936ab77445eaabaf8340e139408435ff4ab16bf11908d127b32b694bfd9"
+    },
+    {
+      "path": "smolvlm_topk_benchmark/scoring.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_benchmark/scoring.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3c9ae1f8e5fa31c9467dee76e8882f71fe15788945044d56e47435d7caf09d6e"
+    },
+    {
+      "path": "smolvlm_topk_benchmark/state.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_benchmark/state.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "6b0b3b7c69ba01cb90bd03eb71d845024d6a358d570648c9ac9fa1d1948d406c"
+    },
+    {
+      "path": "smolvlm_topk_benchmark/worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_benchmark/worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "7aec33e4c0d99098b5315e08f1c8cf69830d907d75d72f35f8b7ba02ebe687f8"
+    },
+    {
+      "path": "smolvlm_topk_deferred/__init__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_deferred/__init__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e9e6c588967160e02b847c3be5b8f0625b667db5fa0475aac4b04f62225aecdc"
+    },
+    {
+      "path": "smolvlm_topk_deferred/__main__.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_deferred/__main__.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "cb43e2cef6d86bb1a755304a187d3b7c1648ac6d4f71107ec9d588ac2b675fca"
+    },
+    {
+      "path": "smolvlm_topk_deferred/config.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_deferred/config.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "5da3b41fbc9e73e19315f4e6a4ca3741adcc84b42242f880868fe2166926c20b"
+    },
+    {
+      "path": "smolvlm_topk_deferred/generation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_deferred/generation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "6a20b53708fb297377f55b10d304dda01bfbc0355cb75e0f085b956c5e31c643"
+    },
+    {
+      "path": "smolvlm_topk_deferred/preflight.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_deferred/preflight.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3aa41b1fdf51e0ba9781c335953bdab6657e8e2cc48f7a64e0a5d2fcba13c4b7"
+    },
+    {
+      "path": "smolvlm_topk_deferred/runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_deferred/runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "01efdb1165dc99560b98585300fdce06760d84b8aba426acf2d61139d8e76594"
+    },
+    {
+      "path": "smolvlm_topk_deferred/state.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/smolvlm_topk_deferred/state.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "2feeb627e313c2f4a86a1b11a1f4193d2117b5f25ab8ad7425e76848f87b9426"
+    },
+    {
+      "path": "tests/after2_support.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/after2_support.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "116c0f2d6935507c8b9f60bad1d03fd8a035ee1e58352d8b2f37f1437de39d46"
+    },
+    {
+      "path": "tests/compact_predictor_ddp_worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/compact_predictor_ddp_worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "87a4322265ff5265fa9bd8a4ed5e3441c1568931cb40c8cab4e857c4a8f8e176"
+    },
+    {
+      "path": "tests/map_after2_ddp_worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/map_after2_ddp_worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "967182dd65b0103503e331067598c2a178926b48e74cd1ce505ef9dea2b4e359"
+    },
+    {
+      "path": "tests/map_ddp_worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/map_ddp_worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "94340f58800a9e6aa2df81c32681a6c1296306df78ea911024999ced273f0e14"
+    },
+    {
+      "path": "tests/map_support.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/map_support.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "014d4e4a9976243c774b68cf4cf3867e2a46ab423c01f3726bb1404cd8790f9b"
+    },
+    {
+      "path": "tests/test_attention_aggregate.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_attention_aggregate.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "f499044393190e7322faa7b08ff3405762d677331a87dff8f792884bf23a7920"
+    },
+    {
+      "path": "tests/test_attention_collector.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_attention_collector.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "4c8d4f2884595f0d14207ae27d2572f7f242dfb926802c992611ef11ba8ce9e5"
+    },
+    {
+      "path": "tests/test_attention_data.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_attention_data.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "ca569d626c4aec4d985e3d492aca6bf11bcac02060e1378d4187e45ac5717136"
+    },
+    {
+      "path": "tests/test_attention_loader.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_attention_loader.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "aa1bbdfa67aaef95dc935a98466e6788c3d4f1c2efeb3c684b4e6fc988fae4c6"
+    },
+    {
+      "path": "tests/test_attention_pipeline.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_attention_pipeline.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "f8211342343c4b6ab9e11635d8d0d16a3178a53892ef6a022cfc30b96f7bdc78"
+    },
+    {
+      "path": "tests/test_attention_plotting.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_attention_plotting.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3f69012c1627d7d7b78b41051eceb8c586d02843506b49a2c7bc7a6a98d53876"
+    },
+    {
+      "path": "tests/test_attention_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_attention_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "d7b0af9af808c812582a218254a1c9a9100781419efa562358166b71c4501bc3"
+    },
+    {
+      "path": "tests/test_attention_worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_attention_worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "57fee8357801889b2ae1cf30422d8e19408aa4bd88e10f973924b2c56084281e"
+    },
+    {
+      "path": "tests/test_combined_collector.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_combined_collector.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "8d930c6f73cc36cdd81617d7ac47803e6c87908286f3205943206328cde355d9"
+    },
+    {
+      "path": "tests/test_combined_plotting.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_combined_plotting.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "d6808e37ae8d13a173cbbd0f143b5cded4f6c31b91a25e5ad6e4a72d1fa6ed44"
+    },
+    {
+      "path": "tests/test_combined_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_combined_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3f712dd59c10011f0e4cf02c1c47455d8ad82bff9fc9de2df772a5cc17565cd1"
+    },
+    {
+      "path": "tests/test_combined_state.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_combined_state.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "693d5adb0c52a2bdfdd6151e961a06344fec3b71f36df32272b6a66dff67cba2"
+    },
+    {
+      "path": "tests/test_combined_topk_benchmark.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_combined_topk_benchmark.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "757f8a870af8068944ff904887cb75d9d79c6271ae93d229a0f701e838b5cade"
+    },
+    {
+      "path": "tests/test_combined_topk_end_to_end.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_combined_topk_end_to_end.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "f960095ae36361156d1114b3bd794fa9a46a224893f8101f09d4fc4031e981fa"
+    },
+    {
+      "path": "tests/test_combined_topk_projected.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_combined_topk_projected.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "22a61abe3643624e724a3b2461f6028ce2461d9454d9d72a29fbdc75b1cea340"
+    },
+    {
+      "path": "tests/test_combined_topk_resume.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_combined_topk_resume.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3f7c60e8498bfde7513fce9dbb1bc329596919890e682bd9d014fedc9ae58a9a"
+    },
+    {
+      "path": "tests/test_combined_topk_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_combined_topk_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "9dcee8c02d88f3962c76540ad24229750855571b72d2c63d1d1c896d2bcd98c5"
+    },
+    {
+      "path": "tests/test_combined_topk_store.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_combined_topk_store.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "9bf33ac581741ac1cfd0f22acf8d4dfc4ab64a7a424bb1c535ba1935e7102f2e"
+    },
+    {
+      "path": "tests/test_deferred_generation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_deferred_generation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "9d77b20d69fa9b1f604084eb3d0d2ff76718f7f83e30892ca6f26dbfeea5b683"
+    },
+    {
+      "path": "tests/test_deferred_lifecycle.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_deferred_lifecycle.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "97b7243bf447c3524b539ec2340012c2c102ed4060d4a986d6bb8ebb4e95fddc"
+    },
+    {
+      "path": "tests/test_deferred_preflight.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_deferred_preflight.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "1aff7685b24f4b814858eb0c6c368cbc81203b48bca299681c41aca87076c2bf"
+    },
+    {
+      "path": "tests/test_deferred_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_deferred_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "1b095c9177b3a863c98bc20d572279613922e80cd52eed6a99b3e7a9c5d6b599"
+    },
+    {
+      "path": "tests/test_deferred_state.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_deferred_state.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "d1629e2245c57f73453b2e43f606c4bfbaf74784b89381991f91fc319bcf4971"
+    },
+    {
+      "path": "tests/test_dino_collector.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "559e9de7f85775933bf5c6b7975ec06f95042943013dedc2311f1f76abfe3328"
+    },
+    {
+      "path": "tests/test_dino_data.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "5876fb36e4c19d0247f7872799a9c7b4a392434dca3bcbe68c5e09063ff4f7db"
+    },
+    {
+      "path": "tests/test_dino_model.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "bc495c0dd0c00504883394e4dbc2bc97b5dfd8475350c456d37f31efef7ecdf1"
+    },
+    {
+      "path": "tests/test_dino_notebook.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "819abccc11884e75892191886aaa2dfeafd751fe500c57488999feee7d95959a"
+    },
+    {
+      "path": "tests/test_dino_plotting.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "540b1e8be21eee144c32472c360c89c4dc4b49670ffc3c67bbd63c1bc961cc33"
+    },
+    {
+      "path": "tests/test_dino_runtime.py",
+      "action": "delete",
+      "destination": null,
+      "reason": "Dashboard, experiment logs, DINOv2 or obsolete environment plan",
+      "sha256": "7df989e2ac102ca9708eb5d05541d08cf629a7d1306ad4ccee91850a365b0e58"
+    },
+    {
+      "path": "tests/test_drivelm_filtering.py",
+      "action": "keep",
+      "destination": "tests/test_drivelm_filtering.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "a6ab3bf773dcc581c51b7a4efc2c9d4a47c927236dc39877e7319958e26c7f31"
+    },
+    {
+      "path": "tests/test_drivelm_localization.py",
+      "action": "keep",
+      "destination": "tests/test_drivelm_localization.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "97f495d592b584074535e50e6f979e4e26d4e6294475a1c1034378914139040b"
+    },
+    {
+      "path": "tests/test_generated_collector.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_generated_collector.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "f016605b512b69b0a629030817bd8104f9efda9f568bc325cf9c823c3953cbfa"
+    },
+    {
+      "path": "tests/test_generated_plotting.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_generated_plotting.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "8c8b33ce9eeae49791b5cc4d1d1c492d23a350605847c8c8af27e3974af40d46"
+    },
+    {
+      "path": "tests/test_generated_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_generated_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "68ff00341cc5b933ead66107f9b5a003b08d4010a10fae0d80340779600b1829"
+    },
+    {
+      "path": "tests/test_generated_state.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_generated_state.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "fa99cfc57c9fc42bc009eb6fda534f759e561c4ac48e74d733d4fb3e45b158dd"
+    },
+    {
+      "path": "tests/test_internvl_adapter.py",
+      "action": "keep",
+      "destination": "tests/test_internvl_adapter.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "6499a401f8ce143fb69f9098ceba69673083881fe5e1eeb62420c583e443d335"
+    },
+    {
+      "path": "tests/test_internvl_cache.py",
+      "action": "keep",
+      "destination": "tests/test_internvl_cache.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "59157ac59600cdec94f4005e8c10832aed775c22556d3d356f0f7ac7d4dfcdff"
+    },
+    {
+      "path": "tests/test_internvl_download.py",
+      "action": "keep",
+      "destination": "tests/test_internvl_download.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "5d08d38161cb07743fc0dbbf086c2ab6fec45f7d8c0e5d82889532cefa31ef11"
+    },
+    {
+      "path": "tests/test_internvl_end_to_end.py",
+      "action": "keep",
+      "destination": "tests/test_internvl_end_to_end.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "6e75cab401b4a84832236099a8b2c6543c43b1d6fff4524a3c1d205f1d418e05"
+    },
+    {
+      "path": "tests/test_internvl_inputs.py",
+      "action": "keep",
+      "destination": "tests/test_internvl_inputs.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "32b01bb604107b03adccc5cc9bb87e33061332bb7a781c7658eccb4f7a59ccf5"
+    },
+    {
+      "path": "tests/test_internvl_preflight_tolerance.py",
+      "action": "keep",
+      "destination": "tests/test_internvl_preflight_tolerance.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "e16cb42425e22d53b8743c75d1fb469c4e3a12a87d0a1d399f3d7b1937904e89"
+    },
+    {
+      "path": "tests/test_internvl_reporting.py",
+      "action": "keep",
+      "destination": "tests/test_internvl_reporting.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "a0c41d321ce80c1377599e75153254a54cce69c72807bebefb12889b8c7dc90a"
+    },
+    {
+      "path": "tests/test_internvl_runtime.py",
+      "action": "keep",
+      "destination": "tests/test_internvl_runtime.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "030fff6773ec1b6f8d0371a0bbb557cb2646f6ac0836048f979c23d658bc713a"
+    },
+    {
+      "path": "tests/test_internvl_workflow.py",
+      "action": "keep",
+      "destination": "tests/test_internvl_workflow.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "3786801cbe54ed1748f74be1705f0798c5112b06b0b97a490e40db2bbd22f767"
+    },
+    {
+      "path": "tests/test_kaggle_source_setup.py",
+      "action": "keep",
+      "destination": "tests/test_kaggle_source_setup.py",
+      "reason": "Active InternVL, shared DriveLM data/tools, Git settings or active test/helper",
+      "sha256": "c1a9c3e753e4a2848cf33015dec60e4f7d7d56e0fba90208b335d0cd9fd22ced"
+    },
+    {
+      "path": "tests/test_map_after2_checkpoint.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_after2_checkpoint.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "18e761f75341c4208352c3163ef26d6d48ab5b25bded1cea7a39c524461a2618"
+    },
+    {
+      "path": "tests/test_map_after2_config.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_after2_config.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "fc1019aac432ffd6e30da72aa079cb757019e14f0ff5a113b962559f085fa5a2"
+    },
+    {
+      "path": "tests/test_map_after2_core.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_after2_core.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "5fd1c2b0910371fe9127811b5457d09443fb60347df7f1353ed5f79146024f72"
+    },
+    {
+      "path": "tests/test_map_after2_data.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_after2_data.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "424b4f3845c3f8bdf0a65c55054a8d9cc2ce390fc44b4d289d73dac4505b05a2"
+    },
+    {
+      "path": "tests/test_map_after2_ddp.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_after2_ddp.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "a0d5e81ee958bdaccf7bbd65f57c9279d89122f30a127976ed82ea9bff68a832"
+    },
+    {
+      "path": "tests/test_map_after2_evaluation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_after2_evaluation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "254e2d79ebe3900425abd4589c9d2b228f31f6f56df59c03d2b761a41d7bad86"
+    },
+    {
+      "path": "tests/test_map_after2_generation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_after2_generation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "7d3e69ffd6529d617b36e8a1efd709dfdd8f6c8351233ab69a68527a3481ea30"
+    },
+    {
+      "path": "tests/test_map_after2_lifecycle.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_after2_lifecycle.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "fc75b314124bb5c9319b45617e041365b33757d83ebc14e5967ce4d095438b22"
+    },
+    {
+      "path": "tests/test_map_after2_notebook.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_after2_notebook.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b95af3cb6edfa31d19b3cef0e24e65968f2f0bbba852addc4955ce94c9623275"
+    },
+    {
+      "path": "tests/test_map_after2_training.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_after2_training.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3e936e90dbcaef86771b8f2236a92e52cb682aaa0803f50de3ff453f410706be"
+    },
+    {
+      "path": "tests/test_map_checkpoint.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_checkpoint.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "9a286718fe26adc587a83536ab1eb5271853b3dc1557a6b3f7a5083d28d56de2"
+    },
+    {
+      "path": "tests/test_map_data.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_data.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "73a393f45ee7b65fe294e5aa480d5b841c5e3946c1c58c5f50882c84150f779d"
+    },
+    {
+      "path": "tests/test_map_diagnostics.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_diagnostics.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "cadf7f893217f655121bd302658f00955af839b4237575ebb8e7b5ba0d1ed096"
+    },
+    {
+      "path": "tests/test_map_distributed.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_distributed.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "9a8aa47d975236d64e9bd1408adef59d7b2930991f5a7ad3faf99d7b2ef0e835"
+    },
+    {
+      "path": "tests/test_map_evaluation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_evaluation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "23475ee6b8c3ec45a8e5769024b2a78bb14cf76d8c4016d5e0026624bd9e0f1a"
+    },
+    {
+      "path": "tests/test_map_lifecycle.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_lifecycle.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "50339bce4bf1bde4e9b3e43bf31e35b50bc762c7a8bb9c6a62c0cf0dad3a907e"
+    },
+    {
+      "path": "tests/test_map_model.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_model.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "01be1669e08247aeef1e24e13e976a0756f23d14502ec5b48199c430757bdeaf"
+    },
+    {
+      "path": "tests/test_map_notebook.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_notebook.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "ca1f07fd6c71c7f24b406fb7f17e2de333e26b6347918ad80d65b8d9d10dc604"
+    },
+    {
+      "path": "tests/test_map_projected_gpu_paths.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_projected_gpu_paths.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "3c35cb22e02d3a01f3a28b29d2e32b9aaa59abc948fe7ce5e18a46c5d2d01dc8"
+    },
+    {
+      "path": "tests/test_map_training.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_map_training.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e81dd5e8d8dd1ee87c809370047aa657f62cca8057348701ecf2b708def4b5c4"
+    },
+    {
+      "path": "tests/test_predictor_compact_ddp.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_compact_ddp.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "4cddf6292f0b436774f007bc8ccd3189feeba07e09e9adb1943961fa556b017f"
+    },
+    {
+      "path": "tests/test_predictor_compact_evaluation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_compact_evaluation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "d6be64eba4bf8170e12b0fd5978601337eb5178827be8d2cbf575c7670d0a082"
+    },
+    {
+      "path": "tests/test_predictor_compact_io.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_compact_io.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "c7fafdcea37e05e36d0c36c35432a78b6b5eddaba3f409332620641455bc2cbc"
+    },
+    {
+      "path": "tests/test_predictor_diagnostics_timing.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_diagnostics_timing.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0fc8c04ad6c05966c2c6b8d324e5a2eb32937505fa21161483b7aaa793b9d5f5"
+    },
+    {
+      "path": "tests/test_predictor_mass_generation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_mass_generation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "a5a09874458fcc993fae573cee1a4b730da1a779eb7ee3bf06e5caafded35a95"
+    },
+    {
+      "path": "tests/test_predictor_mass_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_mass_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "4725a32c815b37b7aca4f0dbf8a6d7296b1f6aef67f7ffe75517405f5fc8f88d"
+    },
+    {
+      "path": "tests/test_predictor_mass_supervision.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_mass_supervision.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "5d08475507d747a823e79f1d63015af9526cf21bddad1790748d0b2ef7733e5b"
+    },
+    {
+      "path": "tests/test_predictor_mmr_generation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_mmr_generation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "ad00bbd5701316418af8d40891563be4964b45ec3aa06f06b12a620c8169fc36"
+    },
+    {
+      "path": "tests/test_predictor_mmr_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_mmr_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "fe85a537d0f86484b40e6b7f9b33f4457ff7fea25a68fbd87c98bef5409cdf29"
+    },
+    {
+      "path": "tests/test_predictor_mmr_selector.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_mmr_selector.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e7c90eddb4f07c4000ff8fa331afce422bbc075e179812579270e3ee31878579"
+    },
+    {
+      "path": "tests/test_predictor_notebook_git.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_notebook_git.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "8f2da0bce859292222204a3db9ccec4813d32846b0bbbabfbf94767ceb58310e"
+    },
+    {
+      "path": "tests/test_predictor_optimized_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_optimized_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "b914c89ba81655cc9e47ca0a2cc027009a56083c37b992fd66ff0ed5cabc1999"
+    },
+    {
+      "path": "tests/test_predictor_projected.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_predictor_projected.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "5a9a29a48d445156136a7369172cdcae86c18655a39a3b1cc9f56aafd6522858"
+    },
+    {
+      "path": "tests/test_probing_localization.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_probing_localization.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "6603dd05142bec5f7e024cf8f0b3aaa4ad436676d2fe3be4f3845b02b6eef2a2"
+    },
+    {
+      "path": "tests/test_probing_measurement.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_probing_measurement.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "186809b9f8f42b4486e71f62bacd57eb5794f42895a296f4f135bb99977db8ee"
+    },
+    {
+      "path": "tests/test_probing_notebook.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_probing_notebook.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "04d7337b7057a4de1228b69f85d5b57f4aa5e06c1b259226dd8dbd50fa41ebaa"
+    },
+    {
+      "path": "tests/test_probing_plotting.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_probing_plotting.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "84ee656d15652066d762c7dd77c2f204d22ceb3efc6278ad653fe7d0a0b194ca"
+    },
+    {
+      "path": "tests/test_probing_preflight.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_probing_preflight.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "bf9447c6c965027310ccd443e37e52aaa05e23e7fb4fe91fe64f9076a2b41e87"
+    },
+    {
+      "path": "tests/test_probing_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_probing_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "94851278505f6b350f5173fa9f759e918fb2cfac394bd91c55c70ba035e0c898"
+    },
+    {
+      "path": "tests/test_probing_worker.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_probing_worker.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "5b58f8445490fe4eefc28562ae59095fa67a05cc7de040e2256998f26e065a93"
+    },
+    {
+      "path": "tests/test_projected_progress.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_projected_progress.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "5f9593f9b4f87ddd4f9ae1f709cb06415e7d18d541eea61f88825de8c24278ad"
+    },
+    {
+      "path": "tests/test_prompt_progress.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_prompt_progress.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "dd102b43272c0ac4a18fa39baf55fdf591dcbf9088388cb6b3d141ee2fe20121"
+    },
+    {
+      "path": "tests/test_sample_attention.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_sample_attention.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "a72c50fc18d3be58f0f49154c1ebc6fe4ae0e891d536975466dfc09dc3b6e9c5"
+    },
+    {
+      "path": "tests/test_saved_mvpruner.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_saved_mvpruner.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "a8a1a0bae3abf26c755e7827356209ad0e8e6795cd5dd888b717a8d2a210dfd3"
+    },
+    {
+      "path": "tests/test_smolvlm_cache.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_smolvlm_cache.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "ed2cd80a3cfe83ca7d55d407213d7578d843158bbb46a7bd6755b86ae858065b"
+    },
+    {
+      "path": "tests/test_smolvlm_model.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_smolvlm_model.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "5ef797ffbf18648bfd527f1576e32191360b55ffba8b72a6fbafd97a34c6441d"
+    },
+    {
+      "path": "tests/test_smolvlm_notebook.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_smolvlm_notebook.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "75c533df497d93198af2259136a41c219921516b836eac7480ae393b2b81061b"
+    },
+    {
+      "path": "tests/test_smolvlm_pruned_decoder.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_smolvlm_pruned_decoder.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "265a1e49ab036782f0735e3a17b8ba1d20e3aeda1be95a82f2184ccaf1d34308"
+    },
+    {
+      "path": "tests/test_smolvlm_pruning.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_smolvlm_pruning.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "462541af4ac2c94e9e1606e36f0ed69352d4acf8d41927fe66c72dae6f636bec"
+    },
+    {
+      "path": "tests/test_smolvlm_pruning_runner.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_smolvlm_pruning_runner.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "e9a6f798376e14f10660ea78a095d7704f5a4cea221377d07bef6708ac37865a"
+    },
+    {
+      "path": "tests/test_teacher_attention.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_teacher_attention.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "68232c704053b1e0f2defdd4580a45f0e63b643d3ff16c238da5b82b0d57a289"
+    },
+    {
+      "path": "tests/test_teacher_diagnostics.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_teacher_diagnostics.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "059a9941a1c3d9204bb39bca00e093188fd0766f4cb6d45cbb3fb55ac1977918"
+    },
+    {
+      "path": "tests/test_teacher_lifecycle.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_teacher_lifecycle.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "384d0aaae13153dc5f33d790f5b99ea585fdfa0a644191a050b6e80dd86a852a"
+    },
+    {
+      "path": "tests/test_teacher_loader.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_teacher_loader.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "04606945a9e2d4da4ee3c6a0534d09f8962fe1bfc7e5020f8449841fe8c8db09"
+    },
+    {
+      "path": "tests/test_teacher_prompts.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_teacher_prompts.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "30cbeebebe73a1000e8b4039dd3c9702e26f8f86378bcf253286e93a31737c51"
+    },
+    {
+      "path": "tests/test_teacher_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_teacher_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "20e153d71de83c5980a6e20344dd05199d641e1a05c9aab881bd6bb7b3e7f8a3"
+    },
+    {
+      "path": "tests/test_teacher_storage.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_teacher_storage.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0b6465f1cf8deabd061f4ea2242c235fd954f63b06619fdb102d7346d726327f"
+    },
+    {
+      "path": "tests/test_topk_data.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_topk_data.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "0473c5a5174d34b7a27262892e40e797a4bb5296d4c56c4f2c8b6303581b0de9"
+    },
+    {
+      "path": "tests/test_topk_generation.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_topk_generation.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "7827e41886ba80159836a2558eaa2d64422c295bb256f7851ac77f6f4d12589d"
+    },
+    {
+      "path": "tests/test_topk_preflight.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_topk_preflight.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "28d0ffd320679212b6c9eb6fdd90bb4a4b8d6357f288251d95f81aa54a53df80"
+    },
+    {
+      "path": "tests/test_topk_runtime.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_topk_runtime.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "acbe9d212f9b5c113e6ea06b0f4b840df1217184780c11ac122c5ae6860ca7aa"
+    },
+    {
+      "path": "tests/test_topk_scoring.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_topk_scoring.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "8cd04906b3b0b29ce3ddc1000c04ee4aeb9b1a6ab2178ed22a6505735b90b8f6"
+    },
+    {
+      "path": "tests/test_topk_state.py",
+      "action": "reference",
+      "destination": "reference/smolvlm/tests/test_topk_state.py",
+      "reason": "SmolVLM research implementation and required dependency/context",
+      "sha256": "90f4272d99377135319681fdc14f549bb727db7706f2a939585e27cd2700f385"
+    }
+  ],
+  "measurement_sources": {
+    "adapter.py": "a0c48d25f8c39af805d01cc6dbb193736209612d68adececd22097c3a7f5aad6",
+    "preflight.py": "545f9244a81d162cdb7b4e59fedd4628f0338a438dedd76f7156d0128f27805c",
+    "inputs.py": "fdfdd57111a0558444729b7163325e028fd0ab9ee9f42cdef006c361aa4b691a",
+    "config.py": "c452def342ea6dc1a8d883d9907e03c76d85bfda85831c7674c036d6ba6a1571",
+    "worker:generate_for_config": "0788475117703749dfe4eb7ce93f1c1a59084dd96eb056748607d44d89dd3f50",
+    "worker:execute_config": "81dce4bbfaefe290f0f15a9f6b6af972f0ff1f8a2debd419c3048f28120a474f",
+    "runtime:batch_plan": "c92e7726bd73a1d6b9f8d1f8685758d1e46118311d7cb510c5cc1e6eb8af0711",
+    "runtime:shard_ranges": "64495251e9f4c4feedb0a12cfa2f2dc69002710d70a02ea4f65fc71534124408",
+    "runtime:committed_batches": "38adb726fb46c9b1303d6914ce19b5df84dc958a4ee0a80053acee464dd9dcdf",
+    "cache:_project_native": "62fc721d4e0f377a3b0fe71ced20ceff692ea81ace567d9e8798b652f97a9ae8",
+    "cache:frame_key": "68ad3a796e85662bc432ac318a39ffa9cfb9f2d19e6362497c78352a35d51781"
+  },
+  "measurement_versions": {
+    "torch": "2.15.0+cpu",
+    "transformers": "4.46.3",
+    "tokenizers": "0.20.4",
+    "numpy": "2.5.5",
+    "safetensors": "0.8.0"
+  },
+  "synthetic_fingerprint": "234a67836614444734faae367f38a23f6c4166181c90d767f2a6e8b831634a9a",
+  "reference_copies": [
+    {
+      "path": "scripts/kaggle_source_setup.py",
+      "destination": "reference/smolvlm/scripts/kaggle_source_setup.py",
+      "sha256": "508d09d26f3347d023752aa89982ee5a9c02ec8fc46b5be8b6acd1ec484db405",
+      "reason": "Shared original helper/data-test context preserved without changing active canonical location"
+    },
+    {
+      "path": "scripts/filter_drivelm_attention_data.py",
+      "destination": "reference/smolvlm/scripts/filter_drivelm_attention_data.py",
+      "sha256": "6ab9b9199d1e6ff0e6862fce483b820fa79c6737c19b6f083c56ec0e50c8cb17",
+      "reason": "Shared original helper/data-test context preserved without changing active canonical location"
+    },
+    {
+      "path": "scripts/drivelm_localization.py",
+      "destination": "reference/smolvlm/scripts/drivelm_localization.py",
+      "sha256": "5f4d14dcf31e5f2a85fbf1a63eaa0aa30ae3e0325a10893ab0b20bc79be0f8e9",
+      "reason": "Shared original helper/data-test context preserved without changing active canonical location"
+    },
+    {
+      "path": "tests/test_kaggle_source_setup.py",
+      "destination": "reference/smolvlm/tests/test_kaggle_source_setup.py",
+      "sha256": "c1a9c3e753e4a2848cf33015dec60e4f7d7d56e0fba90208b335d0cd9fd22ced",
+      "reason": "Shared original helper/data-test context preserved without changing active canonical location"
+    },
+    {
+      "path": "tests/test_drivelm_filtering.py",
+      "destination": "reference/smolvlm/tests/test_drivelm_filtering.py",
+      "sha256": "a6ab3bf773dcc581c51b7a4efc2c9d4a47c927236dc39877e7319958e26c7f31",
+      "reason": "Shared original helper/data-test context preserved without changing active canonical location"
+    },
+    {
+      "path": "tests/test_drivelm_localization.py",
+      "destination": "reference/smolvlm/tests/test_drivelm_localization.py",
+      "sha256": "97f495d592b584074535e50e6f979e4e26d4e6294475a1c1034378914139040b",
+      "reason": "Shared original helper/data-test context preserved without changing active canonical location"
+    }
+  ],
+  "baseline_tests": {
+    "internvl_passed": 69,
+    "collected_before_cleanup": 725
+  }
+}

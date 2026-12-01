@@ -1,35 +1,48 @@
-"# Log_Metrics" 
+# InternVL2.5-2B: cache, LoRA and benchmark
 
-SmolVLM cached checkpoint inference: see [Kaggle instructions](docs/smolvlm-inference.md)
-and [notebook](notebooks/kaggle_smolvlm_checkpoint_inference.ipynb).
+For frozen-projector LoRA training, start with the
+[Kaggle all-split cache notebook](notebooks/kaggle_internvl2_5_2b_projected_cache.ipynb),
+then the [Colab LoRA notebook](notebooks/colab_internvl2_5_2b_lora.ipynb).
+The [training guide](docs/internvl_lora.md) explains publish, profile approval,
+two-epoch rank-32 training, Drive resume and optional natural-EOS evaluation.
 
-Two-GPU visual attention measurement: [instructions](docs/smolvlm-attention.md)
-and [standalone Kaggle notebook](notebooks/kaggle_smolvlm_attention_distribution.ipynb).
+Benchmark the pinned pretrained InternVL2.5-2B with all visual tokens (Base)
+and fixed-random Top-32, using a reusable FP16 projected test cache.
 
-Base same-layer combined visual attention, layers 0,2,...,28 (two GPUs, fixed batch 64):
-[instructions](docs/smolvlm-combined-visual-attention.md) and
-[Kaggle notebook](notebooks/kaggle_smolvlm_combined_visual_attention.ipynb).
+Start with [the Kaggle notebook](notebooks/kaggle_internvl2_5_2b_timing_benchmark.ipynb)
+and [the running guide](docs/internvl2_5_2b_benchmark.md).
+Push branch `internvl2-5-2b-benchmark`, enable Internet + T4 x2, and run cells
+in order. Attach an existing extracted cache and set `PROJECTED_CACHE_INPUT`
+to skip image download and vision/projector work. Keep CUDA Torch/torchvision
+provided by Kaggle.
 
-Generated-token attention on 1,000 test questions (base only):
-[instructions](docs/smolvlm-generated-attention.md) and
-[standalone Kaggle notebook](notebooks/kaggle_smolvlm_generated_attention.ipynb).
+The benchmark uses batch 16/GPU, FP16, greedy generation, reference-derived
+output quotas capped at 512, original RoPE positions and two sequential
+configurations. These are controlled timing results, not natural-EOS accuracy.
+Cache ZIP and results ZIP are exported separately. Preserve the entire output
+directory for resume; never edit fingerprints to force compatibility.
 
-DINOv2–T5 unpruned base, decoder-start cross-attention on all test questions:
-[instructions](docs/dinov2-attention.md) and
-[standalone Kaggle notebook](notebooks/kaggle_dinov2_base_attention.ipynb).
+## Project layout
 
-SmolVLM base causal perturbation and exact-phrase bbox localization on frozen test data:
-[instructions](docs/smolvlm-probing.md) and
-[standalone Kaggle notebook](notebooks/kaggle_smolvlm_causal_localization.ipynb).
+- `internvl_benchmark/`: artifacts, cache, generation, runtime, metrics and ZIP.
+- `internvl_lora/`: all-split cache/publishing, native SFT inputs, LoRA and resume.
+- `notebooks/` and `scripts/`: active Kaggle notebook/builder and source setup.
+- `data/drivelm_attention_v1/`: frozen causal/localization metadata and audit.
+- `reference/smolvlm/`: original attention, predictor/pruner and probing research,
+  with dependencies/tests/notebooks. **Not yet ported to InternVL.** See its README.
+- `tests/`: active InternVL, shared DriveLM and Kaggle-helper verification.
 
-Per-question prompt attention export, all 16,817 test questions and 30 layers (base, initial batch 32/GPU):
-[instructions](docs/smolvlm-prompt-attention-export.md) and
-[standalone Kaggle notebook](notebooks/kaggle_smolvlm_prompt_attention_export.ipynb).
+Run active tests with `python -m pytest` in an environment with test dependencies.
+Notebook dependencies are pinned in `internvl_benchmark/requirements.txt`.
+Reference tests run separately; they are not collected by the active suite.
 
-Single-layer Top-32 answer-quality benchmark (two waves of eight configs, four sequential configs/GPU, fixed batch 64):
-[instructions](docs/smolvlm-topk-benchmark.md) and
-[standalone Kaggle notebook](notebooks/kaggle_smolvlm_topk_benchmark.ipynb).
+## Cache compatibility
 
-Combined-attention Top-32 benchmark from existing projected cache (ten layers, five sequential configs/GPU):
-[instructions](docs/smolvlm_combined_topk.md) and
-[single Kaggle notebook](notebooks/kaggle_smolvlm_combined_attention_topk_benchmark.ipynb).
+The timing benchmark's old cache contains test frames only. The new LoRA cache
+contains train/validation/test groups with a separate schema. Both representations
+are after the projector: vision/projector must remain frozen. Training uses train
+only, best selection uses validation only; optional test is a separate step.
+
+See [the cleanup report](docs/cleanup_report.md) for file-level provenance and
+compatibility checks. Dashboard, old experiment logs and DINOv2 were removed
+from this branch; the original history remains in Git.

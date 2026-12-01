@@ -2,3 +2,10 @@
 data/drivelm_attention_v1/* -text
 scripts/filter_drivelm_attention_data.py -text
 scripts/drivelm_localization.py -text
+# Archived source is preserved byte-for-byte, including historical line endings.
+reference/** -text
+# Full-file inference fingerprints must survive Windows/Linux checkout unchanged.
+internvl_benchmark/adapter.py -text
+internvl_benchmark/preflight.py -text
+internvl_benchmark/inputs.py -text
+internvl_benchmark/config.py -text

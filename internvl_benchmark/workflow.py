@@ -44,7 +44,7 @@ def prepare_artifacts(output,*,mode='auto',checkpoint='',prepared_input='',image
     from .artifacts import resolve_artifacts
     from .inputs import prepare_inputs
     from .config import FRAME_COUNT,CAMERA_KEYS
-    from smolvlm_topk_benchmark.scoring import metric_preflight,_identity
+    from .scoring import metric_preflight,_identity
     root=Path(output);root.mkdir(parents=True,exist_ok=True)
     started=time.time()
     with FileLock(str(root/'prepare_inputs.lock'),timeout=0):

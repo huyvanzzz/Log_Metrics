@@ -1,7 +1,8 @@
 # InternVL2.5-2B: benchmark thời gian Base và Top-32
 
 Implementation nằm trên branch `internvl2-5-2b-benchmark`, worktree
-`D:\AD\Visualize-InternVL2_5-2B`. Các pipeline SmolVLM không đổi.
+`D:\AD\Visualize-InternVL2_5-2B`. Source SmolVLM được lưu riêng tại
+`reference/smolvlm/` để tham khảo; luồng InternVL không phụ thuộc phần này.
 
 ## Chạy trên Kaggle
 

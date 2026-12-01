@@ -1,3 +1,0 @@
--r ../smolvlm_inference/requirements.txt
-matplotlib>=3.8,<4
-tqdm>=4.66,<5
