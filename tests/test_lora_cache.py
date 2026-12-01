@@ -134,3 +134,55 @@ def test_worker_failure_preserves_reason_shard_and_log(tmp_path,monkeypatch):
     assert status['shard']==0 and 'native projector parity failed' in status['error']
     assert status['log']==str(tmp_path/'worker-0.log')
     with pytest.raises(RuntimeError,match='native projector parity failed.*worker-0.log'):wait_cache(cfg)
+
+def test_resolve_images_fails_fast_on_429_without_sleep_and_resumes(tmp_path,monkeypatch):
+    import sys,types,hashlib
+    import internvl_lora.cache_worker as worker
+    from internvl_lora.sources import IMAGE_REVISION
+    names=[f'samples/cam{i}.jpg' for i in range(6)]
+    content=b'img-bytes';blob=hashlib.sha1(b'blob '+str(len(content)).encode()+b'\0'+content).hexdigest()
+    metas=[types.SimpleNamespace(rfilename=n,size=len(content),lfs=None,blob_id=blob) for n in names]
+    hub=types.ModuleType('huggingface_hub')
+    hub.HfApi=lambda:types.SimpleNamespace(repo_info=lambda *a,**k:types.SimpleNamespace(sha=IMAGE_REVISION,siblings=metas))
+    calls=[];should_fail={'active':True}
+    class RateLimitError(RuntimeError):
+        response=types.SimpleNamespace(status_code=429,headers={'Retry-After':'120'})
+    def download(repo,name,**kwargs):
+        calls.append(name)
+        if should_fail['active'] and name==names[1]:raise RateLimitError('too many requests')
+        p=tmp_path/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(content);return str(p)
+    hub.hf_hub_download=download
+    utils=types.ModuleType('huggingface_hub.utils');utils.disable_progress_bars=lambda:None
+    monkeypatch.setitem(sys.modules,'huggingface_hub',hub);monkeypatch.setitem(sys.modules,'huggingface_hub.utils',utils)
+    monkeypatch.setattr(worker.time,'sleep',lambda *_a,**_k:pytest.fail('resolve_images must not sleep on error'))
+    frames=[[f'data/{n}' for n in names]]
+    # Pre-seed 1 valid image so progress/remaining counts are exercised deterministically.
+    seeded=tmp_path/names[0];seeded.parent.mkdir(parents=True);seeded.write_bytes(content)
+    with pytest.raises(RuntimeError,match=r'samples/cam1\.jpg.*HTTP 429.*Retry-After=120.*progress=.*remaining='):
+        worker.resolve_images(frames,'',tmp_path,download_workers=1)
+    assert calls.count(names[1])==1
+    already_downloaded={n for n in names if (tmp_path/n).is_file()}
+    assert names[0] in already_downloaded and names[1] not in already_downloaded
+    calls.clear();should_fail['active']=False
+    mapping=worker.resolve_images(frames,'',tmp_path,download_workers=2)
+    assert len(mapping)==6 and not already_downloaded.intersection(calls)
+
+def test_resolve_images_fails_fast_on_non_429_error_without_retry(tmp_path,monkeypatch):
+    import sys,types,hashlib
+    import internvl_lora.cache_worker as worker
+    from internvl_lora.sources import IMAGE_REVISION
+    names=[f'samples/net{i}.jpg' for i in range(6)]
+    content=b'img-bytes';blob=hashlib.sha1(b'blob '+str(len(content)).encode()+b'\0'+content).hexdigest()
+    metas=[types.SimpleNamespace(rfilename=n,size=len(content),lfs=None,blob_id=blob) for n in names]
+    hub=types.ModuleType('huggingface_hub')
+    hub.HfApi=lambda:types.SimpleNamespace(repo_info=lambda *a,**k:types.SimpleNamespace(sha=IMAGE_REVISION,siblings=metas))
+    calls=[]
+    def download(repo,name,**kwargs):
+        calls.append(name);raise ConnectionError('network reset')
+    hub.hf_hub_download=download
+    utils=types.ModuleType('huggingface_hub.utils');utils.disable_progress_bars=lambda:None
+    monkeypatch.setitem(sys.modules,'huggingface_hub',hub);monkeypatch.setitem(sys.modules,'huggingface_hub.utils',utils)
+    monkeypatch.setattr(worker.time,'sleep',lambda *_a,**_k:pytest.fail('resolve_images must not sleep on error'))
+    with pytest.raises(RuntimeError,match=r'ConnectionError: network reset.*progress=0/6 valid, remaining=6'):
+        worker.resolve_images([[f'data/{n}' for n in names]],'',tmp_path,download_workers=1)
+    assert len(calls)==1

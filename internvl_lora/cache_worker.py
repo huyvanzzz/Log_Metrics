@@ -39,31 +39,39 @@ def resolve_images(frames,image_input,destination,download_workers=8,*,feature_b
     if shutil.disk_usage(root).free<required:raise OSError('Insufficient image/cache filesystem space')
     disable_progress_bars()
     import threading
-    from email.utils import parsedate_to_datetime
-    throttle=threading.Lock();next_allowed=[0.]
+    stop=threading.Event()
+    total_images=len(set(mapping.values()));already_valid=total_images-len(missing);completed=0
     def download(name):
-        for attempt in range(4):
-            try:
-                while True:
-                    with throttle:delay=next_allowed[0]-time.monotonic()
-                    if delay<=0:break
-                    time.sleep(delay)
-                hf_hub_download(IMAGE_ID,name,repo_type='dataset',revision=IMAGE_REVISION,local_dir=str(root),force_download=(root/name).exists())
-                if not valid(root/name,metadata[name]):raise ValueError('Image metadata checksum mismatch')
-                return name
-            except Exception as exc:
-                if attempt==3:raise RuntimeError('Image download failed: '+name) from None
-                headers=getattr(getattr(exc,'response',None),'headers',{})
-                try:delay=float(headers.get('Retry-After',2**attempt))
-                except ValueError:
-                    try:delay=max(0,parsedate_to_datetime(headers['Retry-After']).timestamp()-time.time())
-                    except (KeyError,ValueError,TypeError,OverflowError):delay=2**attempt
-                if getattr(getattr(exc,'response',None),'status_code',None)==429:
-                    with throttle:next_allowed[0]=max(next_allowed[0],time.monotonic()+max(delay,0))
-                else:time.sleep(max(delay,0))
+        if stop.is_set():return None
+        try:
+            hf_hub_download(IMAGE_ID,name,repo_type='dataset',revision=IMAGE_REVISION,local_dir=str(root),force_download=(root/name).exists())
+            if not valid(root/name,metadata[name]):raise ValueError('Image metadata checksum mismatch')
+            return name
+        except Exception as exc:
+            stop.set()
+            response=getattr(exc,'response',None)
+            status=getattr(response,'status_code',None)
+            headers=getattr(response,'headers',None) or {}
+            retry_after=headers.get('Retry-After') if hasattr(headers,'get') else None
+            details=[f'Image download failed: {name}']
+            if status is not None:details.append(f'HTTP {status}')
+            if retry_after is not None:details.append(f'Retry-After={retry_after}')
+            details.append(f'{type(exc).__name__}: {exc}')
+            raise RuntimeError('; '.join(details)) from None
     from tqdm.auto import tqdm
-    with ThreadPoolExecutor(max_workers=download_workers) as pool:
-        for f in tqdm(as_completed([pool.submit(download,n) for n in missing]),total=len(missing),desc='HF images'):f.result()
+    pool=ThreadPoolExecutor(max_workers=download_workers)
+    futures=[pool.submit(download,n) for n in missing]
+    try:
+        for f in tqdm(as_completed(futures),total=len(missing),desc='HF images'):
+            if f.result() is not None:completed+=1
+    except Exception as exc:
+        stop.set()
+        for f in futures:f.cancel()
+        pool.shutdown(wait=False,cancel_futures=True)
+        done=already_valid+completed
+        raise RuntimeError(f'{exc} | progress={done}/{total_images} valid, remaining={total_images-done}; rerun Cell 4 to resume') from None
+    else:
+        pool.shutdown(wait=True)
     return {raw:root/name for raw,name in mapping.items()}
 
 def _run(config_path,shard):
