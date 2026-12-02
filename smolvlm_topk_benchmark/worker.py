@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import time
 
-from .config import BATCH_SIZE, CONFIG_SETS, worker_configs
+from .config import BATCH_SIZE, CONFIG_SETS, worker_configs, run_k
 from .state import (atomic_json, digest, read_run, input_rows, load_batches, load_selection, save_batch)
 
 
@@ -42,7 +42,7 @@ def run_worker(config_path,config_set,worker):
     from .preflight import numerical_preflight
     from .runtime import assert_compatible
     run=read_run(config_path); root=Path(run['output_root']); logs=root/'logs'
-    names=worker_configs(config_set,worker)
+    names=worker_configs(config_set,worker,run=run)
     started=time.monotonic(); rows=input_rows(run)
     completed={}; status=dict(status='running',stage='starting',worker=worker,config_set=config_set,
         fingerprint=run['fingerprint'],counts={name:0 for name in names},total=run['count']*len(names))
@@ -92,7 +92,7 @@ def run_worker(config_path,config_set,worker):
                     indices=[None]*len(selected) if keep is None else [keep[r['row_index']].tolist() for r in selected]
                     compact=compact_prompt(fused,indices)
                     count=((compact['input_ids']==model.native.config.image_token_id)&compact['attention_mask'].bool()).sum(-1)
-                    expected=384 if name=='base' else 32
+                    expected=384 if name=='base' else run_k(run)
                     if not (count==expected).all():raise ValueError('Incorrect physical visual count')
                     measured=generate_compacted(adapter,compact,model.processor.tokenizer,generation)
                     if len(measured)!=len(selected):raise ValueError('Generation count differs')
@@ -109,7 +109,7 @@ def run_worker(config_path,config_set,worker):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config',required=True)
-    parser.add_argument('--config-set',choices=tuple(CONFIG_SETS),required=True)
+    parser.add_argument('--config-set',choices=(*CONFIG_SETS,'custom'),required=True)
     parser.add_argument('--worker',type=int,choices=(0,1),required=True)
     args=parser.parse_args()
     run_worker(args.config,args.config_set,args.worker)

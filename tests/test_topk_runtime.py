@@ -56,7 +56,7 @@ def test_notebook_and_embedded_guard():
     cells=[''.join(c['source']) for c in nb['cells'] if c['cell_type']=='code']
     assert len(cells)==8
     for c in cells:ast.parse(c)
-    assert "CONFIG_SET = 'first'" in cells[0]+cells[1]
+    assert "CONFIG_SET = 'custom'" in cells[0]+cells[1]
     assert 'smolvlm_topk_benchmark.runtime' in cells[0]
     assert 'BATCH_SIZE = 64' in cells[1]
 

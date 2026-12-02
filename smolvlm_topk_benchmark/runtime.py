@@ -1,4 +1,4 @@
-"""Prepare, launch, reconnect, score and bundle two eight-config waves with sequential configs per GPU."""
+"""Prepare, launch, reconnect, score and bundle configured or legacy export benchmarks."""
 import csv
 import importlib.metadata
 import io
@@ -12,7 +12,7 @@ import time
 import zipfile
 
 from filelock import FileLock
-from .config import BATCH_SIZE,CONFIGS,CONFIG_SETS,K,MAX_NEW_TOKENS,POLICY,TEST_COUNT,worker_configs,config_layer,active_workers
+from .config import BATCH_SIZE,CONFIGS,CONFIG_SETS,K,MAX_NEW_TOKENS,POLICY,FLEXIBLE_POLICY,TEST_COUNT,worker_configs,config_layer,active_workers,validate_settings,run_settings,run_k,run_configs
 from .state import (atomic_bytes,atomic_json,digest,fingerprint,initialize_run,read_run,input_rows,
                     load_batches,finalize_config,validate_result,pid_is_alive)
 
@@ -21,7 +21,7 @@ _PROCESSES={}
 
 def generation_sources():
     root=Path(__file__).resolve().parents[1]
-    names=['smolvlm_topk_benchmark/'+n for n in ('config.py','data.py','generation.py','worker.py','preflight.py','state.py')]
+    names=['smolvlm_topk_benchmark/'+n for n in ('config.py','data.py','generation.py','worker.py','preflight.py','state.py','runtime.py')]
     names+=['smolvlm_inference/'+n for n in ('model.py','text.py','cache.py')]
     names+=['smolvlm_attention/data.py']
     names+=['smolvlm_attention/sample_inputs.py']
@@ -50,16 +50,34 @@ def _config_complete(run,name):
     return set(batches)==set(range(0,run['count'],BATCH_SIZE))
 
 
-def resolve_run_mode(output,config_set='first',mode='auto'):
-    if config_set not in CONFIG_SETS or mode not in ('auto','measure','resume','score'):
-        raise ValueError('Select first/second and auto/measure/resume/score')
+def _requested(run, settings=None):
+    if settings is not None and run_settings(run) != validate_settings(settings):
+        raise ValueError('Requested K/layers/worker assignment differs; choose a new OUTPUT')
+
+
+def _names(run, config_set):
+    if run['identity'].get('settings') is not None:
+        if config_set != 'custom':raise ValueError('This run requires config_set=custom')
+        return run_configs(run)
+    if config_set not in CONFIG_SETS:raise ValueError('Select first/second for legacy run')
+    return CONFIG_SETS[config_set]
+
+
+def resolve_run_mode(output,config_set='first',mode='auto',*,settings=None):
+    if mode not in ('auto','measure','resume','score'):
+        raise ValueError('Select auto/measure/resume/score')
+    requested=validate_settings(settings) if settings is not None else None
+    if (requested is None and config_set not in CONFIG_SETS) or (requested is not None and config_set!='custom'):
+        raise ValueError('Select custom with settings, or first/second for legacy runs')
     path=Path(output)/'benchmark_run.json'
     if not path.exists():
         if mode in ('score','resume'):raise FileNotFoundError('No existing benchmark run')
         return 'measure'
     run=read_run(path)
+    _requested(run,requested)
+    names=_names(run,config_set)
     if mode=='measure':raise ValueError('Run exists; use auto/resume or a new OUTPUT')
-    complete=all(_config_complete(run,n) for n in CONFIG_SETS[config_set])
+    complete=all(_config_complete(run,n) for n in names)
     if complete:return 'score'
     if mode=='score':raise ValueError('Generation incomplete for requested config set')
     return 'resume'
@@ -106,8 +124,9 @@ def _scorer_command(output,*,input_path=None,expected_count=None):
 
 
 def prepare_run(output,*,config_set='first',mode='auto',attention_input=None,cache_input_dir='',prepared_dir=None,
-                artifacts=None,source_commit=None,source_sha256=None):
-    output=Path(output).resolve(); resolved=resolve_run_mode(output,config_set,mode)
+                artifacts=None,source_commit=None,source_sha256=None,settings=None):
+    settings=validate_settings(settings) if settings is not None else None
+    output=Path(output).resolve(); resolved=resolve_run_mode(output,config_set,mode,settings=settings)
     if resolved=='score':return output/'benchmark_run.json'
     previous=read_run(output/'benchmark_run.json') if (output/'benchmark_run.json').exists() else None
     if previous:assert_compatible(previous)
@@ -115,8 +134,8 @@ def prepare_run(output,*,config_set='first',mode='auto',attention_input=None,cac
     if versions['transformers']!='4.46.3' or versions['tokenizers']!='0.20.4':
         raise ValueError('Generation requires transformers==4.46.3 and tokenizers==0.20.4')
     import torch
-    if torch.cuda.device_count()<len(active_workers(config_set)):
-        raise RuntimeError(f'{config_set} requires {len(active_workers(config_set))} CUDA GPU(s)')
+    if torch.cuda.device_count()<len(active_workers(config_set,settings=settings)):
+        raise RuntimeError(f'{config_set} requires {len(active_workers(config_set,settings=settings))} CUDA GPU(s)')
     from smolvlm_attention.sample_runtime import resolve_artifacts
     from smolvlm_attention.sample_inputs import prepare_inputs
     from .data import find_attention,check_export,prepare_selection
@@ -130,22 +149,23 @@ def prepare_run(output,*,config_set='first',mode='auto',attention_input=None,cac
         raise ValueError('Original prompt plus 512 exceeds context; no truncation permitted')
     # Dependency failures must surface before the expensive full generation.
     _scorer_command(output/'metric_preflight.json')
-    identity=dict(policy=POLICY,attention_fingerprint=export.metadata['fingerprint'],
+    identity=dict(policy=FLEXIBLE_POLICY if settings is not None else POLICY,attention_fingerprint=export.metadata['fingerprint'],
         attention_manifest_sha256=digest(directory/'manifest.json'),checkpoint_sha256=checkpoint_sha,
         model=artifacts['model']['repo'],revision=artifacts['model']['revision'],
         data={k:v for k,v in data_identity.items() if k!='cache_payload_stat'},
-        batch_size=BATCH_SIZE,k=K,generation=dict(do_sample=False,num_beams=1,max_new_tokens=MAX_NEW_TOKENS,
+        batch_size=BATCH_SIZE,k=settings['top_k'] if settings is not None else K,generation=dict(do_sample=False,num_beams=1,max_new_tokens=MAX_NEW_TOKENS,
             use_cache=True,repetition_penalty=1.0,special_ids='pinned native generation config'),
         precision='float32_no_tf32',position_policy='preserve_original_rope_compact_cache_slots',
-        selection='per_sample_single_layer_stable_top32_then_original_order',
+        selection='per_sample_single_layer_stable_topk_then_original_order' if settings is not None else 'per_sample_single_layer_stable_top32_then_original_order',
         sources=generation_sources(),versions=generation_versions())
+    if settings is not None:identity['settings']=settings
     operational=dict(artifacts=artifacts,cache_descriptor=str(receipt.resolve()),attention_dir=str(directory))
     path=initialize_run(output,identity,rows,operational,mode=resolved,
                         source_commit=source_commit,source_sha256=source_sha256)
     run=read_run(path)
-    for name in CONFIG_SETS[config_set]:prepare_selection(run,name,export)
-    print(f'Ready: {config_set}, {len(CONFIG_SETS[config_set])} configs x {len(rows)} samples; '
-          f'{len(active_workers(config_set))} worker(s); sequential configs per GPU; fixed batch={BATCH_SIZE}; greedy<=512.',flush=True)
+    for name in _names(run,config_set):prepare_selection(run,name,export)
+    print(f'Ready: {config_set}, {len(_names(run,config_set))} configs x {len(rows)} samples; '
+          f'{len(active_workers(config_set,settings=settings))} worker(s); sequential configs per GPU; fixed batch={BATCH_SIZE}; greedy<=512.',flush=True)
     return path
 
 
@@ -158,21 +178,21 @@ def _pid_alive(path):
 
 
 def launch_workers(config_path,config_set='first'):
-    path=Path(config_path).resolve();run=read_run(path);assert_compatible(run)
+    path=Path(config_path).resolve();run=read_run(path);_names(run,config_set);assert_compatible(run)
     import torch
-    workers=active_workers(config_set)
+    workers=active_workers(config_set,run=run)
     if torch.cuda.device_count()<len(workers):
         raise RuntimeError(f'{config_set} requires {len(workers)} CUDA GPU(s)')
     logs=Path(run['output_root'])/'logs';logs.mkdir(parents=True,exist_ok=True)
     with FileLock(str(logs/'launch.lock'),timeout=0):
-        for other in CONFIG_SETS:
+        for other in (*CONFIG_SETS,'custom'):
             if other!=config_set and any(_pid_alive(_pid_path(run,other,w)) for w in (0,1)):
                 raise RuntimeError('Another config set is still running; finish it first')
         for worker in workers:
             key=(str(path),config_set,worker);current=_PROCESSES.get(key)
             if (current is not None and current.poll() is None) or _pid_alive(_pid_path(run,config_set,worker)):
                 print(f'GPU {worker}: reconnect with wait cell.',flush=True);continue
-            names=worker_configs(config_set,worker)
+            names=worker_configs(config_set,worker,run=run)
             counts={n:sum(len(v) for v in load_batches(run,n).values()) for n in names}
             complete=all(_config_complete(run,n) for n in names)
             if complete:counts={n:run['count'] for n in names}
@@ -197,9 +217,9 @@ def launch_workers(config_path,config_set='first'):
 def wait_workers(config_path,config_set='first',*,poll_seconds=1):
     from tqdm.auto import tqdm
     path=Path(config_path).resolve();run=read_run(path);logs=Path(run['output_root'])/'logs'
-    bars={n:tqdm(total=run['count'],desc=n,position=i,unit='question') for i,n in enumerate(CONFIG_SETS[config_set])}
-    workers=active_workers(config_set); config_count=len(CONFIG_SETS[config_set])
-    gpu={w:tqdm(total=run['count']*len(worker_configs(config_set,w)),desc=f'GPU {w}',
+    bars={n:tqdm(total=run['count'],desc=n,position=i,unit='question') for i,n in enumerate(_names(run,config_set))}
+    workers=active_workers(config_set,run=run); config_count=len(_names(run,config_set))
+    gpu={w:tqdm(total=run['count']*len(worker_configs(config_set,w,run=run)),desc=f'GPU {w}',
                 position=config_count+i,unit='question') for i,w in enumerate(workers)}
     total=tqdm(total=run['count']*config_count,desc='Total',position=config_count+len(workers),unit='question')
     try:
@@ -238,16 +258,19 @@ def _scoring_fingerprint(identity):
         tokenization=identity['tokenization'],meteor_sanitization=identity['meteor_sanitization']))
 
 
-def score_results(config_path,config_set='first',*,previous_results=None):
+def score_results(config_path,config_set='first',*,previous_results=None,settings=None):
     from tqdm.auto import tqdm
-    run=read_run(config_path);root=Path(run['output_root'])
-    for name in CONFIG_SETS[config_set]:
+    run=read_run(config_path);_requested(run,settings);root=Path(run['output_root'])
+    names=_names(run,config_set)
+    if run['identity'].get('settings') is not None and previous_results is not None:
+        raise ValueError('Custom runs do not merge previous results')
+    for name in names:
         if not _config_complete(run,name):raise ValueError(f'{name}: generation incomplete')
         if not (root/'results'/name/'metadata.json').exists():finalize_config(run,name)
     sources={}
     for base in ([Path(previous_results)] if previous_results else [])+[root]:
         if base.name=='results':base=base.parent
-        for name in CONFIGS:
+        for name in run_configs(run):
             directory=base/'results'/name
             if (directory/'metadata.json').exists():
                 info,_=validate_result(directory,run)
@@ -256,7 +279,7 @@ def score_results(config_path,config_set='first',*,previous_results=None):
                 sources[name]=directory
     probe=_scorer_command(root/'metric_preflight.json');scoring_identity=_scoring_fingerprint(probe)
     summaries=[];rows=input_rows(run)
-    for name in tqdm([n for n in CONFIGS if n in sources],desc='Score configurations',unit='config'):
+    for name in tqdm([n for n in run_configs(run) if n in sources],desc='Score configurations',unit='config'):
         directory=sources[name];info,records=validate_result(directory,run)
         if any((r['sample_id'],r['eval_id'],r['reference'])!=(s['sample_id'],s['eval_id'],s['answer'])
                for r,s in zip(records,rows)):
@@ -276,7 +299,7 @@ def score_results(config_path,config_set='first',*,previous_results=None):
         diagnostics=dict(result['diagnostics'],eos_count=sum(r['stop_reason']=='eos' for r in records),
                          max_new_tokens_count=sum(r['stop_reason']=='max_new_tokens' for r in records))
         atomic_json(root/'scores'/f'{name}.diagnostics.json',diagnostics)
-        summaries.append(dict(config=name,layer=config_layer(name),k=info['k'],count=len(records),
+        summaries.append(dict(config=name,layer=config_layer(name,run),k=info['k'],count=len(records),
             **result['metrics'],empty_prediction_count=diagnostics['empty_prediction_count'],
             eos_count=diagnostics['eos_count'],max_new_tokens_count=diagnostics['max_new_tokens_count']))
     baseline=next((r for r in summaries if r['config']=='base'),None)
@@ -296,9 +319,19 @@ def score_results(config_path,config_set='first',*,previous_results=None):
     return summary
 
 
-def bundle_results(config_path):
-    run=read_run(config_path);root=Path(run['output_root'])
+def bundle_results(config_path,*,settings=None):
+    run=read_run(config_path);_requested(run,settings);root=Path(run['output_root'])
     if not (root/'summary.json').exists():raise ValueError('Score results first')
+    summary=json.loads((root/'summary.json').read_text(encoding='utf-8'))
+    if summary.get('experiment_fingerprint')!=run['fingerprint']:
+        raise ValueError('Summary experiment identity differs')
+    if run_settings(run) is not None:
+        entries=summary.get('results',[])
+        if (tuple(r['config'] for r in entries)!=run_configs(run)
+                or any(r.get('k')!=run_k(run) or r.get('count')!=run['count'] for r in entries)
+                or summary.get('baseline_available') is not False
+                or any(r.get('delta_vs_base') is not None for r in entries)):
+            raise ValueError('Summary K/configs or baseline policy differs')
     sources=json.loads((root/'result_sources.json').read_text(encoding='utf-8'))
     target=root/'topk_benchmark_results.zip'
     with FileLock(str(root/'bundle.lock'),timeout=0):
@@ -313,6 +346,6 @@ def bundle_results(config_path):
         with zipfile.ZipFile(temporary,'w',compression=zipfile.ZIP_DEFLATED,allowZip64=True) as archive:
             for name,path in files.items():archive.write(path,arcname=name)
             archive.writestr('bundle_manifest.json',json.dumps(dict(version=1,experiment_fingerprint=run['fingerprint'],sha256=manifest),indent=2))
-            archive.writestr('README.md','Top-32 benchmark results. Extract before reading. This ZIP excludes attention, checkpoints and feature cache. Partial generation resume requires the full OUTPUT directory.\n')
+            archive.writestr('README.md',f'Top-{run_k(run)} benchmark results. Extract before reading. This ZIP excludes attention, checkpoints and feature cache. Partial generation resume requires the full OUTPUT directory.\n')
         os.replace(temporary,target)
     return target

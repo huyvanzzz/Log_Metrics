@@ -12,7 +12,7 @@ def topk_indices(values,k=K):
     values=np.asarray(values)
     if (values.ndim!=2 or values.shape[1]!=384 or values.dtype!=np.float32
             or not np.isfinite(values).all() or (values<0).any()
-            or (values.sum(-1,dtype=np.float64)>1+1e-6).any() or not 0<k<=384):
+            or (values.sum(-1,dtype=np.float64)>1+1e-6).any() or type(k) is not int or not 0<k<=384):
         raise ValueError('Expected finite FP32 probabilities over 384 visual positions')
     return np.sort(np.argsort(-values,axis=-1,kind='stable')[:,:k],axis=-1).astype(np.uint16)
 
@@ -67,17 +67,17 @@ def check_export(export,candidate_rows,data_identity,checkpoint_sha256,*,expecte
 
 
 def prepare_selection(run,name,export):
-    from .config import config_layer
+    from .config import config_layer, run_k
     from .state import input_rows,write_selection
     if name=='base':return write_selection(run,name)
-    rows=input_rows(run); layer=config_layer(name)
-    indices=np.empty((len(rows),K),np.uint16)
-    positions=np.empty((len(rows),K),np.int32)
+    rows=input_rows(run); layer=config_layer(name,run); k=run_k(run)
+    indices=np.empty((len(rows),k),np.uint16)
+    positions=np.empty((len(rows),k),np.int32)
     from tqdm.auto import tqdm
-    for start in tqdm(range(0,len(rows),256),desc=f'Top-32 {name}',unit='block'):
+    for start in tqdm(range(0,len(rows),256),desc=f'Top-{k} {name}',unit='block'):
         selected=rows[start:start+256]
         values=np.asarray(export.attention[[r['attention_row'] for r in selected],layer,:])
-        keep=topk_indices(values)
+        keep=topk_indices(values,k)
         indices[start:start+len(selected)]=keep
         for offset,(row,visual) in enumerate(zip(selected,keep)):
             image_positions=np.flatnonzero(np.asarray(row['input_ids'])==row['image_token_id'])

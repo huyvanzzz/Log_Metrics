@@ -8,7 +8,7 @@ import numpy as np
 from filelock import FileLock
 
 from smolvlm_attention.sample_store import atomic_bytes, atomic_json, canonical, digest, fingerprint, pid_is_alive
-from .config import BATCH_SIZE, CONFIGS, K, config_layer
+from .config import BATCH_SIZE, CONFIGS, K, config_layer, run_k, run_settings
 
 
 def initialize_run(output, identity, rows, operational, *, mode='auto', source_commit=None, source_sha256=None):
@@ -18,6 +18,8 @@ def initialize_run(output, identity, rows, operational, *, mode='auto', source_c
     output.mkdir(parents=True, exist_ok=True)
     path = output / 'benchmark_run.json'
     payload = b''.join(canonical(r)+b'\n' for r in rows)
+    identity = dict(identity)
+    if 'settings' in identity: identity['settings']=run_settings(identity)
     identity = dict(identity, inputs_sha256=__import__('hashlib').sha256(payload).hexdigest(), count=len(rows))
     if (identity.get('batch_size') != BATCH_SIZE or not rows
             or [r['row_index'] for r in rows] != list(range(len(rows)))
@@ -58,6 +60,7 @@ def read_run(path):
     run=json.loads(path.read_text(encoding='utf-8'))
     if run['fingerprint']!=fingerprint(run['identity']) or run['identity']['batch_size']!=BATCH_SIZE:
         raise ValueError('Run identity mismatch')
+    run_settings(run)
     run['output_root']=str(path.parent)
     run['config_path']=str(path)
     if digest(path.parent/'inputs.jsonl')!=run['identity']['inputs_sha256']:
@@ -77,11 +80,11 @@ def input_rows(run):
 
 
 def config_identity(run, name):
-    return fingerprint(dict(experiment=run['fingerprint'],config=name,layer=config_layer(name)))
+    return fingerprint(dict(experiment=run['fingerprint'],config=name,layer=config_layer(name,run)))
 
 
 def config_dir(run, name):
-    config_layer(name)
+    config_layer(name,run)
     return Path(run['output_root'])/'configs'/name
 
 
@@ -96,13 +99,13 @@ def _atomic_npy(path, array):
         if os.path.exists(tmp):os.unlink(tmp)
 
 
-def _validate_selection(indices,positions,count,rows=None):
-    if (indices.shape!=(count,K) or positions.shape!=indices.shape
+def _validate_selection(indices,positions,count,rows=None,k=K):
+    if (indices.shape!=(count,k) or positions.shape!=indices.shape
             or indices.dtype!=np.uint16 or positions.dtype!=np.int32
             or (indices>=384).any() or (positions<0).any()
             or (np.diff(indices.astype(np.int32),axis=-1)<=0).any()
             or (np.diff(positions,axis=-1)<=0).any()):
-        raise ValueError('Invalid ordered Top-32 selection')
+        raise ValueError('Invalid ordered Top-K selection')
     if rows is not None:
         for row,visual,absolute in zip(rows,indices,positions):
             image=np.flatnonzero(np.asarray(row['input_ids'])==row['image_token_id'])
@@ -117,7 +120,7 @@ def write_selection(run,name,indices=None,positions=None):
         info=dict(config_identity=config_identity(run,name),kind='all_384',sha256={})
     else:
         indices=np.asarray(indices); positions=np.asarray(positions)
-        _validate_selection(indices,positions,run['count'],input_rows(run))
+        _validate_selection(indices,positions,run['count'],input_rows(run),run_k(run))
         info=dict(config_identity=config_identity(run,name),kind='topk',shape=list(indices.shape))
     with FileLock(str(directory/'selection.lock'),timeout=0):
         if path.exists():
@@ -151,12 +154,12 @@ def load_selection(run,name):
     arrays=tuple(np.load(directory/n,mmap_mode='r',allow_pickle=False) for n in ('selection.npy','prompt_positions.npy'))
     if arrays[0].shape!=tuple(info['shape']) or arrays[1].shape!=arrays[0].shape or arrays[0].shape[0]!=run['count']:
         raise ValueError('Selection shape mismatch')
-    _validate_selection(*arrays,run['count'],input_rows(run))
+    _validate_selection(*arrays,run['count'],input_rows(run),run_k(run))
     return arrays
 
 
 def _validate_records(run, name, start, records, rows):
-    config_layer(name)
+    config_layer(name,run)
     count=min(BATCH_SIZE,run['count']-start)
     if start<0 or start%BATCH_SIZE or count<1 or len(records)!=count:
         raise ValueError('Batch boundary/count differs')
@@ -207,7 +210,7 @@ def finalize_config(run,name):
             raise ValueError(f'{name}: generation incomplete')
         load_selection(run,name)
         target.mkdir(parents=True,exist_ok=True)
-        records=[dict(row,config=name,layer=config_layer(name),
+        records=[dict(row,config=name,layer=config_layer(name,run),
             selection_file='selection.json' if name=='base' else 'selection.npy',
             prompt_positions_file=None if name=='base' else 'prompt_positions.npy',row_index=start+i)
             for start in sorted(batches) for i,row in enumerate(batches[start])]
@@ -216,8 +219,8 @@ def finalize_config(run,name):
         if name!='base':files+=['selection.npy','prompt_positions.npy']
         for file in files[1:]:
             atomic_bytes(target/file,(config_dir(run,name)/file).read_bytes())
-        atomic_json(target/'metadata.json',dict(status='complete',config=name,layer=config_layer(name),
-            k=384 if name=='base' else 32,count=len(records),experiment_identity=run['identity'],
+        atomic_json(target/'metadata.json',dict(status='complete',config=name,layer=config_layer(name,run),
+            k=384 if name=='base' else run_k(run),count=len(records),experiment_identity=run['identity'],
             experiment_fingerprint=run['fingerprint'],config_identity=config_identity(run,name),
             source_commit=run.get('source_commit'),source_sha256=run.get('source_sha256'),
             sha256={file:digest(target/file) for file in files}))
@@ -228,12 +231,14 @@ def validate_result(directory,run=None,*,expected_config=None):
     directory=Path(directory)
     info=json.loads((directory/'metadata.json').read_text(encoding='utf-8'))
     expected_config=directory.name if expected_config is None else expected_config
-    if (info['config']!=expected_config or info['layer']!=config_layer(expected_config)
-            or info['k']!=(384 if expected_config=='base' else K)):
+    result_run={'identity':info['experiment_identity']}
+    run_settings(result_run)
+    if (info['config']!=expected_config or info['layer']!=config_layer(expected_config,result_run)
+            or info['k']!=(384 if expected_config=='base' else run_k(result_run))):
         raise ValueError('Result config/layer/K differs from expected config')
     if (info['status']!='complete' or info['experiment_fingerprint']!=fingerprint(info['experiment_identity'])
             or info['config_identity']!=fingerprint(dict(experiment=info['experiment_fingerprint'],
-                  config=info['config'],layer=config_layer(info['config'])))
+                  config=info['config'],layer=config_layer(info['config'],result_run)))
             or (run and info['experiment_fingerprint']!=run['fingerprint'])):
         raise ValueError('Result identity mismatch')
     expected={'predictions.jsonl','selection.json'}
@@ -250,7 +255,7 @@ def validate_result(directory,run=None,*,expected_config=None):
     if selection_files:
         a=np.load(directory/'selection.npy',mmap_mode='r',allow_pickle=False)
         p=np.load(directory/'prompt_positions.npy',mmap_mode='r',allow_pickle=False)
-        _validate_selection(a,p,info['count'],input_rows(run) if run else None)
+        _validate_selection(a,p,info['count'],input_rows(run) if run else None,run_k(result_run))
     records=[json.loads(line) for line in (directory/'predictions.jsonl').read_text(encoding='utf-8').splitlines()]
     if (len(records)!=info['count'] or len(records)!=info['experiment_identity']['count']
             or [r['row_index'] for r in records]!=list(range(len(records)))
