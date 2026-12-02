@@ -138,3 +138,21 @@ def test_prefix_split_matches_full_encoding_bitwise_and_avoids_rescanning_images
         expected_counts={s:3 for s in files})
     assert r_split['files']==r_full['files']
     assert r_split['fingerprint']==r_full['fingerprint']
+
+def test_empty_answer_supervises_chat_eos_without_dropping_sample(tmp_path):
+    class NativeEmptyConv(Conversation):
+        sep='<|im_end|>\n'
+        def get_prompt(self):
+            return 'system\n'+self.messages[0]+'\nassistant\n'+((self.messages[1]+self.sep) if self.messages[1] else '')
+    args=fixture(tmp_path)
+    args['conversation_factory']=NativeEmptyConv
+    val_path=args['prepared_files']['val']
+    row=json.loads(val_path.read_text(encoding='utf8'))
+    row['answer']=''
+    val_path.write_text(json.dumps(row)+'\n',encoding='utf8')
+    prepare_inputs(**args)
+    prepared=load_inputs(args['output'])
+    val_row=prepared.split('val')[0]
+    assert val_row['answer']==''
+    assert val_row['labels'][val_row['labels']!=-100].tolist()==[92542]
+    assert (val_row['labels'][:val_row['prompt_length']]==-100).all()

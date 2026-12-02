@@ -31,6 +31,8 @@ def _training_text(question, answer, factory):
     full = conv.get_prompt()
     for _ in CAMERA_KEYS:
         full = full.replace('<image>', '<img>'+'<IMG_CONTEXT>'*256+'</img>', 1)
+    if answer == '' and full == prompt:
+        full = prompt + getattr(conv, 'sep', '<|im_end|>\n')
     if not full.startswith(prompt) or not full[len(prompt):].startswith(answer):
         raise ValueError('Native conversation does not preserve assistant prefix')
     return prompt, full
@@ -130,7 +132,7 @@ def prepare_inputs(prepared_files, model_dir, cache_receipt, output, *, tokenize
                     eos=[i for i,(a,b) in enumerate(token_offsets) if ids[i]==EOS_TOKEN_ID and a==end and b==end+len('<|im_end|>')]
                     if len(eos)!=1: raise ValueError('Missing exact native answer EOS boundary')
                     labels[eos[0]]=EOS_TOKEN_ID
-                    if not any(x!=-100 for x in labels[:eos[0]]): raise ValueError('Empty supervised answer')
+                    if source['answer']!='' and not any(x!=-100 for x in labels[:eos[0]]): raise ValueError('Empty supervised answer')
                     if prefix is None: prefix=ids[:positions[-1]+1]
                     n=len(prefix)
                     if ids[:n]!=prefix: raise ValueError('Visual prefix is not shared across corpus')
