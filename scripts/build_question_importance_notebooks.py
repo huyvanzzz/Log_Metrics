@@ -1,8 +1,10 @@
 """Build the three standalone Kaggle notebooks from the shared Python pipeline."""
 
+import argparse
 import json
+import subprocess
 
-from build_posprune_notebook import ROOT, cell, source_bundle
+from build_posprune_notebook import PREDICTOR_SOURCE, ROOT, cell, source_bundle
 
 
 PACKAGE = 'smolvlm_attention/question_importance'
@@ -144,51 +146,60 @@ export(output)
 
 DOWNSTREAM = dict(
     filename='03_drivelm_question_rater_downstream.ipynb',
-    title='03 · Downstream visual pruning with selected text raters',
-    overview='''Run after choosing a prompt-only method from notebook 02. Attach both completed inputs from notebooks 01 and 02. The notebook can read extracted folders or ZIPs. The held-out cohort excludes every six-camera frame used to score the methods.
+    title='03 · Downstream visual pruning with TI-Final and the after2 MLP',
+    overview='''Attach the Kaggle Model **z332k5/attention-mlp**, **Other / default / version 1**. Enable a Kaggle GPU and Internet, then use Save & Run All. The notebook downloads the pinned SmolVLM checkpoint and DriveLM data. By default it samples 8,408 questions, rounded down from 50% of the full 16,817-question test split. Sampling is stratified by question type, and every test question is eligible.
 
-Compare all 384 visual tokens, visual top-k from final-prompt attention, and visual top-k from mean attention over selected question raters. Both pruned variants use the same decoder layer and visual budgets. Results include generated answers, normalized exact match, token F1, agreement with the unpruned answer, and timing that includes rater scoring. Gradient-based reference diagnostics require ground-truth answers and are excluded from deployment-style generation.''',
+Four settings prune after decoder block 3. The main variants use the frozen after2 MLP to keep 16 or 32 visual tokens. The queries are the shortest ranked prefix reaching 84% of the TI-Final layer-20 attention mass over question tokens, plus the final prompt token. The MLP averages the visual probabilities across these queries with equal weight. The two 32-token baselines use the same MLP with only the final prompt token, or uniform random sampling without replacement.
+
+The main variants require a separate unpruned prefill to compute TI-Final scores. The timing report includes that cost under scoring_ms and generation_plus_scoring_ms. All variants use the same questions, visual features, and greedy decoding options.''',
     config='''
-REFERENCE_INPUT = None  # Auto-detect, or set an extracted folder, dataset root or ZIP.
-EVALUATION_INPUT = None
-OUTPUT_NAME = 'downstream'
-METHOD = None  # Copy the chosen prompt-only method name from notebook 02.
-SAMPLE_SIZE = None
+OUTPUT_NAME = 'downstream_ti_final_mlp'
+PREDICTOR_CHECKPOINT = ''  # Optional path to a validated after2 checkpoint or ZIP.
+PREDICTOR_MEMBER = 'checkpoints1/predictor_best.pt'
+PREDICTOR_SHA256 = '80b3be94ed4659c08123df290c49c330e77e1ff657f962153f62cdbfcfbc324f'
+SAMPLE_FRACTION = 0.5  # Fraction of the full DriveLM test split.
+SAMPLE_SIZE = None  # Optional integer override for a pilot.
 SEED = 43
-SCORING_LAYER = None  # Set the chosen one-based layer for a textual attention scorer.
-PRUNE_LAYER = 3
-VISUAL_KEEP_COUNTS = [192, 96, 48]
-RATER_RULE = 'top_percent'  # Or 'mean' for the VR mean-score rule.
-RATER_PERCENT = 20
+RANDOM_SEED = 44
+SCORING_LAYER = 20  # One-based TI-Final layer selected using notebook 02.
+RATER_MASS_CUTOFF = 0.84
+VISUAL_KEEP_COUNTS = [16, 32]
+BASELINE_KEEP = 32
 MAX_NEW_TOKENS = 128
 ''',
-    guard='''
-if METHOD is None or SAMPLE_SIZE is None:
-    raise ValueError('Complete notebook 02, then set METHOD and SAMPLE_SIZE in the configuration cell.')
-''',
+    guard='',
     run='''
+from smolvlm_attention.posprune_ablation.predictor_input import resolve_mounted_predictor, resolve_predictor_input
 from smolvlm_attention.question_importance.downstream import run_downstream
 
-reference = open_artifact(REFERENCE_INPUT, 'reference', work=work)
-evaluation = open_artifact(EVALUATION_INPUT, 'evaluation', work=work)
-print(f'Reference input: {reference}')
-print(f'Evaluation input: {evaluation}')
+predictor = (resolve_predictor_input(work / 'predictor_input', checkpoint=PREDICTOR_CHECKPOINT)
+             if PREDICTOR_CHECKPOINT else resolve_mounted_predictor(
+                 Path('/kaggle/input'), PREDICTOR_MEMBER, PREDICTOR_SHA256))
+print(f'After2 predictor: {predictor}')
 output = work / OUTPUT_NAME
-summary = run_downstream(runtime, prepared_test(), reference, evaluation, output, method=METHOD,
-                         sample_size=SAMPLE_SIZE, seed=SEED, keep_counts=VISUAL_KEEP_COUNTS,
-                         prune_layer=PRUNE_LAYER, scoring_layer=SCORING_LAYER, rater_rule=RATER_RULE,
-                         rater_percent=RATER_PERCENT, max_new_tokens=MAX_NEW_TOKENS)
+summary = run_downstream(runtime, prepared_test(), output, predictor_checkpoint=predictor,
+                         sample_size=SAMPLE_SIZE, sample_fraction=SAMPLE_FRACTION, seed=SEED,
+                         random_seed=RANDOM_SEED, keep_counts=VISUAL_KEEP_COUNTS,
+                         baseline_keep=BASELINE_KEEP, scoring_layer=SCORING_LAYER, rater_cutoff=RATER_MASS_CUTOFF,
+                         max_new_tokens=MAX_NEW_TOKENS)
 print((output / 'summary.csv').read_text(encoding='utf-8'))
 export(output)
 ''')
 
 
-def main():
+def main(downstream_only=False):
     package = ROOT / PACKAGE
     sources = {f'{PACKAGE}/{path.name}': path.read_bytes().replace(b'\r\n', b'\n')
                for path in package.iterdir() if path.suffix in ('.py', '.txt')}
-    bundle = source_bundle(sources)
-    for spec in (REFERENCE, EVALUATION, DOWNSTREAM):
+    for spec in ((DOWNSTREAM,) if downstream_only else (REFERENCE, EVALUATION, DOWNSTREAM)):
+        files = dict(sources)
+        if spec is DOWNSTREAM:
+            for package_name in ('smolvlm_map_predictor', 'smolvlm_map_predictor_after2'):
+                for filename in ('__init__.py', 'model.py'):
+                    member = f'{package_name}/{filename}'
+                    files[member] = subprocess.check_output(
+                        ['git', '-c', f'safe.directory={ROOT.as_posix()}', 'show', f'{PREDICTOR_SOURCE}:{member}'], cwd=ROOT)
+        bundle = source_bundle(files)
         cells = [
             cell('markdown', f"# {spec['title']}\n\n{spec['overview']}"),
             cell('code', CONFIG + spec['config'] + spec['guard']),
@@ -204,4 +215,6 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--downstream-only', action='store_true')
+    main(parser.parse_args().downstream_only)

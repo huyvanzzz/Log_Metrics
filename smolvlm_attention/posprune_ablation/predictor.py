@@ -24,3 +24,11 @@ def load_after2_predictor(path, backbone, checkpoint_sha256, prepared_hashes, de
         raise ValueError('The predictor architecture signature does not match the loaded model')
     scorer.load_state_dict(payload['model_state_dict'], strict=True)
     return scorer.to(device=device, dtype=torch.float32).requires_grad_(False).eval()
+
+
+def score_query_union(predictor, visual, queries, visual_positions, query_positions):
+    """Apply the same frozen projections to each query and average visual probabilities."""
+    from smolvlm_map_predictor.model import MapPredictor
+
+    mask = torch.ones(queries.shape[:2], dtype=torch.bool, device=queries.device)
+    return MapPredictor.forward(predictor, visual, queries, mask, visual_positions, query_positions)

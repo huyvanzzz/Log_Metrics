@@ -27,7 +27,7 @@ def load_test(prepared):
 
 def select(rows, size, seed, *, stratified=True, exclude=()):
     excluded_frames = {record_key(row) for row in exclude}
-    eligible = [row for row in rows if record_key(row) not in excluded_frames]
+    eligible = [row for row in rows if not excluded_frames or record_key(row) not in excluded_frames]
     if type(size) is not int or not 1 <= size <= len(eligible):
         raise ValueError(f'Sample size must be between 1 and {len(eligible)} eligible questions.')
     if not stratified:

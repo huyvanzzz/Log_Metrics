@@ -9,6 +9,7 @@ pytest.importorskip('scipy')
 
 from smolvlm_attention.question_importance.evaluation import metrics
 from smolvlm_attention.question_importance.data import artifact, open_artifact
+from smolvlm_attention.question_importance.downstream import select_raters
 from smolvlm_attention.question_importance.methods import Scoring
 from smolvlm_attention.question_importance.reference import measure
 from smolvlm_attention.question_importance.runtime import Runtime
@@ -96,6 +97,12 @@ def test_top_k_budget_is_based_on_full_question_and_metrics_handle_ties():
     undefined = metrics([1, 1], [-1, -1], [50])
     assert undefined['spearman'] is None
     assert undefined['ndcg_50'] is None
+
+
+def test_adaptive_raters_cover_the_cutoff_and_preserve_tie_order():
+    assert select_raters([.1, .3, .4, .2], .84) == [2, 1, 3]
+    assert select_raters([.7, .1, .1, .1], .84) == [0, 1, 2]
+    assert select_raters([0, 0, 0], .5) == [0, 1]
 
 
 def test_custom_rater_attention_controls_native_visual_compaction():

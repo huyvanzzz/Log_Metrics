@@ -1,30 +1,42 @@
-"""Compare chosen prompt-only raters with final-query and full-visual baselines."""
+"""Compare the frozen after2 MLP using selected and final prompt queries."""
 
 from collections import Counter, defaultdict
+from functools import partial
 from pathlib import Path
+from random import Random
 from statistics import mean
 from time import perf_counter
+import math
 import re
 
 import torch
 
 from smolvlm_attention.data import _json_write
 from smolvlm_attention.posprune_ablation.decoder import generate
+from smolvlm_attention.posprune_ablation.predictor import load_after2_predictor, score_query_union
 from smolvlm_inference.cache import digest
-from .data import Stage, artifact, load_test, select
-from .evaluation import top_k, write_csv
-from .methods import SCORERS, Scoring, curves, selected_attention
+from .data import Stage, load_test, select
+from .evaluation import write_csv
+from .methods import Scoring
 
 
-def select_raters(values, *, rule, percent):
-    eligible = [(i, score) for i, score in enumerate(values) if score is not None]
-    if not eligible:
-        raise ValueError('The selected method returned no eligible raters.')
-    if rule == 'mean':
-        threshold = mean(value for _, value in eligible)
-        return [i for i, value in eligible if value >= threshold]
-    ranked = sorted(eligible, key=lambda item: (-item[1], item[0]))
-    return [i for i, _ in ranked[:top_k(len(values), percent)]]
+PRUNE_LAYER = 3
+
+
+def select_raters(values, cutoff):
+    """Keep the shortest score-ranked prefix reaching the requested attention mass."""
+    if not values or not all(math.isfinite(score) and score >= 0 for score in values):
+        raise ValueError('TI-Final must return finite, nonnegative scores for all question tokens.')
+    order = sorted(range(len(values)), key=lambda i: -values[i])
+    total = sum(values)
+    weights = values if total > 0 else [1.0] * len(values)
+    threshold = cutoff * (total if total > 0 else len(values))
+    retained = 0.0
+    for i, index in enumerate(order):
+        retained += weights[index]
+        if retained >= threshold:
+            return order[:i+1]
+    return order
 
 
 def answer_quality(prediction, expected):
@@ -37,17 +49,15 @@ def answer_quality(prediction, expected):
     return dict(exact_match=float(pred == gold), token_f1=2 * common / max(1, len(pred) + len(gold)))
 
 
-def _variant(runtime, inputs, generation, expected, layer, *, keep=None, scorer=None):
-    tokens, timing, details = generate(runtime.model, inputs, generation, layer,
-                                       method=None if keep is None else 'raw', count=keep,
-                                       attention_scorer=scorer)
+def _variant(runtime, inputs, generation, expected, *, keep, **options):
+    tokens, timing, details = generate(runtime.model, inputs, generation, PRUNE_LAYER, count=keep, **options)
     prediction = runtime.tokenizer.batch_decode(tokens, skip_special_tokens=True)[0]
     return dict(prediction=prediction, **answer_quality(prediction, expected), **timing,
-                visual_indices=None if details is None else details[0]['picks'])
+                visual_indices=details[0]['picks'])
 
 
 @torch.inference_mode()
-def measure(runtime, row, spec, *, layer, scoring_layer, keep_counts, rule, percent, max_new_tokens):
+def measure(runtime, row, predictor, *, scoring_layer, keep_counts, baseline_keep, cutoff, random_seed, max_new_tokens):
     device = runtime.device
     example = runtime.prepare(row, with_answer=False)
     inputs = dict(input_ids=example.ids, attention_mask=torch.ones_like(example.ids),
@@ -56,77 +66,90 @@ def measure(runtime, row, spec, *, layer, scoring_layer, keep_counts, rule, perc
     if device.type == 'cuda':
         torch.cuda.synchronize(device)
     start = perf_counter()
-    scoring = Scoring(runtime, example, layers=None if scoring_layer is None else [scoring_layer])
-    variants = curves(scoring, spec)
-    if scoring_layer not in variants:
-        raise ValueError('Specify the one-based evaluation layer for a layered method.')
-    raters = select_raters(variants[scoring_layer], rule=rule, percent=percent)
-    queries = example.question[raters]
+    scoring = Scoring(runtime, example, layers=[scoring_layer])
+    raters = select_raters(scoring.textual[1][scoring_layer], cutoff)
+    final_query = example.prompt_length - 1
+    queries = torch.cat((example.question[raters], example.question.new_tensor([final_query])))[None]
     if device.type == 'cuda':
         torch.cuda.synchronize(device)
     scoring_ms = 1000 * (perf_counter() - start)
 
-    def aggregate(attn, kwargs, _valid, _last, visual):
-        rows = selected_attention(attn, kwargs['hidden_states'], kwargs['position_embeddings'], queries)
-        return rows[:, visual[0]].mean(0, keepdim=True)
+    random_order = Random(f'{random_seed}:{row["eval_id"]}').sample(range(runtime.model.visual_token_len),
+                                                                     baseline_keep)
+
+    def fixed_random_scores(_attn, _kwargs, _valid, _last, visual):
+        scores = torch.zeros_like(visual)
+        scores[:, random_order] = torch.arange(baseline_keep, 0, -1, device=visual.device)
+        return scores
 
     expected = row['answer']
-    full = _variant(runtime, inputs, generation, expected, layer)
-    results = [dict(variant='full_visual', keep=runtime.model.visual_token_len,
-                    scoring_ms=0.0, generation_plus_scoring_ms=full['latency_ms'], agreement_with_full=True, **full)]
+    baseline = _variant(runtime, inputs, generation, expected, keep=baseline_keep,
+                        method='predictor_topk', predictor=predictor)
+    results = [dict(variant='final_query_mlp', keep=baseline_keep, scoring_ms=0.0,
+                    generation_plus_scoring_ms=baseline['latency_ms'], agreement_with_final_query=True, **baseline)]
+    random = _variant(runtime, inputs, generation, expected, keep=baseline_keep,
+                      method='raw', attention_scorer=fixed_random_scores)
+    results.append(dict(variant='random', keep=baseline_keep, scoring_ms=0.0,
+                        generation_plus_scoring_ms=random['latency_ms'],
+                        agreement_with_final_query=random['prediction'] == baseline['prediction'], **random))
+    score_union = partial(score_query_union, predictor)
     for keep in keep_counts:
-        for variant, scorer in (('final_prompt', None), ('selected_raters', aggregate)):
-            result = _variant(runtime, inputs, generation, expected, layer, keep=keep, scorer=scorer)
-            overhead = scoring_ms if scorer is not None else 0.0
-            results.append(dict(variant=variant, keep=keep, scoring_ms=overhead,
-                                generation_plus_scoring_ms=result['latency_ms'] + overhead,
-                                agreement_with_full=result['prediction'] == full['prediction'], **result))
-    return dict(question_tokens=example.tokens, rater_indices=raters, variants=results)
+        result = _variant(runtime, inputs, generation, expected, keep=keep, method='predictor_topk',
+                          predictor=score_union, predictor_queries=queries)
+        results.append(dict(variant='ti_final_plus_final_query_mlp', keep=keep, scoring_ms=scoring_ms,
+                            generation_plus_scoring_ms=result['latency_ms'] + scoring_ms,
+                            agreement_with_final_query=result['prediction'] == baseline['prediction'], **result))
+    return dict(question_tokens=example.tokens, rater_indices=raters,
+                mlp_query_positions=queries[0].tolist(), variants=results)
 
 
-def run_downstream(runtime, prepared, reference, evaluation, output, *, method, sample_size,
-                   seed=43, keep_counts=(192, 96, 48), prune_layer=3, scoring_layer=None,
-                   rater_rule='top_percent', rater_percent=20, max_new_tokens=128):
-    reference_manifest, _ = artifact(reference, 'reference')
-    evaluation_manifest, scored = artifact(evaluation, 'evaluation')
-    ref_path = Path(reference) / 'results.json'
-    if (evaluation_manifest['reference_sha256'] != digest(ref_path)
-            or evaluation_manifest['rows'] != reference_manifest['rows']
-            or evaluation_manifest['runtime'] != runtime.identity):
-        raise ValueError('Supply matching reference, evaluation, and runtime artifacts.')
-    spec = next((item for item in evaluation_manifest['methods'] if item['name'] == method), None)
-    if spec is None:
-        raise ValueError('Select a method by name from the completed evaluation.')
-    _, needs_answer, _ = SCORERS[spec['scorer']]
-    if needs_answer:
-        raise ValueError('Downstream generation requires a prompt-only scorer. Ground-truth methods are diagnostics.')
-    evaluated = {curve['layer'] for curve in next(iter(scored.values()))['curves'] if curve['method'] == method}
-    if scoring_layer not in evaluated:
-        raise ValueError('Choose an evaluated one-based layer for the scorer, or None for a layer-independent scorer.')
+def run_downstream(runtime, prepared, output, *, predictor_checkpoint, sample_size=None, sample_fraction=.5,
+                   seed=43, random_seed=44, keep_counts=(16, 32), baseline_keep=32, scoring_layer=20,
+                   rater_cutoff=.84, max_new_tokens=128):
     counts = list(keep_counts)
     if (not counts or len(set(counts)) != len(counts)
-            or any(type(n) is not int or not 1 <= n < runtime.model.visual_token_len for n in counts)
-            or type(prune_layer) is not int or not 1 <= prune_layer < len(runtime.text.layers)
-            or rater_rule not in ('mean', 'top_percent')
-            or type(rater_percent) is not int or not 1 <= rater_percent <= 100
+            or any(type(n) is not int or not 1 <= n < runtime.model.visual_token_len for n in (*counts, baseline_keep))
+            or type(scoring_layer) is not int or not 1 <= scoring_layer <= len(runtime.text.layers)
+            or not 0 < rater_cutoff <= 1
             or type(max_new_tokens) is not int or max_new_tokens < 1):
-        raise ValueError('Check pruning layer, visual budgets, rater rule, and generation budget.')
-    rows = select(load_test(prepared), sample_size, seed, exclude=reference_manifest['rows'])
-    stage = Stage(output, dict(stage='downstream', runtime=runtime.identity, execution=runtime.execution, method=spec,
-                              evaluation_sha256=digest(Path(evaluation) / 'results.json'), seed=seed,
-                              keep_counts=counts, prune_layer=prune_layer, scoring_layer=scoring_layer,
-                              rater_rule=rater_rule, rater_percent=rater_percent, max_new_tokens=max_new_tokens), rows)
-    results = stage.compute(lambda row: measure(runtime, row, spec, layer=prune_layer, scoring_layer=scoring_layer,
-                                                keep_counts=counts, rule=rater_rule, percent=rater_percent,
-                                                max_new_tokens=max_new_tokens))
+        raise ValueError('Check visual budgets, the TI-Final layer and mass cutoff, and generation budget.')
+    test = load_test(prepared)
+    if sample_size is None:
+        if type(sample_fraction) not in (int, float) or not 0 < sample_fraction <= 1:
+            raise ValueError('Sample fraction must be in (0, 1].')
+        target_size = math.floor(len(test) * sample_fraction)
+    else:
+        target_size = sample_size
+    rows = select(test, target_size, seed)
+    type_counts = dict(sorted(Counter(row['question_type'] for row in rows).items()))
+    print(f'Running {len(rows):,} downstream questions from a full test split of {len(test):,}.')
+    print(f'Question types: {type_counts}')
+    predictor = load_after2_predictor(predictor_checkpoint, runtime.model, runtime.identity['checkpoint_sha256'],
+                                      {'test.jsonl': digest(Path(prepared) / 'test.jsonl')}, runtime.device)
+    stage = Stage(output, dict(stage='downstream', runtime=runtime.identity, execution=runtime.execution,
+                              method='ti_final_plus_final_query_mlp', predictor_sha256=digest(predictor_checkpoint),
+                              sampling=dict(test_count=len(test), sample_size=len(rows),
+                                            sample_fraction=sample_fraction if sample_size is None else None,
+                                            question_type_counts=type_counts), seed=seed,
+                              random_seed=random_seed, keep_counts=counts, baseline_keep=baseline_keep,
+                              prune_layer=PRUNE_LAYER, scoring_layer=scoring_layer, rater_cutoff=rater_cutoff,
+                              max_new_tokens=max_new_tokens), rows)
+    results = stage.compute(lambda row: measure(runtime, row, predictor, scoring_layer=scoring_layer,
+                                                keep_counts=counts, baseline_keep=baseline_keep, cutoff=rater_cutoff,
+                                                random_seed=random_seed, max_new_tokens=max_new_tokens))
+    summary = summarize_variants(results)
+    _json_write(Path(output) / 'summary.json', summary)
+    write_csv(Path(output) / 'summary.csv', summary)
+    return summary
+
+
+def summarize_variants(results):
     groups = defaultdict(list)
     for result in results:
         for variant in result['variants']:
             groups[variant['variant'], variant['keep']].append(variant)
-    fields = ('exact_match', 'token_f1', 'agreement_with_full', 'latency_ms', 'scoring_ms', 'generation_plus_scoring_ms')
-    summary = [dict(variant=name, keep=keep, questions=len(items),
-                    **{field: mean(row[field] for row in items) for field in fields})
-               for (name, keep), items in groups.items()]
-    _json_write(Path(output) / 'summary.json', summary)
-    write_csv(Path(output) / 'summary.csv', summary)
-    return summary
+    fields = ('exact_match', 'token_f1', 'agreement_with_final_query', 'latency_ms', 'first_token_step_ms',
+              'scoring_ms', 'generation_plus_scoring_ms')
+    return [dict(variant=name, keep=keep, questions=len(items),
+                 **{field: mean(row[field] for row in items) for field in fields})
+            for (name, keep), items in groups.items()]

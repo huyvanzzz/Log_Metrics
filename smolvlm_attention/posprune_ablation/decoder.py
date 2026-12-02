@@ -148,7 +148,7 @@ def incoming_visual_attention(attn, kwargs, valid, last, visual, query_limit=ATT
 
 class _PrunePrompt:
     def __init__(self, inputs, image_id, visual_count, curve, count, method, weight, per_view,
-                 attention_normalization='none', predictor=None, attention_scorer=None):
+                 attention_normalization='none', predictor=None, attention_scorer=None, predictor_queries=None):
         ids, mask = inputs['input_ids'], inputs['attention_mask']
         self.valid = mask.bool()
         if not bool(self.valid[:, -1].all()) or bool((self.valid[:, :-1] & ~self.valid[:, 1:]).any()):
@@ -167,6 +167,7 @@ class _PrunePrompt:
         self.attention_normalization = attention_normalization
         self.predictor = predictor
         self.attention_scorer = attention_scorer
+        self.predictor_queries = predictor_queries
         if method in PREDICTOR_METHODS:
             self.positions = self.valid.long().cumsum(dim=1) - 1
         self.raw = self.corrected = self.picks = self.penalties = self.kept = None
@@ -190,7 +191,7 @@ class _PrunePrompt:
         hidden = outputs[0]
         if self.method in PREDICTOR_METHODS:
             features = _gather_rows(hidden, self.visual)
-            query = self.last[:, None]
+            query = self.last[:, None] if self.predictor_queries is None else self.predictor_queries
             relevance = self.predictor(features, _gather_rows(hidden, query), self.positions.gather(1, self.visual),
                                        self.positions.gather(1, query))
             if self.method == 'predictor_mmr':
@@ -281,7 +282,7 @@ class _FirstTokenStep(StoppingCriteria):
 
 @torch.inference_mode()
 def generate(model, inputs, generation, shallow, *, method=None, curve=None, count=None, weight=0.9,
-             attention_normalization='none', predictor=None, attention_scorer=None):
+             attention_normalization='none', predictor=None, attention_scorer=None, predictor_queries=None):
     """Run the stock cached generation path, optionally pruning after layer `shallow`."""
     if method not in (None, 'corrected', 'mmr', 'raw', *RAW_MMR_METHODS, *PREDICTOR_METHODS):
         raise ValueError(f'Unknown pruning method {method!r}')
@@ -291,6 +292,14 @@ def generate(model, inputs, generation, shallow, *, method=None, curve=None, cou
         raise ValueError('Attention normalization must be none or minmax')
     if attention_scorer is not None and method != 'raw':
         raise ValueError('A custom visual attention scorer requires raw top-k pruning.')
+    if predictor_queries is not None:
+        valid = inputs['attention_mask'].bool()
+        if (method not in PREDICTOR_METHODS or predictor_queries.ndim != 2
+                or predictor_queries.shape[0] != len(valid) or not predictor_queries.shape[1]
+                or predictor_queries.dtype != torch.long or predictor_queries.device != valid.device
+                or bool(((predictor_queries < 0) | (predictor_queries >= valid.shape[1])).any())
+                or not bool(valid.gather(1, predictor_queries).all())):
+            raise ValueError('Predictor query positions must identify valid prompt tokens in each row.')
     if method is not None and len(inputs['input_ids']) > 1:
         config = generation.get('generation_config', model.native.generation_config)
         if generation.get('num_beams', config.num_beams) != 1 or generation.get('do_sample', config.do_sample):
@@ -305,7 +314,7 @@ def generate(model, inputs, generation, shallow, *, method=None, curve=None, cou
         if method is not None:
             state = _PrunePrompt(inputs, model.native.config.image_token_id, model.visual_token_len,
                                  curve, count, method, weight, model.geometry['visual_tokens_per_view'],
-                                 attention_normalization, predictor, attention_scorer)
+                                 attention_normalization, predictor, attention_scorer, predictor_queries)
             state.install(model.native.model.text_model.layers, shallow, hooks)
         tokens = model.generate_from_features(**inputs, **generation, stopping_criteria=[timer])
         end = timer.mark()

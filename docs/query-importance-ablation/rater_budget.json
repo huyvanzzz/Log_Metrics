@@ -1,0 +1,1460 @@
+{
+  "method": "ti-final",
+  "layer": 20,
+  "questions": 300,
+  "frames": 148,
+  "folds": 5,
+  "seed": 42,
+  "primary_reference": "key_mask",
+  "targets": {
+    "0.7": {
+      "folds": [
+        {
+          "fold": 1,
+          "questions": 50,
+          "fixed_percent": 38,
+          "adaptive_power": 1.0,
+          "adaptive_cutoff": 0.75
+        },
+        {
+          "fold": 2,
+          "questions": 66,
+          "fixed_percent": 37,
+          "adaptive_power": 1.0,
+          "adaptive_cutoff": 0.75
+        },
+        {
+          "fold": 3,
+          "questions": 53,
+          "fixed_percent": 36,
+          "adaptive_power": 0.5,
+          "adaptive_cutoff": 0.55
+        },
+        {
+          "fold": 4,
+          "questions": 69,
+          "fixed_percent": 38,
+          "adaptive_power": 1.0,
+          "adaptive_cutoff": 0.75
+        },
+        {
+          "fold": 5,
+          "questions": 62,
+          "fixed_percent": 37,
+          "adaptive_power": 0.5,
+          "adaptive_cutoff": 0.56
+        }
+      ],
+      "references": {
+        "key_mask": {
+          "oracle": {
+            "valid_questions": 300,
+            "ratio_p10_p50_p90": [
+              0.03120192307692308,
+              0.10819327731092437,
+              0.25
+            ],
+            "median_tokens": 2.0
+          },
+          "fixed_cv": {
+            "questions": 300,
+            "valid_questions": 300,
+            "mean_retention": 0.39514040773887954,
+            "mean_tokens": 11.616666666666667,
+            "ratio_p10_p50_p90": [
+              0.375,
+              0.3888888888888889,
+              0.4166666666666667
+            ],
+            "mean_coverage": 0.703417760252737,
+            "target_hit_rate": 0.6
+          },
+          "adaptive_cv": {
+            "questions": 300,
+            "valid_questions": 300,
+            "mean_retention": 0.38980808502939923,
+            "mean_tokens": 11.243333333333334,
+            "ratio_p10_p50_p90": [
+              0.3333333333333333,
+              0.38095238095238093,
+              0.4548051948051948
+            ],
+            "mean_coverage": 0.6993118235710504,
+            "target_hit_rate": 0.5866666666666667
+          },
+          "fixed_sweep": {
+            "10": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.12325854569545103,
+              "mean_tokens": 3.4633333333333334,
+              "ratio_p10_p50_p90": [
+                0.10192076830732294,
+                0.11764705882352941,
+                0.16666666666666666
+              ],
+              "mean_coverage": 0.4008854908185958,
+              "target_hit_rate": 0.22666666666666666
+            },
+            "15": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.17017380958409997,
+              "mean_tokens": 4.963333333333333,
+              "ratio_p10_p50_p90": [
+                0.15384615384615385,
+                0.16666666666666666,
+                0.18518518518518517
+              ],
+              "mean_coverage": 0.4807314312594451,
+              "target_hit_rate": 0.31
+            },
+            "20": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.21989116407379,
+              "mean_tokens": 6.39,
+              "ratio_p10_p50_p90": [
+                0.2,
+                0.21428571428571427,
+                0.25
+              ],
+              "mean_coverage": 0.53827828297594,
+              "target_hit_rate": 0.3466666666666667
+            },
+            "25": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.2669087249411242,
+              "mean_tokens": 7.846666666666667,
+              "ratio_p10_p50_p90": [
+                0.25,
+                0.2631578947368421,
+                0.29411764705882354
+              ],
+              "mean_coverage": 0.5916110945045684,
+              "target_hit_rate": 0.41
+            },
+            "30": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.32178257491416634,
+              "mean_tokens": 9.44,
+              "ratio_p10_p50_p90": [
+                0.3020833333333333,
+                0.3170731707317073,
+                0.35294117647058826
+              ],
+              "mean_coverage": 0.6505967971443251,
+              "target_hit_rate": 0.4866666666666667
+            },
+            "35": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.3709415531016821,
+              "mean_tokens": 10.913333333333334,
+              "ratio_p10_p50_p90": [
+                0.35294117647058826,
+                0.36363636363636365,
+                0.4
+              ],
+              "mean_coverage": 0.6903811652571902,
+              "target_hit_rate": 0.56
+            },
+            "40": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.41935829765025706,
+              "mean_tokens": 12.366666666666667,
+              "ratio_p10_p50_p90": [
+                0.4,
+                0.41379310344827586,
+                0.45454545454545453
+              ],
+              "mean_coverage": 0.7181161034441879,
+              "target_hit_rate": 0.6233333333333333
+            },
+            "45": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.47040642173426617,
+              "mean_tokens": 13.93,
+              "ratio_p10_p50_p90": [
+                0.45371586134453784,
+                0.4666666666666667,
+                0.5
+              ],
+              "mean_coverage": 0.7575769085732182,
+              "target_hit_rate": 0.7
+            },
+            "50": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.5114070781570007,
+              "mean_tokens": 15.2,
+              "ratio_p10_p50_p90": [
+                0.5,
+                0.5042016806722689,
+                0.5333333333333333
+              ],
+              "mean_coverage": 0.7835857216640615,
+              "target_hit_rate": 0.7466666666666667
+            },
+            "60": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.6199728161798564,
+              "mean_tokens": 18.37,
+              "ratio_p10_p50_p90": [
+                0.6,
+                0.6153846153846154,
+                0.6470588235294118
+              ],
+              "mean_coverage": 0.8585423882251942,
+              "target_hit_rate": 0.86
+            },
+            "70": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.7209302682976766,
+              "mean_tokens": 21.373333333333335,
+              "ratio_p10_p50_p90": [
+                0.7027027027027027,
+                0.7142857142857143,
+                0.75
+              ],
+              "mean_coverage": 0.9210878502848597,
+              "target_hit_rate": 0.9433333333333334
+            },
+            "80": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.8194399497563234,
+              "mean_tokens": 24.346666666666668,
+              "ratio_p10_p50_p90": [
+                0.8,
+                0.8181818181818182,
+                0.8425101214574899
+              ],
+              "mean_coverage": 0.9561592793802675,
+              "target_hit_rate": 0.9833333333333333
+            },
+            "90": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.919454297516392,
+              "mean_tokens": 27.35,
+              "ratio_p10_p50_p90": [
+                0.9024390243902439,
+                0.9166666666666666,
+                0.9411764705882353
+              ],
+              "mean_coverage": 0.9823536043242697,
+              "target_hit_rate": 0.9966666666666667
+            },
+            "100": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 1.0,
+              "mean_tokens": 29.89666666666667,
+              "ratio_p10_p50_p90": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "mean_coverage": 1.0,
+              "target_hit_rate": 1.0
+            }
+          }
+        },
+        "zero_embedding": {
+          "oracle": {
+            "valid_questions": 299,
+            "ratio_p10_p50_p90": [
+              0.03125,
+              0.1111111111111111,
+              0.25
+            ],
+            "median_tokens": 3.0
+          },
+          "fixed_cv": {
+            "questions": 300,
+            "valid_questions": 299,
+            "mean_retention": 0.39514040773887954,
+            "mean_tokens": 11.616666666666667,
+            "ratio_p10_p50_p90": [
+              0.375,
+              0.3888888888888889,
+              0.4166666666666667
+            ],
+            "mean_coverage": 0.7272798486162465,
+            "target_hit_rate": 0.6287625418060201
+          },
+          "adaptive_cv": {
+            "questions": 300,
+            "valid_questions": 299,
+            "mean_retention": 0.38980808502939923,
+            "mean_tokens": 11.243333333333334,
+            "ratio_p10_p50_p90": [
+              0.3333333333333333,
+              0.38095238095238093,
+              0.4548051948051948
+            ],
+            "mean_coverage": 0.7240652071039168,
+            "target_hit_rate": 0.6187290969899666
+          },
+          "fixed_sweep": {
+            "10": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.12325854569545103,
+              "mean_tokens": 3.4633333333333334,
+              "ratio_p10_p50_p90": [
+                0.10192076830732294,
+                0.11764705882352941,
+                0.16666666666666666
+              ],
+              "mean_coverage": 0.42390729666776245,
+              "target_hit_rate": 0.24749163879598662
+            },
+            "15": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.17017380958409997,
+              "mean_tokens": 4.963333333333333,
+              "ratio_p10_p50_p90": [
+                0.15384615384615385,
+                0.16666666666666666,
+                0.18518518518518517
+              ],
+              "mean_coverage": 0.508709260195631,
+              "target_hit_rate": 0.3311036789297659
+            },
+            "20": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.21989116407379,
+              "mean_tokens": 6.39,
+              "ratio_p10_p50_p90": [
+                0.2,
+                0.21428571428571427,
+                0.25
+              ],
+              "mean_coverage": 0.5695095598243177,
+              "target_hit_rate": 0.3979933110367893
+            },
+            "25": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.2669087249411242,
+              "mean_tokens": 7.846666666666667,
+              "ratio_p10_p50_p90": [
+                0.25,
+                0.2631578947368421,
+                0.29411764705882354
+              ],
+              "mean_coverage": 0.6200898861381269,
+              "target_hit_rate": 0.44816053511705684
+            },
+            "30": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.32178257491416634,
+              "mean_tokens": 9.44,
+              "ratio_p10_p50_p90": [
+                0.3020833333333333,
+                0.3170731707317073,
+                0.35294117647058826
+              ],
+              "mean_coverage": 0.678678173257276,
+              "target_hit_rate": 0.5250836120401338
+            },
+            "35": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.3709415531016821,
+              "mean_tokens": 10.913333333333334,
+              "ratio_p10_p50_p90": [
+                0.35294117647058826,
+                0.36363636363636365,
+                0.4
+              ],
+              "mean_coverage": 0.7146144845602409,
+              "target_hit_rate": 0.5986622073578596
+            },
+            "40": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.41935829765025706,
+              "mean_tokens": 12.366666666666667,
+              "ratio_p10_p50_p90": [
+                0.4,
+                0.41379310344827586,
+                0.45454545454545453
+              ],
+              "mean_coverage": 0.7439178783765211,
+              "target_hit_rate": 0.6722408026755853
+            },
+            "45": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.47040642173426617,
+              "mean_tokens": 13.93,
+              "ratio_p10_p50_p90": [
+                0.45371586134453784,
+                0.4666666666666667,
+                0.5
+              ],
+              "mean_coverage": 0.7784557480815023,
+              "target_hit_rate": 0.7290969899665551
+            },
+            "50": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.5114070781570007,
+              "mean_tokens": 15.2,
+              "ratio_p10_p50_p90": [
+                0.5,
+                0.5042016806722689,
+                0.5333333333333333
+              ],
+              "mean_coverage": 0.8026527874692857,
+              "target_hit_rate": 0.7658862876254181
+            },
+            "60": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.6199728161798564,
+              "mean_tokens": 18.37,
+              "ratio_p10_p50_p90": [
+                0.6,
+                0.6153846153846154,
+                0.6470588235294118
+              ],
+              "mean_coverage": 0.8683919435167127,
+              "target_hit_rate": 0.8695652173913043
+            },
+            "70": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.7209302682976766,
+              "mean_tokens": 21.373333333333335,
+              "ratio_p10_p50_p90": [
+                0.7027027027027027,
+                0.7142857142857143,
+                0.75
+              ],
+              "mean_coverage": 0.923981699779061,
+              "target_hit_rate": 0.959866220735786
+            },
+            "80": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.8194399497563234,
+              "mean_tokens": 24.346666666666668,
+              "ratio_p10_p50_p90": [
+                0.8,
+                0.8181818181818182,
+                0.8425101214574899
+              ],
+              "mean_coverage": 0.9601362851106295,
+              "target_hit_rate": 0.9933110367892977
+            },
+            "90": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.919454297516392,
+              "mean_tokens": 27.35,
+              "ratio_p10_p50_p90": [
+                0.9024390243902439,
+                0.9166666666666666,
+                0.9411764705882353
+              ],
+              "mean_coverage": 0.9801190359725019,
+              "target_hit_rate": 0.9966555183946488
+            },
+            "100": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 1.0,
+              "mean_tokens": 29.89666666666667,
+              "ratio_p10_p50_p90": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "mean_coverage": 1.0,
+              "target_hit_rate": 1.0
+            }
+          }
+        }
+      }
+    },
+    "0.8": {
+      "folds": [
+        {
+          "fold": 1,
+          "questions": 50,
+          "fixed_percent": 51,
+          "adaptive_power": 1.0,
+          "adaptive_cutoff": 0.84
+        },
+        {
+          "fold": 2,
+          "questions": 66,
+          "fixed_percent": 51,
+          "adaptive_power": 1.0,
+          "adaptive_cutoff": 0.84
+        },
+        {
+          "fold": 3,
+          "questions": 53,
+          "fixed_percent": 52,
+          "adaptive_power": 1.0,
+          "adaptive_cutoff": 0.84
+        },
+        {
+          "fold": 4,
+          "questions": 69,
+          "fixed_percent": 52,
+          "adaptive_power": 1.0,
+          "adaptive_cutoff": 0.84
+        },
+        {
+          "fold": 5,
+          "questions": 62,
+          "fixed_percent": 51,
+          "adaptive_power": 1.0,
+          "adaptive_cutoff": 0.84
+        }
+      ],
+      "references": {
+        "key_mask": {
+          "oracle": {
+            "valid_questions": 300,
+            "ratio_p10_p50_p90": [
+              0.03559113300492611,
+              0.14760348583877997,
+              0.3076923076923077
+            ],
+            "median_tokens": 3.0
+          },
+          "fixed_cv": {
+            "questions": 300,
+            "valid_questions": 300,
+            "mean_retention": 0.5383802255530383,
+            "mean_tokens": 15.86,
+            "ratio_p10_p50_p90": [
+              0.5151515151515151,
+              0.53125,
+              0.5714285714285714
+            ],
+            "mean_coverage": 0.8041447402763944,
+            "target_hit_rate": 0.6466666666666666
+          },
+          "adaptive_cv": {
+            "questions": 300,
+            "valid_questions": 300,
+            "mean_retention": 0.5204317959590948,
+            "mean_tokens": 15.126666666666667,
+            "ratio_p10_p50_p90": [
+              0.46,
+              0.5172413793103449,
+              0.5833333333333334
+            ],
+            "mean_coverage": 0.806421175710014,
+            "target_hit_rate": 0.6533333333333333
+          },
+          "fixed_sweep": {
+            "10": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.12325854569545103,
+              "mean_tokens": 3.4633333333333334,
+              "ratio_p10_p50_p90": [
+                0.10192076830732294,
+                0.11764705882352941,
+                0.16666666666666666
+              ],
+              "mean_coverage": 0.4008854908185958,
+              "target_hit_rate": 0.17666666666666667
+            },
+            "15": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.17017380958409997,
+              "mean_tokens": 4.963333333333333,
+              "ratio_p10_p50_p90": [
+                0.15384615384615385,
+                0.16666666666666666,
+                0.18518518518518517
+              ],
+              "mean_coverage": 0.4807314312594451,
+              "target_hit_rate": 0.23333333333333334
+            },
+            "20": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.21989116407379,
+              "mean_tokens": 6.39,
+              "ratio_p10_p50_p90": [
+                0.2,
+                0.21428571428571427,
+                0.25
+              ],
+              "mean_coverage": 0.53827828297594,
+              "target_hit_rate": 0.26666666666666666
+            },
+            "25": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.2669087249411242,
+              "mean_tokens": 7.846666666666667,
+              "ratio_p10_p50_p90": [
+                0.25,
+                0.2631578947368421,
+                0.29411764705882354
+              ],
+              "mean_coverage": 0.5916110945045684,
+              "target_hit_rate": 0.30666666666666664
+            },
+            "30": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.32178257491416634,
+              "mean_tokens": 9.44,
+              "ratio_p10_p50_p90": [
+                0.3020833333333333,
+                0.3170731707317073,
+                0.35294117647058826
+              ],
+              "mean_coverage": 0.6505967971443251,
+              "target_hit_rate": 0.35333333333333333
+            },
+            "35": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.3709415531016821,
+              "mean_tokens": 10.913333333333334,
+              "ratio_p10_p50_p90": [
+                0.35294117647058826,
+                0.36363636363636365,
+                0.4
+              ],
+              "mean_coverage": 0.6903811652571902,
+              "target_hit_rate": 0.4266666666666667
+            },
+            "40": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.41935829765025706,
+              "mean_tokens": 12.366666666666667,
+              "ratio_p10_p50_p90": [
+                0.4,
+                0.41379310344827586,
+                0.45454545454545453
+              ],
+              "mean_coverage": 0.7181161034441879,
+              "target_hit_rate": 0.47333333333333333
+            },
+            "45": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.47040642173426617,
+              "mean_tokens": 13.93,
+              "ratio_p10_p50_p90": [
+                0.45371586134453784,
+                0.4666666666666667,
+                0.5
+              ],
+              "mean_coverage": 0.7575769085732182,
+              "target_hit_rate": 0.5533333333333333
+            },
+            "50": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.5114070781570007,
+              "mean_tokens": 15.2,
+              "ratio_p10_p50_p90": [
+                0.5,
+                0.5042016806722689,
+                0.5333333333333333
+              ],
+              "mean_coverage": 0.7835857216640615,
+              "target_hit_rate": 0.6066666666666667
+            },
+            "60": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.6199728161798564,
+              "mean_tokens": 18.37,
+              "ratio_p10_p50_p90": [
+                0.6,
+                0.6153846153846154,
+                0.6470588235294118
+              ],
+              "mean_coverage": 0.8585423882251942,
+              "target_hit_rate": 0.7733333333333333
+            },
+            "70": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.7209302682976766,
+              "mean_tokens": 21.373333333333335,
+              "ratio_p10_p50_p90": [
+                0.7027027027027027,
+                0.7142857142857143,
+                0.75
+              ],
+              "mean_coverage": 0.9210878502848597,
+              "target_hit_rate": 0.8966666666666666
+            },
+            "80": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.8194399497563234,
+              "mean_tokens": 24.346666666666668,
+              "ratio_p10_p50_p90": [
+                0.8,
+                0.8181818181818182,
+                0.8425101214574899
+              ],
+              "mean_coverage": 0.9561592793802675,
+              "target_hit_rate": 0.9533333333333334
+            },
+            "90": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.919454297516392,
+              "mean_tokens": 27.35,
+              "ratio_p10_p50_p90": [
+                0.9024390243902439,
+                0.9166666666666666,
+                0.9411764705882353
+              ],
+              "mean_coverage": 0.9823536043242697,
+              "target_hit_rate": 0.9933333333333333
+            },
+            "100": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 1.0,
+              "mean_tokens": 29.89666666666667,
+              "ratio_p10_p50_p90": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "mean_coverage": 1.0,
+              "target_hit_rate": 1.0
+            }
+          }
+        },
+        "zero_embedding": {
+          "oracle": {
+            "valid_questions": 299,
+            "ratio_p10_p50_p90": [
+              0.03571428571428571,
+              0.16666666666666666,
+              0.3076923076923077
+            ],
+            "median_tokens": 3.0
+          },
+          "fixed_cv": {
+            "questions": 300,
+            "valid_questions": 299,
+            "mean_retention": 0.5383802255530383,
+            "mean_tokens": 15.86,
+            "ratio_p10_p50_p90": [
+              0.5151515151515151,
+              0.53125,
+              0.5714285714285714
+            ],
+            "mean_coverage": 0.8198524005778005,
+            "target_hit_rate": 0.6923076923076923
+          },
+          "adaptive_cv": {
+            "questions": 300,
+            "valid_questions": 299,
+            "mean_retention": 0.5204317959590948,
+            "mean_tokens": 15.126666666666667,
+            "ratio_p10_p50_p90": [
+              0.46,
+              0.5172413793103449,
+              0.5833333333333334
+            ],
+            "mean_coverage": 0.8201020990595637,
+            "target_hit_rate": 0.6989966555183946
+          },
+          "fixed_sweep": {
+            "10": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.12325854569545103,
+              "mean_tokens": 3.4633333333333334,
+              "ratio_p10_p50_p90": [
+                0.10192076830732294,
+                0.11764705882352941,
+                0.16666666666666666
+              ],
+              "mean_coverage": 0.42390729666776245,
+              "target_hit_rate": 0.16722408026755853
+            },
+            "15": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.17017380958409997,
+              "mean_tokens": 4.963333333333333,
+              "ratio_p10_p50_p90": [
+                0.15384615384615385,
+                0.16666666666666666,
+                0.18518518518518517
+              ],
+              "mean_coverage": 0.508709260195631,
+              "target_hit_rate": 0.23076923076923078
+            },
+            "20": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.21989116407379,
+              "mean_tokens": 6.39,
+              "ratio_p10_p50_p90": [
+                0.2,
+                0.21428571428571427,
+                0.25
+              ],
+              "mean_coverage": 0.5695095598243177,
+              "target_hit_rate": 0.28762541806020064
+            },
+            "25": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.2669087249411242,
+              "mean_tokens": 7.846666666666667,
+              "ratio_p10_p50_p90": [
+                0.25,
+                0.2631578947368421,
+                0.29411764705882354
+              ],
+              "mean_coverage": 0.6200898861381269,
+              "target_hit_rate": 0.3411371237458194
+            },
+            "30": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.32178257491416634,
+              "mean_tokens": 9.44,
+              "ratio_p10_p50_p90": [
+                0.3020833333333333,
+                0.3170731707317073,
+                0.35294117647058826
+              ],
+              "mean_coverage": 0.678678173257276,
+              "target_hit_rate": 0.4013377926421405
+            },
+            "35": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.3709415531016821,
+              "mean_tokens": 10.913333333333334,
+              "ratio_p10_p50_p90": [
+                0.35294117647058826,
+                0.36363636363636365,
+                0.4
+              ],
+              "mean_coverage": 0.7146144845602409,
+              "target_hit_rate": 0.43812709030100333
+            },
+            "40": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.41935829765025706,
+              "mean_tokens": 12.366666666666667,
+              "ratio_p10_p50_p90": [
+                0.4,
+                0.41379310344827586,
+                0.45454545454545453
+              ],
+              "mean_coverage": 0.7439178783765211,
+              "target_hit_rate": 0.5083612040133779
+            },
+            "45": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.47040642173426617,
+              "mean_tokens": 13.93,
+              "ratio_p10_p50_p90": [
+                0.45371586134453784,
+                0.4666666666666667,
+                0.5
+              ],
+              "mean_coverage": 0.7784557480815023,
+              "target_hit_rate": 0.5886287625418061
+            },
+            "50": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.5114070781570007,
+              "mean_tokens": 15.2,
+              "ratio_p10_p50_p90": [
+                0.5,
+                0.5042016806722689,
+                0.5333333333333333
+              ],
+              "mean_coverage": 0.8026527874692857,
+              "target_hit_rate": 0.6555183946488294
+            },
+            "60": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.6199728161798564,
+              "mean_tokens": 18.37,
+              "ratio_p10_p50_p90": [
+                0.6,
+                0.6153846153846154,
+                0.6470588235294118
+              ],
+              "mean_coverage": 0.8683919435167127,
+              "target_hit_rate": 0.7725752508361204
+            },
+            "70": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.7209302682976766,
+              "mean_tokens": 21.373333333333335,
+              "ratio_p10_p50_p90": [
+                0.7027027027027027,
+                0.7142857142857143,
+                0.75
+              ],
+              "mean_coverage": 0.923981699779061,
+              "target_hit_rate": 0.8996655518394648
+            },
+            "80": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.8194399497563234,
+              "mean_tokens": 24.346666666666668,
+              "ratio_p10_p50_p90": [
+                0.8,
+                0.8181818181818182,
+                0.8425101214574899
+              ],
+              "mean_coverage": 0.9601362851106295,
+              "target_hit_rate": 0.9698996655518395
+            },
+            "90": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.919454297516392,
+              "mean_tokens": 27.35,
+              "ratio_p10_p50_p90": [
+                0.9024390243902439,
+                0.9166666666666666,
+                0.9411764705882353
+              ],
+              "mean_coverage": 0.9801190359725019,
+              "target_hit_rate": 0.9933110367892977
+            },
+            "100": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 1.0,
+              "mean_tokens": 29.89666666666667,
+              "ratio_p10_p50_p90": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "mean_coverage": 1.0,
+              "target_hit_rate": 1.0
+            }
+          }
+        }
+      }
+    },
+    "0.9": {
+      "folds": [
+        {
+          "fold": 1,
+          "questions": 50,
+          "fixed_percent": 67,
+          "adaptive_power": 1.0,
+          "adaptive_cutoff": 0.92
+        },
+        {
+          "fold": 2,
+          "questions": 66,
+          "fixed_percent": 65,
+          "adaptive_power": 0.5,
+          "adaptive_cutoff": 0.81
+        },
+        {
+          "fold": 3,
+          "questions": 53,
+          "fixed_percent": 67,
+          "adaptive_power": 1.0,
+          "adaptive_cutoff": 0.92
+        },
+        {
+          "fold": 4,
+          "questions": 69,
+          "fixed_percent": 67,
+          "adaptive_power": 1.0,
+          "adaptive_cutoff": 0.92
+        },
+        {
+          "fold": 5,
+          "questions": 62,
+          "fixed_percent": 65,
+          "adaptive_power": 0.5,
+          "adaptive_cutoff": 0.81
+        }
+      ],
+      "references": {
+        "key_mask": {
+          "oracle": {
+            "valid_questions": 300,
+            "ratio_p10_p50_p90": [
+              0.051753048780487816,
+              0.21428571428571427,
+              0.38461538461538464
+            ],
+            "median_tokens": 5.0
+          },
+          "fixed_cv": {
+            "questions": 300,
+            "valid_questions": 300,
+            "mean_retention": 0.6867344949159252,
+            "mean_tokens": 20.316666666666666,
+            "ratio_p10_p50_p90": [
+              0.6571428571428571,
+              0.6823725055432373,
+              0.7222222222222222
+            ],
+            "mean_coverage": 0.9034371196362879,
+            "target_hit_rate": 0.66
+          },
+          "adaptive_cv": {
+            "questions": 300,
+            "valid_questions": 300,
+            "mean_retention": 0.6810468422841696,
+            "mean_tokens": 19.96,
+            "ratio_p10_p50_p90": [
+              0.6388888888888888,
+              0.6764705882352942,
+              0.75
+            ],
+            "mean_coverage": 0.9007020690558223,
+            "target_hit_rate": 0.6533333333333333
+          },
+          "fixed_sweep": {
+            "10": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.12325854569545103,
+              "mean_tokens": 3.4633333333333334,
+              "ratio_p10_p50_p90": [
+                0.10192076830732294,
+                0.11764705882352941,
+                0.16666666666666666
+              ],
+              "mean_coverage": 0.4008854908185958,
+              "target_hit_rate": 0.11666666666666667
+            },
+            "15": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.17017380958409997,
+              "mean_tokens": 4.963333333333333,
+              "ratio_p10_p50_p90": [
+                0.15384615384615385,
+                0.16666666666666666,
+                0.18518518518518517
+              ],
+              "mean_coverage": 0.4807314312594451,
+              "target_hit_rate": 0.15
+            },
+            "20": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.21989116407379,
+              "mean_tokens": 6.39,
+              "ratio_p10_p50_p90": [
+                0.2,
+                0.21428571428571427,
+                0.25
+              ],
+              "mean_coverage": 0.53827828297594,
+              "target_hit_rate": 0.17
+            },
+            "25": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.2669087249411242,
+              "mean_tokens": 7.846666666666667,
+              "ratio_p10_p50_p90": [
+                0.25,
+                0.2631578947368421,
+                0.29411764705882354
+              ],
+              "mean_coverage": 0.5916110945045684,
+              "target_hit_rate": 0.18666666666666668
+            },
+            "30": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.32178257491416634,
+              "mean_tokens": 9.44,
+              "ratio_p10_p50_p90": [
+                0.3020833333333333,
+                0.3170731707317073,
+                0.35294117647058826
+              ],
+              "mean_coverage": 0.6505967971443251,
+              "target_hit_rate": 0.21333333333333335
+            },
+            "35": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.3709415531016821,
+              "mean_tokens": 10.913333333333334,
+              "ratio_p10_p50_p90": [
+                0.35294117647058826,
+                0.36363636363636365,
+                0.4
+              ],
+              "mean_coverage": 0.6903811652571902,
+              "target_hit_rate": 0.23333333333333334
+            },
+            "40": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.41935829765025706,
+              "mean_tokens": 12.366666666666667,
+              "ratio_p10_p50_p90": [
+                0.4,
+                0.41379310344827586,
+                0.45454545454545453
+              ],
+              "mean_coverage": 0.7181161034441879,
+              "target_hit_rate": 0.27666666666666667
+            },
+            "45": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.47040642173426617,
+              "mean_tokens": 13.93,
+              "ratio_p10_p50_p90": [
+                0.45371586134453784,
+                0.4666666666666667,
+                0.5
+              ],
+              "mean_coverage": 0.7575769085732182,
+              "target_hit_rate": 0.3233333333333333
+            },
+            "50": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.5114070781570007,
+              "mean_tokens": 15.2,
+              "ratio_p10_p50_p90": [
+                0.5,
+                0.5042016806722689,
+                0.5333333333333333
+              ],
+              "mean_coverage": 0.7835857216640615,
+              "target_hit_rate": 0.37
+            },
+            "60": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.6199728161798564,
+              "mean_tokens": 18.37,
+              "ratio_p10_p50_p90": [
+                0.6,
+                0.6153846153846154,
+                0.6470588235294118
+              ],
+              "mean_coverage": 0.8585423882251942,
+              "target_hit_rate": 0.55
+            },
+            "70": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.7209302682976766,
+              "mean_tokens": 21.373333333333335,
+              "ratio_p10_p50_p90": [
+                0.7027027027027027,
+                0.7142857142857143,
+                0.75
+              ],
+              "mean_coverage": 0.9210878502848597,
+              "target_hit_rate": 0.72
+            },
+            "80": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.8194399497563234,
+              "mean_tokens": 24.346666666666668,
+              "ratio_p10_p50_p90": [
+                0.8,
+                0.8181818181818182,
+                0.8425101214574899
+              ],
+              "mean_coverage": 0.9561592793802675,
+              "target_hit_rate": 0.8566666666666667
+            },
+            "90": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 0.919454297516392,
+              "mean_tokens": 27.35,
+              "ratio_p10_p50_p90": [
+                0.9024390243902439,
+                0.9166666666666666,
+                0.9411764705882353
+              ],
+              "mean_coverage": 0.9823536043242697,
+              "target_hit_rate": 0.9466666666666667
+            },
+            "100": {
+              "questions": 300,
+              "valid_questions": 300,
+              "mean_retention": 1.0,
+              "mean_tokens": 29.89666666666667,
+              "ratio_p10_p50_p90": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "mean_coverage": 1.0,
+              "target_hit_rate": 1.0
+            }
+          }
+        },
+        "zero_embedding": {
+          "oracle": {
+            "valid_questions": 299,
+            "ratio_p10_p50_p90": [
+              0.05142276422764228,
+              0.2413793103448276,
+              0.4166666666666667
+            ],
+            "median_tokens": 5.0
+          },
+          "fixed_cv": {
+            "questions": 300,
+            "valid_questions": 299,
+            "mean_retention": 0.6867344949159252,
+            "mean_tokens": 20.316666666666666,
+            "ratio_p10_p50_p90": [
+              0.6571428571428571,
+              0.6823725055432373,
+              0.7222222222222222
+            ],
+            "mean_coverage": 0.9074225069398046,
+            "target_hit_rate": 0.68561872909699
+          },
+          "adaptive_cv": {
+            "questions": 300,
+            "valid_questions": 299,
+            "mean_retention": 0.6810468422841696,
+            "mean_tokens": 19.96,
+            "ratio_p10_p50_p90": [
+              0.6388888888888888,
+              0.6764705882352942,
+              0.75
+            ],
+            "mean_coverage": 0.9060248064910048,
+            "target_hit_rate": 0.6622073578595318
+          },
+          "fixed_sweep": {
+            "10": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.12325854569545103,
+              "mean_tokens": 3.4633333333333334,
+              "ratio_p10_p50_p90": [
+                0.10192076830732294,
+                0.11764705882352941,
+                0.16666666666666666
+              ],
+              "mean_coverage": 0.42390729666776245,
+              "target_hit_rate": 0.11371237458193979
+            },
+            "15": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.17017380958409997,
+              "mean_tokens": 4.963333333333333,
+              "ratio_p10_p50_p90": [
+                0.15384615384615385,
+                0.16666666666666666,
+                0.18518518518518517
+              ],
+              "mean_coverage": 0.508709260195631,
+              "target_hit_rate": 0.1505016722408027
+            },
+            "20": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.21989116407379,
+              "mean_tokens": 6.39,
+              "ratio_p10_p50_p90": [
+                0.2,
+                0.21428571428571427,
+                0.25
+              ],
+              "mean_coverage": 0.5695095598243177,
+              "target_hit_rate": 0.1705685618729097
+            },
+            "25": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.2669087249411242,
+              "mean_tokens": 7.846666666666667,
+              "ratio_p10_p50_p90": [
+                0.25,
+                0.2631578947368421,
+                0.29411764705882354
+              ],
+              "mean_coverage": 0.6200898861381269,
+              "target_hit_rate": 0.2040133779264214
+            },
+            "30": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.32178257491416634,
+              "mean_tokens": 9.44,
+              "ratio_p10_p50_p90": [
+                0.3020833333333333,
+                0.3170731707317073,
+                0.35294117647058826
+              ],
+              "mean_coverage": 0.678678173257276,
+              "target_hit_rate": 0.24749163879598662
+            },
+            "35": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.3709415531016821,
+              "mean_tokens": 10.913333333333334,
+              "ratio_p10_p50_p90": [
+                0.35294117647058826,
+                0.36363636363636365,
+                0.4
+              ],
+              "mean_coverage": 0.7146144845602409,
+              "target_hit_rate": 0.25752508361204013
+            },
+            "40": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.41935829765025706,
+              "mean_tokens": 12.366666666666667,
+              "ratio_p10_p50_p90": [
+                0.4,
+                0.41379310344827586,
+                0.45454545454545453
+              ],
+              "mean_coverage": 0.7439178783765211,
+              "target_hit_rate": 0.30434782608695654
+            },
+            "45": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.47040642173426617,
+              "mean_tokens": 13.93,
+              "ratio_p10_p50_p90": [
+                0.45371586134453784,
+                0.4666666666666667,
+                0.5
+              ],
+              "mean_coverage": 0.7784557480815023,
+              "target_hit_rate": 0.35785953177257523
+            },
+            "50": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.5114070781570007,
+              "mean_tokens": 15.2,
+              "ratio_p10_p50_p90": [
+                0.5,
+                0.5042016806722689,
+                0.5333333333333333
+              ],
+              "mean_coverage": 0.8026527874692857,
+              "target_hit_rate": 0.391304347826087
+            },
+            "60": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.6199728161798564,
+              "mean_tokens": 18.37,
+              "ratio_p10_p50_p90": [
+                0.6,
+                0.6153846153846154,
+                0.6470588235294118
+              ],
+              "mean_coverage": 0.8683919435167127,
+              "target_hit_rate": 0.5618729096989966
+            },
+            "70": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.7209302682976766,
+              "mean_tokens": 21.373333333333335,
+              "ratio_p10_p50_p90": [
+                0.7027027027027027,
+                0.7142857142857143,
+                0.75
+              ],
+              "mean_coverage": 0.923981699779061,
+              "target_hit_rate": 0.725752508361204
+            },
+            "80": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.8194399497563234,
+              "mean_tokens": 24.346666666666668,
+              "ratio_p10_p50_p90": [
+                0.8,
+                0.8181818181818182,
+                0.8425101214574899
+              ],
+              "mean_coverage": 0.9601362851106295,
+              "target_hit_rate": 0.8595317725752508
+            },
+            "90": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 0.919454297516392,
+              "mean_tokens": 27.35,
+              "ratio_p10_p50_p90": [
+                0.9024390243902439,
+                0.9166666666666666,
+                0.9411764705882353
+              ],
+              "mean_coverage": 0.9801190359725019,
+              "target_hit_rate": 0.9498327759197325
+            },
+            "100": {
+              "questions": 300,
+              "valid_questions": 299,
+              "mean_retention": 1.0,
+              "mean_tokens": 29.89666666666667,
+              "ratio_p10_p50_p90": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "mean_coverage": 1.0,
+              "target_hit_rate": 1.0
+            }
+          }
+        }
+      }
+    }
+  }
+}
