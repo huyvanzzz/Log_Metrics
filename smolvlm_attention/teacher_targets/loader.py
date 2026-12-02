@@ -11,7 +11,7 @@ from torch.utils.data import DataLoader, Dataset
 from smolvlm_attention.sample_store import atomic_json, fingerprint
 from .prompts import PromptStore, FILES
 
-SETTINGS = dict(num_workers=2, persistent_workers=True, pin_memory=True,
+SETTINGS = dict(num_workers=1, persistent_workers=True, pin_memory=False,
                 prefetch_factor=1, multiprocessing_context='spawn')
 
 
