@@ -9,6 +9,9 @@ import time
 from filelock import FileLock
 from smolvlm_attention.sample_store import atomic_json, digest, pid_is_alive, shard_bounds
 
+from .config import (validate_settings, run_settings, run_layers, run_k, run_configs,
+                     assert_settings, active_workers, worker_configs)
+
 _PROCESSES = {}
 
 
@@ -31,25 +34,26 @@ def assert_measurement_compatible(run):
         raise ValueError('Measurement code/library identity changed; choose a new OUTPUT.')
 
 
-def resolve_run_mode(output, mode='auto'):
+def resolve_run_mode(output, mode='auto', *, settings=None):
     from .store import read_run
     if mode not in ('auto', 'measure', 'resume', 'score'):
         raise ValueError('RUN_MODE must be auto / measure / resume / score')
+    if settings is not None: settings = validate_settings(settings)
     path = Path(output)/'combined_run.json'
     if not path.exists():
         if mode in ('resume', 'score'):
             raise FileNotFoundError('No existing combined Top-K run at OUTPUT')
         return 'measure'
-    read_run(path)
+    run = read_run(path)
+    assert_settings(run, settings)
     if mode == 'measure':
         raise ValueError('OUTPUT already contains a run; use auto/resume or a new OUTPUT.')
     if mode == 'score':
         from .benchmark import validate_all_results
         validate_all_results(Path(output)/'benchmark'/'benchmark_run.json')
         return 'score'
-    from .config import CONFIGS
     result_root=Path(output)/'benchmark'/'results'
-    if all((result_root/name/'metadata.json').is_file() for name in CONFIGS):
+    if all((result_root/name/'metadata.json').is_file() for name in run_configs(run)):
         from .benchmark import validate_all_results
         validate_all_results(Path(output)/'benchmark'/'benchmark_run.json')
         return 'score'
@@ -57,10 +61,11 @@ def resolve_run_mode(output, mode='auto'):
 
 
 def prepare_run(output, *, mode='auto', projected_input='', prepared_dir=None,
-                checkpoint=None, source_commit=None, source_sha256=None):
+                checkpoint=None, source_commit=None, source_sha256=None, settings=None):
     from .store import read_run, write_run, open_attention
     root = Path(output).resolve()
-    selected_mode = resolve_run_mode(root, mode)
+    settings = validate_settings(settings) if settings is not None else None
+    selected_mode = resolve_run_mode(root, mode, settings=settings)
     path = root/'combined_run.json'
     if path.exists():
         run = read_run(path)
@@ -85,6 +90,7 @@ def prepare_run(output, *, mode='auto', projected_input='', prepared_dir=None,
     from smolvlm_attention.config import MODELS, PREPARED_REPO, PREPARED_REVISION
     from smolvlm_attention.sample_inputs import library_versions
     from .config import LAYER_IDS, BATCH_SIZE
+    layers = tuple(settings['layer_indices']) if settings else LAYER_IDS
     versions = library_versions()
     if versions['transformers'] != '4.46.3' or versions['tokenizers'] != '0.20.4':
         raise ValueError('Requires transformers==4.46.3 and tokenizers==0.20.4')
@@ -109,7 +115,7 @@ def prepare_run(output, *, mode='auto', projected_input='', prepared_dir=None,
         projected = open_projected_receipt(receipt)
         identity = dict(
             policy='same_layer_mean_heads_direct_plus_nonvisual_two_hop_v1',
-            layer_ids=list(LAYER_IDS), batch_size=BATCH_SIZE, query_chunk_size=8,
+            layer_ids=list(layers), batch_size=BATCH_SIZE, query_chunk_size=8,
             precision='float32_no_tf32_no_autocast',
             query='last_valid_native_prompt_position',
             intermediaries='all_valid_nonvisual_except_query',
@@ -125,13 +131,14 @@ def prepare_run(output, *, mode='auto', projected_input='', prepared_dir=None,
         prepared = prepare_inputs(model, projected, artifacts['prepared_dir'],
                                   root/'inputs', identity)
         config = dict(identity=identity, artifacts=artifacts, batch_size=BATCH_SIZE,
-            layer_ids=list(LAYER_IDS), geometry=[len(LAYER_IDS),384], shard_count=2,
+            layer_ids=list(layers), geometry=[len(layers),384], shard_count=2,
             camera_order=list(CAMERA_ORDER),
             projected_receipt=str(Path(receipt).resolve()), store=str(Path(prepared['store']).resolve()),
             source_commit=source_commit, source_sha256=source_sha256)
+        if settings is not None: config['settings'] = settings
         path = write_run(root, config, prepared['rows'], mode='measure')
         del model
-    print('Ready: 16,817 questions; ten layers; two GPUs; fixed batch 64.', flush=True)
+    print(f'Ready: {len(prepared["rows"])} questions; layers {list(layers)}; fixed batch 64; K={settings["top_k"] if settings else 32}.', flush=True)
     return path
 
 
@@ -141,7 +148,6 @@ def _alive(path):
 
 def _launch(config_path, phase):
     from .store import read_run, shards_complete
-    from .config import worker_configs
     path = Path(config_path).resolve()
     if phase == 'attention':
         run = read_run(path)
@@ -170,7 +176,7 @@ def _launch(config_path, phase):
         other = 'benchmark' if phase == 'attention' else 'attention'
         if any(_alive(logs/f'{other}_{i}.pid.json') for i in (0, 1)):
             raise RuntimeError('The preceding phase is still running; wait before launching this phase.')
-        for worker in (0, 1):
+        for worker in ((0, 1) if phase == 'attention' else active_workers(run)):
             key = (str(path), worker)
             current = _PROCESSES.get(key)
             if (current is not None and current.poll() is None) or _alive(logs/f'{phase}_{worker}.pid.json'):
@@ -178,10 +184,10 @@ def _launch(config_path, phase):
                 continue
             if phase == 'benchmark':
                 from smolvlm_topk_benchmark.state import load_batches
-                names = worker_configs(worker)
+                names = worker_configs(worker,run)
                 done = {name:sum(min(64, run['count']-start) for start in load_batches(run,name)) for name in names}
                 complete = all(count == run['count'] for count in done.values())
-                initial = dict(counts=done,total=run['count']*5,processed=sum(done.values()))
+                initial = dict(counts=done,total=run['count']*len(names),processed=sum(done.values()))
             else:
                 from .store import load_shard
                 shard = load_shard(run, worker)
@@ -191,7 +197,7 @@ def _launch(config_path, phase):
                 del shard
             atomic_json(logs/f'{phase}_{worker}.status.json', dict(initial,
                 status='complete' if complete else 'starting', stage='complete' if complete else 'starting',
-                fingerprint=run['fingerprint'], batch_size=64))
+                fingerprint=run['fingerprint'], batch_size=64, k=run_k(run)))
             if complete:
                 _PROCESSES.pop(key,None)
                 continue
@@ -219,6 +225,28 @@ def launch_benchmark(benchmark_config):
     return _launch(benchmark_config,'benchmark')
 
 
+def _stop_peers(path, logs, phase):
+    """Terminate remaining workers after a peer failure, retaining all commits."""
+    import signal
+    for rank in (0,1):
+        process=_PROCESSES.get((str(path),rank))
+        pidfile=logs/f'{phase}_{rank}.pid.json'
+        if process is not None and process.poll() is not None: continue
+        pid=process.pid if process is not None else (json.loads(pidfile.read_text())['pid'] if _alive(pidfile) else None)
+        if pid is None: continue
+        try:
+            if os.name != 'nt': os.killpg(pid,signal.SIGTERM)
+            elif process is not None: process.terminate()
+            else: os.kill(pid,signal.SIGTERM)
+        except (ProcessLookupError,OSError): pass
+    for rank in (0,1):
+        process=_PROCESSES.get((str(path),rank))
+        if process is not None:
+            try: process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill(); process.wait(timeout=10)
+
+
 def wait_workers(config_path, phase='attention', *, poll_seconds=1):
     from tqdm.auto import tqdm
     if phase not in ('attention','benchmark'):
@@ -233,19 +261,18 @@ def wait_workers(config_path, phase='attention', *, poll_seconds=1):
     else:
         from smolvlm_topk_benchmark.state import read_run
         run=read_run(path);root=Path(run['operational']['logs_root']).parent
-        totals=[run['count']*5]*2
+        totals=[run['count']*len(worker_configs(i,run)) for i in (0,1)]
     logs=root/'logs'
     bars=[tqdm(total=totals[i],desc=f'{phase} GPU {i}',position=i,unit='question') for i in (0,1)]
     overall=tqdm(total=sum(totals),desc=f'{phase} total',position=2,unit='question')
     config_bars={}
     if phase=='benchmark':
-        from .config import worker_configs
-        for i,name in enumerate([n for worker in (0,1) for n in worker_configs(worker)]):
+        for i,name in enumerate([n for worker in (0,1) for n in worker_configs(worker,run)]):
             config_bars[name]=tqdm(total=run['count'],desc=name,position=3+i,unit='question',leave=True)
     try:
         while True:
             finished=True;total=0
-            for i in (0,1):
+            for i in ((0,1) if phase=='attention' else active_workers(run)):
                 status_file=logs/f'{phase}_{i}.status.json'
                 if not status_file.exists():raise RuntimeError('Run the launch cell first.')
                 state=json.loads(status_file.read_text(encoding='utf-8'))
@@ -254,7 +281,7 @@ def wait_workers(config_path, phase='attention', *, poll_seconds=1):
                 alive=code is None if proc else _alive(logs/f'{phase}_{i}.pid.json')
                 if state['status']=='failed' or (code is not None and code!=0):
                     raise RuntimeError(f"{phase} GPU {i}: {state.get('error',code)}; log {logs/f'{phase}_{i}.log'}; "
-                        'the other worker may still be running.')
+                        'committed batches are retained.')
                 if not alive and state['status']!='complete':
                     raise RuntimeError(f'{phase} GPU {i} exited without completion; inspect {logs/f"{phase}_{i}.log"}')
                 value=state.get('committed',state.get('processed',0))
@@ -271,6 +298,9 @@ def wait_workers(config_path, phase='attention', *, poll_seconds=1):
     except KeyboardInterrupt:
         print('Workers remain running. Rerun this wait cell to reconnect.',flush=True)
         raise
+    except Exception:
+        _stop_peers(path, logs, phase)
+        raise
     finally:
         for bar in bars+[overall]+list(config_bars.values()):bar.close()
 
@@ -280,6 +310,6 @@ def finalize_attention(config_path):
     from .benchmark import prepare_benchmark
     run=read_run(config_path)
     export=finalize_export(config_path)
-    selections=prepare_selections(export,Path(run['output_root'])/'selections')
+    selections=prepare_selections(export,Path(run['output_root'])/'selections',settings=run_settings(run))
     benchmark=prepare_benchmark(run,export,selections)
     return export,benchmark

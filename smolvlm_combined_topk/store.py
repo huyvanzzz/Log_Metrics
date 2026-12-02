@@ -9,7 +9,7 @@ import zipfile
 
 import numpy as np
 
-from .config import BATCH_SIZE, LAYER_IDS, FORMAT, FORMULA, K
+from .config import BATCH_SIZE, LAYER_IDS, FORMAT, FORMULA, K, run_settings, run_layers, validate_settings
 EXPORT_FILES = ('attention.npy', 'samples.jsonl', 'metadata.json', 'README.md')
 
 
@@ -124,21 +124,25 @@ def _write_run(output_root, config, rows, *, mode='auto'):
         raise ValueError('Invalid measurement mode')
     output = Path(output_root).resolve()
     path = output / 'combined_run.json'
-    if config['batch_size'] != BATCH_SIZE or tuple(config['layer_ids']) != LAYER_IDS or list(config['geometry']) != [len(LAYER_IDS), 384]:
-        raise ValueError('Invalid fixed experiment configuration')
+    settings = run_settings(config)
+    layers = tuple(settings['layer_indices']) if settings else LAYER_IDS
+    if config['batch_size'] != BATCH_SIZE or tuple(config['layer_ids']) != layers or list(config['geometry']) != [len(layers), 384]:
+        raise ValueError('Invalid experiment configuration')
     validate_samples(rows, config['geometry'][1])
     payload = b''.join(canonical(row) + b'\n' for row in rows)
     identity = dict(config['identity'], inputs_sha256=hashlib.sha256(payload).hexdigest(),
                     geometry=list(config['geometry']), shard_count=config['shard_count'],
-                    layer_ids=list(LAYER_IDS), format=FORMAT, batch_size=BATCH_SIZE)
+                    layer_ids=list(layers), format=FORMAT, batch_size=BATCH_SIZE)
     candidate = dict(config, identity=identity, fingerprint=fingerprint(identity),
                      output_root=str(output), count=len(rows), inputs=str(output / 'samples.jsonl'),
                      inputs_sha256=identity['inputs_sha256'])
+    if settings is not None:
+        candidate['settings'] = settings
     if path.exists():
         existing = read_run(path)
         if mode == 'measure':
             raise ValueError('Run already exists; use resume or a new OUTPUT')
-        if existing['fingerprint'] != candidate['fingerprint']:
+        if existing['fingerprint'] != candidate['fingerprint'] or run_settings(existing) != settings:
             raise ValueError('Run incompatible; choose a new OUTPUT')
         updates = {key: candidate[key] for key in ('artifacts', 'cache_descriptor')
                    if key in candidate and candidate[key] != existing.get(key)}
@@ -170,12 +174,15 @@ def read_run(path):
     run['config_path'] = str(path)
     run['output_root'] = str(path.parent)
     run['inputs'] = str(path.parent / 'samples.jsonl')
+    settings = run_settings(run)
+    layers = tuple(settings['layer_indices']) if settings else LAYER_IDS
     if (run['fingerprint'] != fingerprint(run['identity'])
             or run['geometry'] != run['identity']['geometry']
             or run['shard_count'] != run['identity']['shard_count']
             or run['batch_size'] != BATCH_SIZE
-            or tuple(run['layer_ids']) != LAYER_IDS
-            or run['identity'].get('layer_ids') != list(LAYER_IDS)
+            or tuple(run['layer_ids']) != layers
+            or run['identity'].get('layer_ids') != list(layers)
+            or run['geometry'] != [len(layers), 384]
             or run['identity'].get('format') != FORMAT
             or run.get('camera_order') != run['identity'].get('camera_order')):
         raise ValueError('Run identity mismatch')
@@ -346,7 +353,7 @@ def finalize_export(config_path, *, progress=True):
         atomic_bytes(export / 'samples.jsonl', Path(run['inputs']).read_bytes())
         metadata = dict(version=1, status='complete', fingerprint=run['fingerprint'], identity=run['identity'],
             count=run['count'], shape=[run['count'], *run['geometry']], dtype='<f4',
-            axes=['sample', 'layer', 'visual_token'], layer_ids=list(LAYER_IDS), format=FORMAT, formula=FORMULA,
+            axes=['sample', 'layer', 'visual_token'], layer_ids=list(run_layers(run)), format=FORMAT, formula=FORMULA,
             camera_order=run.get('camera_order'),
             grid=[8, 8], tokens_per_camera=64, query='last valid native prompt token including assistant suffix',
             normalization='softmax over all valid prompt keys including self, then select image keys',
@@ -355,7 +362,7 @@ def finalize_export(config_path, *, progress=True):
         atomic_json(export / 'metadata.json', metadata)
         atomic_bytes(export / 'README.md', (
             '# Per-question same-layer combined attention score\n\n'
-            f'Formula: {FORMULA}.\nLayers: {list(LAYER_IDS)} (axis is not layer index).\n'
+            f'Formula: {FORMULA}.\nLayers: {list(run_layers(run))} (axis is not layer index).\n'
             'FP32 [sample, layer, visual_token]. No sample/layer averaging or image-only normalization.\n'
             'Query is the last valid native prompt token predicting the first answer token.\n'
             'Rows follow samples.jsonl, not lexical sample ID order. Answers are metadata only.\n'
@@ -364,7 +371,7 @@ def finalize_export(config_path, *, progress=True):
             'Use open_attention(export_dir) for a verified read-only NumPy memmap.\n'
             'For layer l: scores=attention[row, metadata["layer_ids"].index(l)].\n'
             'indices=np.argsort(-scores, kind="stable")[:k] (ties follow visual index).\n'
-            'This export retains per-sample scores for the subsequent Top-32 benchmark.\n'
+            'This export retains per-sample scores for the subsequent Top-K benchmark.\n'
             'Extract ZIP before memory mapping.\n'
         ).encode('utf-8'))
         atomic_json(export / 'manifest.json', dict(version=1, format=FORMAT, status='complete', fingerprint=run['fingerprint'],
@@ -384,12 +391,16 @@ def open_attention(directory):
     metadata = json.loads((directory / 'metadata.json').read_text(encoding='utf-8'))
     array = np.load(directory / 'attention.npy', mmap_mode='r', allow_pickle=False)
     rows = [json.loads(line) for line in (directory / 'samples.jsonl').read_text(encoding='utf-8').splitlines()]
-    if (metadata.get('format') != FORMAT or metadata.get('layer_ids') != list(LAYER_IDS)
+    layers = metadata.get('layer_ids')
+    validate_settings({'top_k': 32, 'layer_indices': layers})
+    if (metadata.get('format') != FORMAT or metadata['identity'].get('layer_ids') != layers
+            or metadata.get('axes') != ['sample', 'layer', 'visual_token']
             or metadata['fingerprint'] != manifest['fingerprint'] or fingerprint(metadata['identity']) != manifest['fingerprint']
             or digest(directory / 'samples.jsonl') != metadata['identity']['inputs_sha256']
             or list(array.shape) != manifest['shape'] or list(array.shape) != metadata['shape']
             or len(rows) != array.shape[0] or len(rows) != manifest['count']
-            or array.shape[1:] != (len(LAYER_IDS), 384)
+            or array.shape[1:] != (len(layers), 384)
+            or metadata['identity'].get('geometry') != [len(layers), 384]
             or array.dtype != np.dtype('<f4') or not array.flags.c_contiguous):
         raise ValueError('Export geometry/identity mismatch')
     validate_samples(rows, array.shape[2])
@@ -411,10 +422,15 @@ def bundle_export(directory, destination=None):
     return destination
 
 
-def prepare_selections(directory, destination=None):
-    """Stable per-sample Top-32, sorted back into original prompt order."""
+def prepare_selections(directory, destination=None, *, settings=None):
+    """Stable per-sample Top-K, sorted back into original prompt order."""
     from filelock import FileLock
     result = open_attention(directory)
+    settings = validate_settings(settings) if settings is not None else None
+    layers = tuple(settings['layer_indices']) if settings else LAYER_IDS
+    k = settings['top_k'] if settings else K
+    if list(layers) != result.metadata['layer_ids']:
+        raise ValueError('Selection layer identity mismatch')
     directory = Path(directory)
     destination = Path(destination) if destination else directory.parent / 'selections'
     destination.mkdir(parents=True, exist_ok=True)
@@ -424,16 +440,17 @@ def prepare_selections(directory, destination=None):
             existing = json.loads(manifest_path.read_text(encoding='utf-8'))
             if existing.get('attention_sha256') != digest(directory / 'attention.npy'):
                 raise ValueError('Selection attention payload mismatch')
-            for layer in LAYER_IDS:
-                load_selections(destination, layer, fingerprint_value=result.metadata['fingerprint'])
+            for layer in layers:
+                load_selections(destination, layer, fingerprint_value=result.metadata['fingerprint'], settings=settings)
             return destination
         files = {}
-        for axis, layer in enumerate(LAYER_IDS):
-            indices = np.empty((len(result.samples), K), dtype=np.uint16)
-            positions = np.empty((len(result.samples), K), dtype=np.int32)
+        for layer in layers:
+            axis = result.metadata['layer_ids'].index(layer)
+            indices = np.empty((len(result.samples), k), dtype=np.uint16)
+            positions = np.empty((len(result.samples), k), dtype=np.int32)
             for start in range(0, len(indices), 128):
                 block = result.attention[start:start + 128, axis]
-                chosen = np.sort(np.argsort(-block, axis=-1, kind='stable')[:, :K], axis=-1)
+                chosen = np.sort(np.argsort(-block, axis=-1, kind='stable')[:, :k], axis=-1)
                 indices[start:start + len(block)] = chosen
                 for local, selection in enumerate(chosen):
                     row = result.samples[start + local]
@@ -450,20 +467,24 @@ def prepare_selections(directory, destination=None):
                 os.fsync(stream.fileno())
             os.replace(temporary, destination / name)
             files[name] = digest(destination / name)
-        atomic_json(manifest_path, dict(format=FORMAT + '_top32', status='complete',
+        atomic_json(manifest_path, dict(format=FORMAT + ('_topk' if settings else '_top32'), status='complete',
             attention_fingerprint=result.metadata['fingerprint'],
             attention_sha256=digest(directory / 'attention.npy'),
-            layer_ids=list(LAYER_IDS), count=len(result.samples), k=K,
+            layer_ids=list(layers), count=len(result.samples), k=k, settings=settings,
             tie_policy='lower visual index first; selected indices restored to prompt order', sha256=files))
     return destination
 
 
-def load_selections(directory, layer, *, fingerprint_value=None):
+def load_selections(directory, layer, *, fingerprint_value=None, settings=None):
     directory = Path(directory)
+    settings = validate_settings(settings) if settings is not None else None
+    layers = tuple(settings['layer_indices']) if settings else LAYER_IDS
+    k = settings['top_k'] if settings else K
     manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
-    if (manifest.get('format') != FORMAT + '_top32' or manifest.get('status') != 'complete'
-            or manifest.get('layer_ids') != list(LAYER_IDS) or layer not in LAYER_IDS
-            or manifest.get('k') != K or (fingerprint_value is not None
+    if (manifest.get('format') != FORMAT + ('_topk' if settings else '_top32') or manifest.get('status') != 'complete'
+            or manifest.get('layer_ids') != list(layers) or layer not in layers
+            or manifest.get('settings') != settings
+            or manifest.get('k') != k or (fingerprint_value is not None
                 and manifest['attention_fingerprint'] != fingerprint_value)):
         raise ValueError('Selection identity mismatch')
     name = f'layer_{layer:02d}.npz'
@@ -472,7 +493,7 @@ def load_selections(directory, layer, *, fingerprint_value=None):
     with np.load(directory / name, allow_pickle=False) as data:
         indices = data['indices']
         positions = data['absolute_positions']
-    if (indices.shape != (manifest['count'], K) or positions.shape != indices.shape
+    if (indices.shape != (manifest['count'], k) or positions.shape != indices.shape
             or indices.dtype != np.uint16 or positions.dtype != np.int32
             or (indices >= 384).any() or (np.diff(indices.astype(np.int32), axis=1) <= 0).any()
             or (positions < 0).any() or (np.diff(positions, axis=1) <= 0).any()):

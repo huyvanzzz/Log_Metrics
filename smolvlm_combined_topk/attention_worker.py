@@ -18,7 +18,7 @@ def process_pending(indices,store,measure,progress=None):
                 if values.device.type!='cpu':raise ValueError('Collector must return CPU scores')
                 values=values.detach().numpy()
             values=np.asarray(values)
-            if (values.dtype!=np.float32 or values.shape!=(len(selected),10,384)
+            if (values.dtype!=np.float32 or values.shape!=(len(selected),*getattr(store,'geometry',(10,384)))
                     or not np.isfinite(values).all() or (values<0).any()
                     or (values.sum(-1,dtype=np.float64)>1+1e-6).any()):
                 raise ValueError('Invalid per-sample combined scores')
@@ -36,18 +36,25 @@ def run_worker(config_path,shard):
     from filelock import FileLock
     from smolvlm_inference.model import load_model,CAMERA_ORDER
     from smolvlm_attention.combined_collector import collect_combined_visual_attention,numerical_preflight
-    from .config import LAYER_IDS
+    from .config import run_layers, run_k
     from .store import read_run,input_rows,load_shard
     from .runtime import assert_measurement_compatible
     from .projected import open_projected_receipt,ProjectedSmolVLM
     from .inputs import make_batch_builder
-    run=read_run(config_path);root=Path(run['output_root']);logs=root/'logs'
+    run=read_run(config_path);layers=run_layers(run);root=Path(run['output_root']);logs=root/'logs'
     logs.mkdir(parents=True,exist_ok=True)
     begin=time.monotonic();start,end=shard_bounds(run['count'],2,shard)
     state=dict(status='running',stage='starting',shard=shard,fingerprint=run['fingerprint'],
-               total=end-start,processed=0,committed=0,batch_size=64)
+               total=end-start,processed=0,committed=0,batch_size=64,k=run_k(run),layer_ids=list(layers))
+    initial_committed = None
     def progress(event):
+        nonlocal initial_committed
         state.update(event,elapsed_seconds=round(time.monotonic()-begin,2))
+        if initial_committed is None: initial_committed = state['committed']
+        measured = state['committed'] - initial_committed
+        elapsed = max(time.monotonic()-begin, 1e-9)
+        state['samples_per_second'] = measured/elapsed
+        state['eta_seconds'] = (state['total']-state['committed'])/(measured/elapsed) if measured else None
         atomic_json(logs/f'attention_{shard}.status.json',state)
         print(json.dumps(state),flush=True)
     with FileLock(str(logs/f'attention_{shard}.worker.lock'),timeout=0):
@@ -71,12 +78,12 @@ def run_worker(config_path,shard):
             selected=input_rows(run)[start:end]
             progress(dict(stage='numerical_preflight'))
             with torch.inference_mode(),torch.autocast(device_type='cuda',enabled=False):
-                result=numerical_preflight(model,selected,build,layer_ids=LAYER_IDS,
+                result=numerical_preflight(model,selected,build,layer_ids=layers,
                     progress=lambda detail:progress(dict(stage='numerical_preflight',detail=detail)))
                 atomic_json(logs/f'attention_{shard}.preflight.json',dict(result,
                     fingerprint=run['fingerprint'],gpu=torch.cuda.get_device_name(0)))
                 process_pending(list(range(start,end)),store,lambda rows:collect_combined_visual_attention(
-                    model,build(rows),layer_ids=LAYER_IDS,query_chunk_size=8),progress)
+                    model,build(rows),layer_ids=layers,query_chunk_size=8),progress)
             if len(store.completed)!=end-start:raise ValueError('Incomplete shard coverage')
             progress(dict(status='complete',stage='complete',processed=end-start,committed=end-start,
                 peak_vram_bytes=torch.cuda.max_memory_reserved(0)))

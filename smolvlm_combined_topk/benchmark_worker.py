@@ -1,4 +1,4 @@
-"""Ten sequential per-layer benchmarks using the native cached greedy decoder."""
+"""Sequential per-layer benchmarks using the native cached greedy decoder."""
 import argparse
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ from smolvlm_topk_benchmark.worker import schedule_batches
 from smolvlm_topk_benchmark.state import read_run, input_rows, load_batches, load_selection, save_batch, finalize_config
 
 
-from .config import worker_configs
+from .config import worker_configs, run_k
 
 
 def run_worker(config_path, worker):
@@ -23,14 +23,21 @@ def run_worker(config_path, worker):
     from .benchmark import assert_generation_compatible, input_store_fingerprint
     run=read_run(config_path); operational=run['operational']; rows=input_rows(run)
     logs=Path(operational.get('logs_root',str(Path(run['output_root'])/'logs'))); logs.mkdir(parents=True,exist_ok=True)
-    names=worker_configs(worker); started=time.monotonic(); completed={}
+    names=worker_configs(worker,run); k=run_k(run); started=time.monotonic(); completed={}
     status=dict(status='running',stage='starting',worker=worker,fingerprint=run['fingerprint'],
-                counts={name:0 for name in names},total=len(rows)*len(names),batch_size=64)
+                counts={name:0 for name in names},total=len(rows)*len(names),batch_size=64,k=k)
+    initial_processed = None
     def progress(event):
+        nonlocal initial_processed
         status.update(event,elapsed_seconds=round(time.monotonic()-started,2))
         if completed:
             status['counts']={name:sum(min(64,len(rows)-start) for start in done) for name,done in completed.items()}
         status['processed']=sum(status['counts'].values())
+        if initial_processed is None: initial_processed = status['processed']
+        measured = status['processed'] - initial_processed
+        elapsed = max(time.monotonic()-started, 1e-9)
+        status['samples_per_second'] = measured/elapsed
+        status['eta_seconds'] = (status['total']-status['processed'])/(measured/elapsed) if measured else None
         atomic_json(logs/f'benchmark_{worker}.status.json',status)
         if status['stage']!='committed' or status.get('start',0)%(64*25)==0: print(json.dumps(status),flush=True)
     with FileLock(str(logs/f'benchmark_{worker}.worker.lock'),timeout=0):
@@ -64,7 +71,7 @@ def run_worker(config_path, worker):
                     keep=[selections[name][row['row_index']].tolist() for row in selected]
                     compact=compact_prompt(fused,keep)
                     image=(compact['input_ids']==model.native.config.image_token_id)&compact['attention_mask'].bool()
-                    if not (image.sum(-1)==32).all(): raise ValueError('Physical visual count is not 32')
+                    if not (image.sum(-1)==k).all(): raise ValueError(f'Physical visual count is not {k}')
                     values=generate_compacted(adapter,compact,model.processor.tokenizer,generation)
                     if len(values)!=len(selected): raise ValueError('Generation count differs')
                     return [dict(value,sample_id=row['sample_id'],eval_id=row['eval_id'],reference=row['answer']) for row,value in zip(selected,values)]
