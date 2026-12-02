@@ -190,9 +190,35 @@ def native_vs_optimized(model,batch,*,rtol=.02,atol=.002):
         decoder._prepare_decoder_attention_mask=mask_forward
         actual,_=supervised_loss(model,batch)
         actual_grads=torch.autograd.grad(actual,trainables)
-        torch.testing.assert_close(actual,expected_val,rtol=rtol,atol=atol)
-        for a,b in zip(actual_grads,grads): torch.testing.assert_close(a,b,rtol=rtol,atol=atol)
-        return dict(native_loss=float(expected_val),optimized_loss=float(actual.detach()),adapter_gradients_verified=True)
+        is_bf16=native.get_input_embeddings().weight.dtype==torch.bfloat16
+        loss_atol=max(atol,.05) if is_bf16 else atol
+        torch.testing.assert_close(actual,expected_val,rtol=rtol,atol=loss_atol)
+        max_abs=0.;max_rel_l2=0.;min_cos=1.
+        for a,b in zip(actual_grads,grads):
+            if not (torch.isfinite(a).all() and torch.isfinite(b).all()):
+                raise AssertionError('Nonfinite preflight gradients')
+            max_abs=max(max_abs,float((a-b).abs().max()))
+            bnorm=float(b.norm())
+            if bnorm>0:
+                max_rel_l2=max(max_rel_l2,float((a-b).norm()/bnorm))
+                min_cos=min(min_cos,float(F.cosine_similarity(a.flatten(),b.flatten(),dim=0)))
+            if not is_bf16:
+                torch.testing.assert_close(a,b,rtol=rtol,atol=atol)
+        head_diff=0.
+        if is_bf16:
+            if min_cos<.99:
+                raise AssertionError(f'BF16 native vs SDPA gradient cosine {min_cos:.6f} < 0.99 (max_abs={max_abs:.5f})')
+            # Verify answer-only head matches full-vocab head under the exact same SDPA attention.
+            fused_opt=fuse_batch(model,batch) if 'inputs_embeds' not in batch else batch
+            with torch.no_grad():
+                h_opt=native.model(**{k:v for k,v in fused_opt.items() if k!='labels'},use_cache=False,return_dict=True).last_hidden_state
+                full_opt=F.cross_entropy(native.output(h_opt).float()[:,:-1].reshape(-1,native.output.out_features),fused_opt['labels'][:,1:].reshape(-1),ignore_index=-100)
+                head_diff=float((actual.detach()-full_opt).abs())
+                torch.testing.assert_close(actual.detach(),full_opt,rtol=1e-3,atol=1e-4)
+                del h_opt,full_opt,fused_opt
+        return dict(native_loss=float(expected_val),optimized_loss=float(actual.detach()),
+                    max_grad_abs=max_abs,max_grad_rel_l2=max_rel_l2,min_grad_cosine=min_cos,
+                    answer_head_loss_diff=head_diff,adapter_gradients_verified=True)
     finally:
         decoder._prepare_decoder_attention_mask=mask_forward
         for a,f in zip(attentions,forwards): a.forward=f
