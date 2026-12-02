@@ -169,6 +169,13 @@ def native_vs_optimized(model,batch,*,rtol=.02,atol=.002):
     mask_forward=decoder._prepare_decoder_attention_mask
     try:
         model.eval(); set_checkpointing(model,False)
+        for layer in native.model.layers:
+            def eval_ckpt(self,*args,**kwargs):
+                if torch.is_grad_enabled():
+                    from torch.utils.checkpoint import checkpoint
+                    return checkpoint(self._training_uncheckpointed_forward,*args,use_reentrant=False,preserve_rng_state=True,**kwargs)
+                return self._training_uncheckpointed_forward(*args,**kwargs)
+            layer.forward=types.MethodType(eval_ckpt,layer)
         for a in attentions: a.forward=a._training_native_forward
         decoder._prepare_decoder_attention_mask=decoder._training_native_mask
         fused=fuse_batch(model,batch) if 'inputs_embeds' not in batch else batch
@@ -176,13 +183,16 @@ def native_vs_optimized(model,batch,*,rtol=.02,atol=.002):
         logits=native.output(hidden).float()
         expected=F.cross_entropy(logits[:,:-1].reshape(-1,logits.shape[-1]),fused['labels'][:,1:].reshape(-1),ignore_index=-100)
         grads=torch.autograd.grad(expected,trainables)
+        expected_val=expected.detach().clone()
+        del hidden,logits,expected,fused
+        if torch.cuda.is_available(): torch.cuda.empty_cache()
         for a,f in zip(attentions,forwards): a.forward=f
         decoder._prepare_decoder_attention_mask=mask_forward
         actual,_=supervised_loss(model,batch)
         actual_grads=torch.autograd.grad(actual,trainables)
-        torch.testing.assert_close(actual,expected,rtol=rtol,atol=atol)
+        torch.testing.assert_close(actual,expected_val,rtol=rtol,atol=atol)
         for a,b in zip(actual_grads,grads): torch.testing.assert_close(a,b,rtol=rtol,atol=atol)
-        return dict(native_loss=float(expected.detach()),optimized_loss=float(actual.detach()),adapter_gradients_verified=True)
+        return dict(native_loss=float(expected_val),optimized_loss=float(actual.detach()),adapter_gradients_verified=True)
     finally:
         decoder._prepare_decoder_attention_mask=mask_forward
         for a,f in zip(attentions,forwards): a.forward=f
