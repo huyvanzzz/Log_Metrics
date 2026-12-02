@@ -54,8 +54,19 @@ def versions():
     return result
 
 
-def prepare_run(output, drive, artifacts, cache_receipt, profile, *, mode='auto', source_identity=None):
+def default_eval_batch_size(fallback=16):
+    """Use 64 on <70 GiB GPUs (e.g. A100 40GB) and 128 on >=70 GiB GPUs (A100 80GB / G4)."""
+    import torch
+    if not torch.cuda.is_available():
+        return int(fallback)
+    total_vram=torch.cuda.get_device_properties(0).total_memory
+    return 128 if total_vram>=70*1024**3 else 64
+
+
+def prepare_run(output, drive, artifacts, cache_receipt, profile, *, mode='auto', source_identity=None, eval_batch_size=None):
     if mode not in ('auto','measure','resume'):raise ValueError('Mode must be auto, measure or resume')
+    if eval_batch_size is not None and (type(eval_batch_size) is not int or eval_batch_size<1):
+        raise ValueError('eval_batch_size must be a positive integer or None')
     fixed_profile=semantic_profile(profile)
     root=Path(output).resolve(); durable=Path(drive).resolve()
     root.mkdir(parents=True,exist_ok=True); durable.mkdir(parents=True,exist_ok=True)
@@ -64,6 +75,7 @@ def prepare_run(output, drive, artifacts, cache_receipt, profile, *, mode='auto'
     fingerprint=identity(measure)
     config=dict(output=str(root),drive=str(durable),artifacts=artifacts,cache_receipt=cache_receipt,
         profile=profile,measurement=measure,fingerprint=fingerprint,source_identity=source_identity or {})
+    if eval_batch_size is not None:config['eval_batch_size']=eval_batch_size
     path=root/'run.json'; durable_config=durable/'run.json'
     with FileLock(str(root/'prepare.lock')),FileLock(str(root/'launch.lock')):
         present=[p for p in (path,durable_config) if p.exists()]

@@ -102,3 +102,39 @@ def test_pinned_native_tokenizer_fast_smoke(tmp_path):
     b=fast(text,add_special_tokens=True,truncation=False,return_offsets_mapping=True)
     assert a==b['input_ids']
     assert len(a)==len(b['offset_mapping'])
+
+def test_prefix_split_matches_full_encoding_bitwise_and_avoids_rescanning_images(tmp_path):
+    class SplitTokenizer:
+        def __init__(self): self.full_calls=0
+        def convert_tokens_to_ids(self,t): return {'<IMG_CONTEXT>':92546,'<|im_end|>':92542,'</s>':2}[t]
+        def __call__(self,text,add_special_tokens=True,**kw):
+            if '<IMG_CONTEXT>' in text: self.full_calls+=1
+            matches=list(re.finditer(r'<IMG_CONTEXT>|<\|im_end\|>|.',text,re.S))
+            ids=([1] if add_special_tokens else [])+[{'<IMG_CONTEXT>':92546,'<|im_end|>':92542}.get(m[0],100+ord(m[0][0])) for m in matches]
+            out={'input_ids':ids}
+            if kw.get('return_offsets_mapping'):
+                out['offset_mapping']=([(0,0)] if add_special_tokens else [])+[(m.start(),m.end()) for m in matches]
+            return out
+    files={};index={}
+    for s_idx,split in enumerate(('train','val','test')):
+        rows=[]
+        for q_idx in range(3):
+            row=dict(sample_id=f'{split}-{q_idx}',split=split,question=f'question {q_idx}?',answer=f'ans {q_idx}',
+                     camera_paths={c:f'{split}/{c}.jpg' for c in CAMERA_KEYS})
+            rows.append(row)
+        index[frame_key(rows[0]['camera_paths'])]=s_idx
+        files[split]=tmp_path/(split+'.jsonl')
+        files[split].write_text(''.join(json.dumps(r)+'\n' for r in rows),encoding='utf8')
+    model=tmp_path/'model';model.mkdir()
+    slow_split=SplitTokenizer();fast_split=SplitTokenizer()
+    r_split=prepare_inputs(files,model,{'index':index},tmp_path/'out_split',
+        tokenizer=slow_split,fast_tokenizer=fast_split,conversation_factory=Conversation,
+        expected_counts={s:3 for s in files})
+    # Sample 0 runs full + prefix probe (3 slow calls, 2 fast calls); remaining 8 samples never touch <IMG_CONTEXT>.
+    assert slow_split.full_calls==3 and fast_split.full_calls==2
+    # Compare bitwise against Tokenizer() which ignores add_special_tokens=False (forcing full-string path).
+    r_full=prepare_inputs(files,model,{'index':index},tmp_path/'out_full',
+        tokenizer=Tokenizer(),fast_tokenizer=Tokenizer(),conversation_factory=Conversation,
+        expected_counts={s:3 for s in files})
+    assert r_split['files']==r_full['files']
+    assert r_split['fingerprint']==r_full['fingerprint']

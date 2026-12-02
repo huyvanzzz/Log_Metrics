@@ -137,3 +137,24 @@ def test_backend_cannot_change_under_an_active_attempt(tmp_path,monkeypatch):
     with pytest.raises(RuntimeError,match='running'):
         runtime.prepare_run(tmp_path/'out',tmp_path/'drive',a,cache,dict(profile,backend='flash_attention_2'))
     assert path.read_bytes()==before
+
+
+def test_default_eval_batch_size_scales_with_vram_and_keeps_fingerprint(tmp_path,monkeypatch):
+    import types,torch
+    from internvl_lora.runtime import default_eval_batch_size,prepare_run
+    from internvl_benchmark.store import read_json
+    monkeypatch.setattr(torch.cuda,'is_available',lambda:False)
+    assert default_eval_batch_size(fallback=8)==8
+    monkeypatch.setattr(torch.cuda,'is_available',lambda:True)
+    monkeypatch.setattr(torch.cuda,'get_device_properties',lambda _:types.SimpleNamespace(total_memory=40*1024**3))
+    assert default_eval_batch_size(fallback=8)==64
+    monkeypatch.setattr(torch.cuda,'get_device_properties',lambda _:types.SimpleNamespace(total_memory=80*1024**3))
+    assert default_eval_batch_size(fallback=8)==128
+    monkeypatch.setattr(torch.cuda,'get_device_properties',lambda _:types.SimpleNamespace(total_memory=96*1024**3))
+    assert default_eval_batch_size(fallback=8)==128
+    a=fixture_artifacts(tmp_path);cache=dict(manifest={},path='/cache')
+    p=dict(microbatch=8,gradient_accumulation_steps=8,checkpointing=True,backend='sdpa')
+    first=read_json(prepare_run(tmp_path/'one',tmp_path/'drive',a,cache,p,eval_batch_size=64))
+    second=read_json(prepare_run(tmp_path/'two',tmp_path/'drive',a,cache,p,eval_batch_size=128))
+    assert first['fingerprint']==second['fingerprint']
+    assert first['eval_batch_size']==64 and second['eval_batch_size']==128

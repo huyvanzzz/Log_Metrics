@@ -75,19 +75,22 @@ def score_test(config_path):
     return result
 
 
-def evaluate_best(config_path):
+def evaluate_best(config_path,*,batch_size=None):
     from .workflow import notebook_compute
     config=read_json(config_path)
     with notebook_compute(config['output'],'test'):
-        return _evaluate_best(config_path)
+        return _evaluate_best(config_path,batch_size=batch_size)
 
 
-def _evaluate_best(config_path):
+def _evaluate_best(config_path,*,batch_size=None):
+    from .runtime import default_eval_batch_size
     config=read_json(config_path);root=Path(config['output'])/'test';root.mkdir(exist_ok=True,parents=True)
+    size=batch_size if batch_size is not None else (config.get('eval_batch_size') or default_eval_batch_size(config['profile']['microbatch']))
+    if type(size) is not int or size<1:raise ValueError('Test batch_size must be a positive integer')
     adapter_path,manifest=best_adapter(config)
     policy=dict(model=config['measurement']['model'],adapter_files=manifest['files'],
         inputs=config['measurement']['inputs'],cache=config['measurement']['cache'],
-        generation='greedy_natural_EOS_512',batch_size=config['profile']['microbatch'],
+        generation='greedy_natural_EOS_512',batch_size=size,
         sources={name:digest(Path(__file__).parent/name) for name in ('evaluation.py','model.py')})
     count=config['artifacts']['inputs_receipt']['counts']['test']
     test=dict(fingerprint=identity(policy),policy=policy,count=count)
@@ -110,7 +113,7 @@ def _evaluate_best(config_path):
         peft=PeftModel.from_pretrained(native,str(adapter_path),is_trainable=False)
         model=build_adapter(peft.get_base_model()).eval()
         tokenizer=AutoTokenizer.from_pretrained(config['artifacts']['model_dir'],trust_remote_code=True,use_fast=False,local_files_only=True)
-        size=config['profile']['microbatch']; start=len(predictions)
+        start=len(predictions)
         (root/'batches').mkdir(exist_ok=True)
         with tqdm(total=count,initial=start,desc='Best LoRA full test',unit='question') as progress:
             for start in range(start,count,size):

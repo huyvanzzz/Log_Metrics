@@ -19,8 +19,8 @@ def _fast(model_dir):
                                      str(model_dir),local_files_only=True)
     return cls.from_pretrained(str(model_dir),local_files_only=True)
 
-def _encode(tokenizer, text, **kwargs):
-    return tokenizer(text, add_special_tokens=True, truncation=False, **kwargs)
+def _encode(tokenizer, text, *, add_special_tokens=True, **kwargs):
+    return tokenizer(text, add_special_tokens=add_special_tokens, truncation=False, **kwargs)
 
 def _training_text(question, answer, factory):
     prompt = render_prompt(question, factory)
@@ -64,6 +64,8 @@ def prepare_inputs(prepared_files, model_dir, cache_receipt, output, *, tokenize
     output.parent.mkdir(parents=True,exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=output.name+'.',dir=output.parent))
     prefix = None
+    split_cache = None
+    split_checked = False
     offsets=[0]; rows=[]; split_ranges={}; seen=set(); seen_frames={}
     ids_stream=(staging/"ids.raw").open("wb")
     labels_stream=(staging/"labels.raw").open("wb")
@@ -84,16 +86,43 @@ def prepare_inputs(prepared_files, model_dir, cache_receipt, output, *, tokenize
                     if key in seen_frames and seen_frames[key]!=split: raise ValueError('Camera group overlaps splits')
                     seen_frames[key]=split
                     prompt, text=_training_text(source['question'],source['answer'],factory)
-                    ids=list(_encode(tokenizer,text)['input_ids'])
-                    encoded=_encode(fast_tokenizer,text,return_offsets_mapping=True)
-                    if ids != list(encoded['input_ids']): raise ValueError(f'Native/fast ID parity failed: {source["sample_id"]}')
-                    prompt_ids=list(_encode(tokenizer,prompt)['input_ids'])
+                    use_split=(split_cache is not None and prompt.startswith(split_cache[0])
+                               and '<IMG_CONTEXT>' not in text[split_cache[1]:]
+                               and '</img>' not in text[split_cache[1]:])
+                    if use_split:
+                        _,cut,p_ids,p_offsets=split_cache
+                        s_ids=list(_encode(tokenizer,text[cut:],add_special_tokens=False)['input_ids'])
+                        s_fast=_encode(fast_tokenizer,text[cut:],add_special_tokens=False,return_offsets_mapping=True)
+                        s_prompt=list(_encode(tokenizer,prompt[cut:],add_special_tokens=False)['input_ids'])
+                        ids=p_ids+s_ids
+                        fast_ids=p_ids+list(s_fast['input_ids'])
+                        token_offsets=p_offsets+[(a+cut,b+cut) for a,b in s_fast['offset_mapping']]
+                        prompt_ids=p_ids+s_prompt
+                    else:
+                        ids=list(_encode(tokenizer,text)['input_ids'])
+                        encoded=_encode(fast_tokenizer,text,return_offsets_mapping=True)
+                        fast_ids=list(encoded['input_ids'])
+                        token_offsets=list(encoded['offset_mapping'])
+                        prompt_ids=list(_encode(tokenizer,prompt)['input_ids'])
+                    if ids != fast_ids: raise ValueError(f'Native/fast ID parity failed: {source["sample_id"]}')
                     if ids[:len(prompt_ids)]!=prompt_ids: raise ValueError('Assistant token prefix equality failed')
+                    if not split_checked and '</img>' in prompt:
+                        split_checked=True
+                        cut=prompt.rindex('</img>')+len('</img>')
+                        p_str=prompt[:cut]
+                        p_slow=list(_encode(tokenizer,p_str)['input_ids'])
+                        p_fast=_encode(fast_tokenizer,p_str,return_offsets_mapping=True)
+                        s_slow=list(_encode(tokenizer,text[cut:],add_special_tokens=False)['input_ids'])
+                        s_fast=_encode(fast_tokenizer,text[cut:],add_special_tokens=False,return_offsets_mapping=True)
+                        s_prompt=list(_encode(tokenizer,prompt[cut:],add_special_tokens=False)['input_ids'])
+                        if (p_slow==list(p_fast['input_ids']) and p_slow+s_slow==ids
+                                and p_slow+list(s_fast['input_ids'])==fast_ids and p_slow+s_prompt==prompt_ids
+                                and [(a+cut,b+cut) for a,b in s_fast['offset_mapping']]==token_offsets[len(p_slow):]):
+                            split_cache=(p_str,cut,p_slow,list(p_fast['offset_mapping']))
                     if len(ids)>4096: raise ValueError(f'4096 context exceeded: {source["sample_id"]}; no truncation')
                     positions=[i for i,x in enumerate(ids) if x==IMAGE_TOKEN_ID]
                     if len(positions)!=1536: raise ValueError('Expected 1536 image tokens')
                     begin=len(prompt); end=begin+len(source['answer']); labels=[-100]*len(ids)
-                    token_offsets=encoded['offset_mapping']
                     if len(token_offsets)!=len(ids): raise ValueError('Invalid offsets')
                     for i,(a,b) in enumerate(token_offsets):
                         if a<begin<b or a<end<b: raise ValueError('Token crosses answer boundary; refusing guess')

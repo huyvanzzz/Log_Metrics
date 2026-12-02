@@ -113,7 +113,9 @@ def execute_training(config,model,inputs,*,loader_fn=None,loss_fn=None,on_progre
             # Do not retain a prefetched training iterator while running full validation.
             del iterator,loader
             publish(stage='validation',validation_batch=0)
-            val_loader=loader_fn(val,config['cache_receipt'],micro,epoch=epoch,shuffle=False)
+            from .runtime import default_eval_batch_size
+            val_batch=config.get('eval_batch_size') or default_eval_batch_size(micro)
+            val_loader=loader_fn(val,config['cache_receipt'],val_batch,epoch=epoch,shuffle=False)
             validation_loss=validate(model,val_loader,loss_fn=loss_fn,
                 progress=lambda index,total:publish(stage='validation',validation_batch=index,validation_batches=total))
             del val_loader

@@ -8,12 +8,14 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 
 def ensure_no_workers(output_roots):
     runtime_names = ('internvl_benchmark.runtime', 'internvl_benchmark.workflow',
-                     'internvl_lora.runtime', 'internvl_lora.cache')
+                     'internvl_lora.runtime', 'internvl_lora.cache',
+                     'internvl_analysis.runtime', 'internvl_analysis.checkpoint')
     for name in runtime_names:
         module = sys.modules.get(name)
         if module is not None and any(process.poll() is None for process in getattr(module, '_PROCESSES', {}).values()):
@@ -21,7 +23,8 @@ def ensure_no_workers(output_roots):
     # Include custom output directories from loaded runtimes and sibling runs
     # after kernel restart. No measurement package needs importing before pull.
     roots = set(map(Path, output_roots)) | {Path('/kaggle/working/internvl2_5_2b_benchmark_outputs'),
-        Path('/kaggle/tmp/internvl_lora_cache'), Path('/content/internvl_lora_outputs')}
+        Path('/kaggle/tmp/internvl_lora_cache'), Path('/content/internvl_lora_outputs'),
+        Path(tempfile.gettempdir())/'internvl-analysis-processes'}
     for root in list(roots):
         if root.parent.exists():
             roots.update(p.parent for p in root.parent.glob('*/worker[01].json'))
@@ -35,6 +38,7 @@ def ensure_no_workers(output_roots):
         paths += list(root.glob('cache_worker.json'))
         paths += list(root.glob('train_worker.json')) + list(root.glob('cache_worker[01].json'))
         paths += list(root.glob('calibration_worker.json')) + list(root.glob('test_worker.json'))
+        paths += list(root.glob('worker-*.json'))
         for path in paths:
             pid = int(json.loads(path.read_text(encoding='utf-8'))['pid'])
             if pid <= 0:

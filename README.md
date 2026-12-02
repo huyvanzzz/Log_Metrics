@@ -6,6 +6,13 @@ then the [Colab LoRA notebook](notebooks/colab_internvl2_5_2b_lora.ipynb).
 The [training guide](docs/internvl_lora.md) explains publish, profile approval,
 two-epoch rank-32 training, Drive resume and optional natural-EOS evaluation.
 
+After training, use the [analysis guide](docs/internvl_analysis.md) and the three
+Kaggle notebooks for [prompt attention](notebooks/kaggle_internvl_prompt_attention.ipynb),
+[generated-token attention](notebooks/kaggle_internvl_generated_attention.ipynb),
+and [causal/localization](notebooks/kaggle_internvl_causal_localization.ipynb).
+They load an HF LoRA adapter, merge FP32 in a separate CPU process, then run
+FP16 on T4 x2 using the existing all-split projected cache. Batch16 is fixed.
+
 Benchmark the pinned pretrained InternVL2.5-2B with all visual tokens (Base)
 and fixed-random Top-32, using a reusable FP16 projected test cache.
 
@@ -26,10 +33,12 @@ directory for resume; never edit fingerprints to force compatibility.
 
 - `internvl_benchmark/`: artifacts, cache, generation, runtime, metrics and ZIP.
 - `internvl_lora/`: all-split cache/publishing, native SFT inputs, LoRA and resume.
+- `internvl_analysis/`: post-LoRA attention, export, causal/localization and figures.
 - `notebooks/` and `scripts/`: active Kaggle notebook/builder and source setup.
 - `data/drivelm_attention_v1/`: frozen causal/localization metadata and audit.
 - `reference/smolvlm/`: original attention, predictor/pruner and probing research,
-  with dependencies/tests/notebooks. **Not yet ported to InternVL.** See its README.
+  with dependencies/tests/notebooks. Only the three approved measurement groups
+  have InternVL implementations; predictor/pruner/teacher work remains reference.
 - `tests/`: active InternVL, shared DriveLM and Kaggle-helper verification.
 
 Run active tests with `python -m pytest` in an environment with test dependencies.

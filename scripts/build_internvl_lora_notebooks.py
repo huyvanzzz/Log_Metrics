@@ -141,7 +141,7 @@ Resume uses the same DRIVE_RUN and fixed batch/GAS/checkpointing. Each fresh ses
 prepares its own verified backend; FA2/SDPA may change without changing run identity.
 Source/library/data/semantic-profile mismatches are rejected.
 
-RUN_TEST=False by default: optional test is greedy natural-EOS <=512 tokens,
+RUN_TEST=True by default: optional test is greedy natural-EOS <=512 tokens,
 using **best validation-loss adapter**, then corpus BLEU/METEOR/ROUGE-L/CIDEr.
 Report-only reruns may use cells 1,2,10,11 with an existing local run.json/output.
 ''',[setup('colab'),'''
@@ -154,7 +154,8 @@ Report-only reruns may use cells 1,2,10,11 with an existing local run.json/outpu
         PROJECTED_CACHE_INPUT = ''  # alternatively extracted complete cache directory on Drive
         CHECKPOINT = ''
         PREPARED_INPUT = ''
-        RUN_TEST = False
+        RUN_TEST = True
+        EVAL_BATCH_SIZE = None  # None -> auto: 64 on <70GB (A100 40GB), 128 on >=70GB (A100 80GB / G4)
         RUN_CONFIG = OUTPUT/'run.json'
         ''','''
         # 3. Tiny metadata only. No projected payload download or GPU allocation yet.
@@ -184,7 +185,7 @@ Report-only reruns may use cells 1,2,10,11 with an existing local run.json/outpu
         from internvl_lora.runtime import approved_profile, prepare_run, launch_training
         profile = approved_profile(profile_report, APPROVE_PROFILE)
         RUN_CONFIG = prepare_run(OUTPUT, DRIVE_RUN, artifacts, cache_receipt, profile,
-            mode=RUN_MODE, source_identity=SOURCE_IDENTITY)
+            mode=RUN_MODE, source_identity=SOURCE_IDENTITY, eval_batch_size=EVAL_BATCH_SIZE)
         print(launch_training(RUN_CONFIG))
         ''','''
         # 8. tqdm optimizer steps, elapsed/ETA, stage/loss/LR/committed samples.
@@ -206,7 +207,7 @@ Report-only reruns may use cells 1,2,10,11 with an existing local run.json/outpu
                 subprocess.run(['apt-get', 'update', '-qq'], check=True)
                 subprocess.run(['apt-get', 'install', '-y', '-qq', 'openjdk-17-jre-headless'], check=True)
             from internvl_lora.evaluation import evaluate_best
-            metrics = evaluate_best(RUN_CONFIG)
+            metrics = evaluate_best(RUN_CONFIG, batch_size=EVAL_BATCH_SIZE)
             print(metrics['metrics'])
         else:
             print('Optional full test disabled; best adapter remains saved on Drive.')
