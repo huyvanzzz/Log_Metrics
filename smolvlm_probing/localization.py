@@ -182,7 +182,7 @@ def evaluate_targets(decisions, target_maps, *, layer_groups=LAYER_GROUPS):
     return results
 
 
-def aggregate_localization(records):
+def aggregate_localization(records, *, layer_groups=LAYER_GROUPS):
     """Summarize target audits by the two frozen coordinate partitions.
 
     Each record is {sample_id, partition, targets: evaluated_audits}. Coverage
@@ -190,6 +190,11 @@ def aggregate_localization(records):
     ``reasons`` counts final status labels, including eligible, so its counts
     sum to ``total_targets``. Duplicate sample records are rejected.
     """
+    layer_groups = tuple(tuple(group) for group in layer_groups)
+    if (not layer_groups or any(len(group) != 2 or any(type(i) is not int for i in group)
+            or not 0 <= group[0] <= group[1] < 30 for group in layer_groups)
+            or len(set(layer_groups)) != len(layer_groups)):
+        raise ValueError("Invalid localization layer groups")
     by_partition = {partition: [] for partition in PARTITIONS}
     seen = set()
     for record in records:
@@ -205,12 +210,12 @@ def aggregate_localization(records):
     for partition, targets in by_partition.items():
         eligible = [target for target in targets if target["status"] == "eligible"]
         groups = []
-        for index, (start, end) in enumerate(LAYER_GROUPS):
+        for index, (start, end) in enumerate(layer_groups):
             correct = 0
             for target in eligible:
                 results = target["group_results"]
-                if len(results) != len(LAYER_GROUPS):
-                    raise ValueError("eligible target must have all six layer groups")
+                if len(results) != len(layer_groups):
+                    raise ValueError("eligible target must have all requested layer groups")
                 group = results[index]
                 if (group["layer_start"], group["layer_end"]) != (start, end):
                     raise ValueError("localization layer groups are inconsistent")
