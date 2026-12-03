@@ -192,6 +192,8 @@ class _PrunePrompt:
         if self.method in PREDICTOR_METHODS:
             features = _gather_rows(hidden, self.visual)
             query = self.last[:, None] if self.predictor_queries is None else self.predictor_queries
+            if callable(query):
+                query = query(hidden, self.last)
             relevance = self.predictor(features, _gather_rows(hidden, query), self.positions.gather(1, self.visual),
                                        self.positions.gather(1, query))
             if self.method == 'predictor_mmr':
@@ -292,7 +294,10 @@ def generate(model, inputs, generation, shallow, *, method=None, curve=None, cou
         raise ValueError('Attention normalization must be none or minmax')
     if attention_scorer is not None and method != 'raw':
         raise ValueError('A custom visual attention scorer requires raw top-k pruning.')
-    if predictor_queries is not None:
+    if callable(predictor_queries):
+        if method not in PREDICTOR_METHODS or len(inputs['attention_mask']) != 1:
+            raise ValueError('Dynamic predictor queries require single-question predictor generation.')
+    elif predictor_queries is not None:
         valid = inputs['attention_mask'].bool()
         if (method not in PREDICTOR_METHODS or predictor_queries.ndim != 2
                 or predictor_queries.shape[0] != len(valid) or not predictor_queries.shape[1]

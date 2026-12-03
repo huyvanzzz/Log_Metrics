@@ -39,17 +39,18 @@ from smolvlm_attention.config import MODELS, PREPARED_REPO, PREPARED_REVISION
 from smolvlm_attention.question_importance.data import open_artifact
 from smolvlm_attention.question_importance.runtime import Runtime
 
-if transformers.__version__ != '4.46.3':
-    raise RuntimeError('Restart the kernel after dependency installation and run all cells.')
-if DEVICE.startswith('cuda') and not torch.cuda.is_available():
-    raise RuntimeError('Enable a GPU accelerator in notebook settings.')
-
 work = Path(WORK_DIR)
 work.mkdir(parents=True, exist_ok=True)
-base = MODELS['base']
-checkpoint = CHECKPOINT or hf_hub_download(
-    repo_id=base['repo'], revision=base['revision'], filename='finetune_best.pt', token=False)
-runtime = Runtime(checkpoint, work / 'features', device=DEVICE, image_root=IMAGE_ROOT)
+
+def make_runtime():
+    if transformers.__version__ != '4.46.3':
+        raise RuntimeError('Restart the kernel after dependency installation and run all cells.')
+    if DEVICE.startswith('cuda') and not torch.cuda.is_available():
+        raise RuntimeError('Enable a GPU accelerator in notebook settings.')
+    base = MODELS['base']
+    checkpoint = CHECKPOINT or hf_hub_download(
+        repo_id=base['repo'], revision=base['revision'], filename='finetune_best.pt', token=False)
+    return Runtime(checkpoint, work / 'features', device=DEVICE, image_root=IMAGE_ROOT)
 
 def prepared_test():
     folder = work / 'prepared'
@@ -90,6 +91,7 @@ if SAMPLE_SIZE is None:
     run='''
 from smolvlm_attention.question_importance.reference import build_reference
 
+runtime = make_runtime()
 output = work / OUTPUT_NAME
 rows = build_reference(runtime, prepared_test(), output, sample_size=SAMPLE_SIZE, seed=SEED,
                        stratified=STRATIFIED, mechanisms=ABLATIONS, batch_size=ABLATION_BATCH_SIZE)
@@ -127,6 +129,7 @@ VISUALIZATION_EXAMPLES = 10
     run='''
 from smolvlm_attention.question_importance.evaluation import run_evaluation
 
+runtime = make_runtime()
 reference = open_artifact(REFERENCE_INPUT, 'reference', work=work)
 print(f'Reference input: {reference}')
 output = work / OUTPUT_NAME
@@ -151,9 +154,12 @@ DOWNSTREAM = dict(
 
 Four settings prune after decoder block 3. The main variants use the frozen after2 MLP to keep 16 or 32 visual tokens. The queries are the shortest ranked prefix reaching 84% of the TI-Final layer-20 attention mass over question tokens, plus the final prompt token. The MLP averages the visual probabilities across these queries with equal weight. The two 32-token baselines use the same MLP with only the final prompt token, or uniform random sampling without replacement.
 
-The main variants require a separate unpruned prefill to compute TI-Final scores. The timing report includes that cost under scoring_ms and generation_plus_scoring_ms. All variants use the same questions, visual features, and greedy decoding options.''',
+The main variants require a separate unpruned prefill to compute TI-Final scores. The timing report includes that cost under scoring_ms and generation_plus_scoring_ms. All variants use the same questions, visual features, and greedy decoding options.
+
+The final cell adds BLEU-4, METEOR, ROUGE-L, CIDEr, Overall, and Yes/No accuracy using the same scorer as the PosPrune notebooks. Set REPORT_INPUT to an existing Notebook 03 output folder or ZIP to score saved predictions without loading the models or running inference.''',
     config='''
 OUTPUT_NAME = 'downstream_ti_final_mlp'
+REPORT_INPUT = None  # Set to an existing Notebook 03 output folder or ZIP for scoring only.
 PREDICTOR_CHECKPOINT = ''  # Optional path to a validated after2 checkpoint or ZIP.
 PREDICTOR_MEMBER = 'checkpoints1/predictor_best.pt'
 PREDICTOR_SHA256 = '80b3be94ed4659c08123df290c49c330e77e1ff657f962153f62cdbfcfbc324f'
@@ -172,28 +178,99 @@ MAX_NEW_TOKENS = 128
 from smolvlm_attention.posprune_ablation.predictor_input import resolve_mounted_predictor, resolve_predictor_input
 from smolvlm_attention.question_importance.downstream import run_downstream
 
-predictor = (resolve_predictor_input(work / 'predictor_input', checkpoint=PREDICTOR_CHECKPOINT)
-             if PREDICTOR_CHECKPOINT else resolve_mounted_predictor(
-                 Path('/kaggle/input'), PREDICTOR_MEMBER, PREDICTOR_SHA256))
-print(f'After2 predictor: {predictor}')
 output = work / OUTPUT_NAME
-summary = run_downstream(runtime, prepared_test(), output, predictor_checkpoint=predictor,
-                         sample_size=SAMPLE_SIZE, sample_fraction=SAMPLE_FRACTION, seed=SEED,
-                         random_seed=RANDOM_SEED, keep_counts=VISUAL_KEEP_COUNTS,
-                         baseline_keep=BASELINE_KEEP, scoring_layer=SCORING_LAYER, rater_cutoff=RATER_MASS_CUTOFF,
-                         max_new_tokens=MAX_NEW_TOKENS)
-print((output / 'summary.csv').read_text(encoding='utf-8'))
-export(output)
+if REPORT_INPUT is None:
+    predictor = (resolve_predictor_input(work / 'predictor_input', checkpoint=PREDICTOR_CHECKPOINT)
+                 if PREDICTOR_CHECKPOINT else resolve_mounted_predictor(
+                     Path('/kaggle/input'), PREDICTOR_MEMBER, PREDICTOR_SHA256))
+    print(f'After2 predictor: {predictor}')
+    run_downstream(make_runtime(), prepared_test(), output, predictor_checkpoint=predictor,
+                   sample_size=SAMPLE_SIZE, sample_fraction=SAMPLE_FRACTION, seed=SEED,
+                   random_seed=RANDOM_SEED, keep_counts=VISUAL_KEEP_COUNTS,
+                   baseline_keep=BASELINE_KEEP, scoring_layer=SCORING_LAYER, rater_cutoff=RATER_MASS_CUTOFF,
+                   max_new_tokens=MAX_NEW_TOKENS)
+''',
+    report='''
+from smolvlm_attention.question_importance.downstream_report import score_downstream
+
+if shutil.which('java') is None:
+    raise RuntimeError('Java is required for PTB tokenization and METEOR.')
+subprocess.run([sys.executable, '-m', 'pip', 'install', 'pycocoevalcap==1.2'], check=True)
+report_source = REPORT_INPUT or output
+report_output = work / f'{OUTPUT_NAME}_report' if REPORT_INPUT else output
+score_downstream(report_source, report_output)
+print((report_output / 'summary.csv').read_text(encoding='utf-8'))
+export(report_output)
 ''')
 
 
-def main(downstream_only=False):
+LEARNED = dict(
+    filename='04_drivelm_learned_text_raters.ipynb',
+    title='04 · Learn Top-4 text raters',
+    overview='''Attach the Kaggle Model **z332k5/attention-mlp**, **Other / default / version 1**, enable GPU and Internet, and run all cells.
+
+Train a text rater from positive key-masking loss deltas on DriveLM train. Use validation loss to select the checkpoint and read Top-4 reference coverage in training.json. On test, compare Top-4 learned raters with a final-query-only MLP baseline at both visual budgets (16 and 32). The final prompt query is appended to the selected text tokens. Selection runs inside decoder block 3's pruning hook. Its time is included in generation latency.
+
+Set RATER_CHECKPOINT to a saved text_rater.pt to skip training. Set SAMPLE_SIZE to a smaller integer for a test pilot. The full test run uses the same 50% sampling settings as Notebook 03. The final cell computes the existing PosPrune caption metrics.''',
+    config='''
+TRAIN_SIZE = 600
+VAL_SIZE = 150
+TRAIN_SEED = 42
+ABLATION_BATCH = 8
+TRAIN_BATCH = 32
+EPOCHS = 12
+HIDDEN_DIM = 128
+RATER_CHECKPOINT = None
+TRAIN_OUTPUT_NAME = 'text_rater_training'
+OUTPUT_NAME = 'downstream_learned_text_raters'
+REPORT_INPUT = None  # Optionally score a completed evaluation folder or ZIP.
+PREDICTOR_CHECKPOINT = ''
+PREDICTOR_MEMBER = 'checkpoints1/predictor_best.pt'
+PREDICTOR_SHA256 = '80b3be94ed4659c08123df290c49c330e77e1ff657f962153f62cdbfcfbc324f'
+TEXT_KEEP_COUNTS = (4,)
+VISUAL_KEEP_COUNTS = (16, 32)
+SAMPLE_FRACTION = 0.5
+SAMPLE_SIZE = None
+TEST_SEED = 43
+MAX_NEW_TOKENS = 128
+''',
+    guard='',
+    run='''
+from smolvlm_attention.posprune_ablation.predictor_input import resolve_mounted_predictor, resolve_predictor_input
+from smolvlm_attention.question_importance.learned_raters import evaluate_text_rater, train_text_rater
+
+output = work / OUTPUT_NAME
+if REPORT_INPUT is None:
+    predictor = (resolve_predictor_input(work / 'predictor_input', checkpoint=PREDICTOR_CHECKPOINT)
+                 if PREDICTOR_CHECKPOINT else resolve_mounted_predictor(
+                     Path('/kaggle/input'), PREDICTOR_MEMBER, PREDICTOR_SHA256))
+    runtime = make_runtime()
+    prepared = prepared_test()
+    checkpoint = RATER_CHECKPOINT
+    if checkpoint is None:
+        for filename in ('train.jsonl', 'val.jsonl'):
+            hf_hub_download(repo_id=PREPARED_REPO, repo_type='dataset', revision=PREPARED_REVISION,
+                            filename=filename, local_dir=prepared, token=False)
+        checkpoint = train_text_rater(runtime, prepared, work / TRAIN_OUTPUT_NAME, train_size=TRAIN_SIZE,
+                                      val_size=VAL_SIZE, seed=TRAIN_SEED, ablation_batch=ABLATION_BATCH,
+                                      batch_size=TRAIN_BATCH, epochs=EPOCHS, hidden=HIDDEN_DIM)
+        print(f'Save this checkpoint for later runs: {checkpoint}')
+    evaluate_text_rater(runtime, prepared, output, predictor_checkpoint=predictor, rater_checkpoint=checkpoint,
+                        sample_fraction=SAMPLE_FRACTION, sample_size=SAMPLE_SIZE, seed=TEST_SEED,
+                        budgets=TEXT_KEEP_COUNTS, visual_counts=VISUAL_KEEP_COUNTS,
+                        max_new_tokens=MAX_NEW_TOKENS)
+''',
+    report=DOWNSTREAM['report'])
+
+
+def main(downstream_only=False, learned_only=False):
     package = ROOT / PACKAGE
     sources = {f'{PACKAGE}/{path.name}': path.read_bytes().replace(b'\r\n', b'\n')
                for path in package.iterdir() if path.suffix in ('.py', '.txt')}
-    for spec in ((DOWNSTREAM,) if downstream_only else (REFERENCE, EVALUATION, DOWNSTREAM)):
+    specs = (LEARNED,) if learned_only else (DOWNSTREAM,) if downstream_only else (REFERENCE, EVALUATION, DOWNSTREAM, LEARNED)
+    for spec in specs:
         files = dict(sources)
-        if spec is DOWNSTREAM:
+        if spec in (DOWNSTREAM, LEARNED):
             for package_name in ('smolvlm_map_predictor', 'smolvlm_map_predictor_after2'):
                 for filename in ('__init__.py', 'model.py'):
                     member = f'{package_name}/{filename}'
@@ -207,6 +284,8 @@ def main(downstream_only=False):
             cell('code', RUNTIME),
             cell('code', spec['run']),
         ]
+        if 'report' in spec:
+            cells.append(cell('code', spec['report']))
         notebook = dict(cells=cells, metadata={'kernelspec': {'display_name': 'Python 3', 'language': 'python',
                                                              'name': 'python3'}, 'accelerator': 'GPU'},
                         nbformat=4, nbformat_minor=4)
@@ -216,5 +295,8 @@ def main(downstream_only=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--downstream-only', action='store_true')
-    main(parser.parse_args().downstream_only)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--downstream-only', action='store_true')
+    mode.add_argument('--learned-only', action='store_true')
+    args = parser.parse_args()
+    main(args.downstream_only, args.learned_only)
