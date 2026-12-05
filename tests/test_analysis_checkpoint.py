@@ -17,6 +17,28 @@ def test_recipe_rejects_other_base_or_vision_adapter():
         with pytest.raises(ValueError): validate_adapter_config(dict(recipe(),**change))
 
 
+@pytest.mark.parametrize('targets',[
+    ['wqkv','w1','w3','w2','wo'],
+    ['model.layers.0.attention.wqkv','attention.wo','w1','feed_forward.w2','w3'],
+])
+def test_recipe_accepts_peft_short_target_names_without_rewriting(targets):
+    from internvl_analysis.checkpoint import validate_adapter_config
+    config=dict(recipe(),target_modules=targets)
+    assert validate_adapter_config(config) is config
+    assert config['target_modules']==targets
+
+
+@pytest.mark.parametrize('targets',[
+    ['wqkv','wo','w1','w2'],
+    ['wqkv','wo','w1','w2','w3','proj'],
+    ['q_proj','k_proj','v_proj','wo','w1','w2','w3'],
+    ['wqkv','wo','w1','w2',None],
+])
+def test_short_names_do_not_disable_target_validation(targets):
+    from internvl_analysis.checkpoint import validate_adapter_config
+    with pytest.raises(ValueError):validate_adapter_config(dict(recipe(),target_modules=targets))
+
+
 def test_near_tie_is_diagnostic_but_large_error_stops():
     from internvl_analysis.parity import compare_logits
     result=compare_logits(torch.tensor([[1.,1.001,0.]]),torch.tensor([[1.001,1.,0.]]))

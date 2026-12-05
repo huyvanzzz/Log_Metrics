@@ -24,9 +24,18 @@ def validate_adapter_config(config):
     if config.get('peft_type')!='LORA' or config.get('r')!=32 or config.get('lora_alpha')!=64 or config.get('bias','none')!='none':
         raise ValueError('Adapter must use the approved rank32 alpha64 LoRA recipe')
     targets=config.get('target_modules',[])
-    if not isinstance(targets,(list,tuple,set)) or not targets or any(not any(t==s or t.endswith('.'+s) for s in TARGETS) for t in targets):
-        raise ValueError('Unexpected adapter target modules')
-    if {s for s in TARGETS if any(t==s or t.endswith('.'+s) for t in targets)}!=set(TARGETS):raise ValueError('Incomplete adapter target modules')
+    if not isinstance(targets,(list,tuple,set)) or not targets:
+        raise ValueError('Unexpected adapter target modules: expected wqkv, wo, w1, w2, w3 or their full module paths')
+    canonical=set()
+    for target in targets:
+        # PEFT accepts exact short suffixes as well as full native module paths.
+        # Validate aliases without rewriting the uploaded config or tensor keys;
+        # merge_worker independently verifies all 120 modules / 240 tensors.
+        matched=[name for name in TARGETS if isinstance(target,str) and
+                 (target==name.rsplit('.',1)[-1] or target==name or target.endswith('.'+name))]
+        if len(matched)!=1:raise ValueError(f'Unexpected adapter target module: {target!r}')
+        canonical.add(matched[0])
+    if canonical!=set(TARGETS):raise ValueError('Incomplete adapter target modules')
     if config.get('base_model_name_or_path')!=MODEL_ID or config.get('revision')!=REVISION:raise ValueError('Adapter base identity differs from pinned InternVL')
     for name in ('modules_to_save','use_dora','use_rslora','rank_pattern','alpha_pattern','fan_in_fan_out','layer_replication','layers_to_transform'):
         if config.get(name):raise ValueError('Unsupported adapter option: '+name)
