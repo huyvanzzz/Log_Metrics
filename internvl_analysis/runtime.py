@@ -18,7 +18,7 @@ _PROCESSES={}
 
 def sources():
     root=Path(__file__).parent
-    names=('config.py','inputs.py','collector.py','measurement.py','localization.py','checkpoint.py','merge_worker.py','parity.py','preflight.py','worker.py','storage.py','runtime.py')
+    names=('config.py','inputs.py','cache.py','collector.py','measurement.py','localization.py','checkpoint.py','merge_worker.py','parity.py','preflight.py','worker.py','storage.py','runtime.py')
     result={n:digest(root/n) for n in names}
     # Shared fusion/SDPA code is part of the measurement, even though no old
     # benchmark configuration, quota or preflight is imported.
@@ -71,6 +71,7 @@ def resolve_mode(output,mode='auto'):
 
 
 def find_cache(path=''):
+    from .cache import candidate_manifest
     if path:
         root=Path(path)
         if not (root/'manifest.json').is_file():raise ValueError('PROJECTED_CACHE_INPUT must be a complete cache directory, not ZIP')
@@ -82,10 +83,10 @@ def find_cache(path=''):
         for file in root.rglob('manifest.json'):
             try:value=read_json(file)
             except (OSError,ValueError):continue
-            if value.get('schema')=='internvl-lora-all-splits-v1' and value.get('complete'):
+            if candidate_manifest(value):
                 found.append(file.parent.resolve())
     found=sorted(set(found))
-    if len(found)!=1:raise ValueError(f'Found {len(found)} complete all-split projected caches; set PROJECTED_CACHE_INPUT explicitly. No cache is downloaded or built.')
+    if len(found)!=1:raise ValueError(f'Found {len(found)} complete projected caches (test-only/all-splits); set PROJECTED_CACHE_INPUT explicitly. No cache is downloaded or built.')
     return found[0]
 
 
@@ -102,13 +103,13 @@ def prepare_run(kind,output,*,adapter_repo='',adapter_revision='',projected_cach
     from scripts.kaggle_source_setup import ensure_no_workers
     ensure_no_workers([root])
     from internvl_benchmark.artifacts import resolve_artifacts
-    from internvl_lora.cache import validate_cache
+    from .cache import validate_analysis_cache,cache_identity
     from .checkpoint import prepare_model,resolve_adapter
     from .inputs import prepare_test_inputs,select_rows,filtered_data
     cache_directory=find_cache(projected_cache_input)
     adapter=resolve_adapter(adapter_repo,adapter_revision)
     artifacts=resolve_artifacts(root/'sources',checkpoint=base_input,prepared_input=prepared_input)
-    cache=validate_cache(cache_directory,model_identity=artifacts['model_identity'])
+    cache=validate_analysis_cache(cache_directory,model_identity=artifacts['model_identity'])
     merged_dir=root.parent/'shared_models'/identity(dict(base=artifacts['model_identity'],adapter=adapter['hashes'],commit=adapter['revision']))
     merged=prepare_model(artifacts['model_dir'],adapter_repo,adapter['revision'],merged_dir,adapter_input=adapter['path'])
     artifacts.update(merged=merged,adapter_dir=adapter['path'])
@@ -120,7 +121,7 @@ def prepare_run(kind,output,*,adapter_repo='',adapter_revision='',projected_cach
     if len(rows)!=COUNTS[kind]:raise ValueError('Measurement sample count mismatch')
     policy=dict(POLICY,kind=kind)
     measurement=dict(schema=SCHEMA,policy=policy,model=merged['identity'],merged_files=merged['files'],
-        cache=cache['manifest']['fingerprint'],prepared=artifacts['test_sha256'],mapping=identity(rows),filtered=filtered,
+        cache=cache_identity(cache),prepared=artifacts['test_sha256'],mapping=identity(rows),filtered=filtered,
         sources=sources(),versions=versions())
     # Build the exact bytes used by atomic_jsonl without touching an old mapping.
     encoded=''.join(json.dumps(r,ensure_ascii=False,sort_keys=True,allow_nan=False)+'\n' for r in rows).encode()

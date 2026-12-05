@@ -52,7 +52,7 @@ def make_notebooks():
         intro=f'''# InternVL after LoRA: {kind} analysis
 
 Enable **Internet + T4 x2**. Push `internvl2-5-2b-benchmark` before Cell 1.
-Attach the **complete all-split InternVL projected cache** (unpacked folder).
+Attach a **complete InternVL projected cache** (unpacked folder): test-only189 frames or all-splits4072 frames.
 In Cell 2 fill `ADAPTER_REPO` and set the adapter revision (prefer a commit SHA).
 Only one analysis notebook may use the GPUs at a time. No training or pruning.
 
@@ -69,7 +69,7 @@ Preserve the whole output for partial resume; the final ZIP is a portable result
             RUN_MODE = 'auto'  # auto / measure / resume / plot
             ADAPTER_REPO = ''  # e.g. your-name/internvl2-5-2b-lora
             ADAPTER_REVISION = 'main'  # resolved and pinned to a commit; prefer explicit SHA
-            PROJECTED_CACHE_INPUT = ''  # complete all-split projected cache directory, not ZIP
+            PROJECTED_CACHE_INPUT = ''  # complete InternVL test-only or all-split cache directory, not ZIP
             BASE_INPUT = ''  # blank uses pinned HF base
             PREPARED_INPUT = ''  # blank downloads pinned test metadata only
             IMAGE_INPUT = ''  # optional local original images for probing montage only

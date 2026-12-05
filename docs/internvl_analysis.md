@@ -10,11 +10,11 @@ Ba notebook dùng **cùng checkpoint sau train**, không chạy base chưa fine-
 
 1. Đưa **best adapter** của lượt train lên Hugging Face, gồm `adapter_config.json` và `adapter_model.safetensors`. Adapter phải giữ recipe rank32/alpha64 và base revision đã train. Không đưa optimizer/checkpoint training lớn vào notebook đo.
 2. Push source branch `internvl2-5-2b-benchmark`. Upload notebook tương ứng lên Kaggle, bật **Internet + T4 x2**.
-3. Attach **cache InternVL all-splits đã giải nén**, có `manifest.json`, `index.json`, `projected.npy`. Cache test189 frames cũ có schema khác, không dùng ở đây.
+3. Attach **cache InternVL đã giải nén**, có `manifest.json`, `index.json`, `projected.npy`. Chấp nhận cả cache test189 frames cũ và cache all-splits4072 frames. Các phép đo chỉ dùng test nên không cần tạo/tải cache all-splits nếu đã có cache test hợp lệ.
 4. Cell2 điền `ADAPTER_REPO`, `ADAPTER_REVISION` (ưu tiên commit SHA), `PROJECTED_CACHE_INPUT`. Repo private: enable Kaggle Secret `HF_TOKEN`. Không log token.
 5. Run All. Chỉ chạy **một notebook đo tại một thời điểm**. Có tqdm prepare/merge/wait/finalize/ZIP; workers có heartbeat và logs.
 
-Để `BASE_INPUT`/`PREPARED_INPUT` trống sẽ tải pinned base/test metadata từ HF. Không tự tải/build projected cache hoặc tải toàn ảnh.
+Để `BASE_INPUT`/`PREPARED_INPUT` trống sẽ tải pinned base/test metadata từ HF. Không tự tải/build projected cache hoặc tải toàn ảnh. Hai định dạng cache dùng validator riêng, vẫn kiểm tra checksum/provenance đầy đủ; không thêm hoặc sửa fingerprint trong manifest cache cũ.
 
 ## Precision, checkpoint và preflight
 
