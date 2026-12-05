@@ -81,6 +81,9 @@ def prepare_model(base_dir,adapter_repo,adapter_revision,destination,*,adapter_i
         request=root.parent/(root.name+'.merge-request.json')
         request.write_text(json.dumps(dict(base_dir=str(Path(base_dir).resolve()),adapter_dir=adapter['path'],output=str(root.resolve()),identity=identity)),encoding='utf-8')
         env=dict(os.environ,CUDA_VISIBLE_DEVICES='')
+        # Notebook sys.path changes are not inherited by a fresh Python process.
+        source_root=str(Path(__file__).resolve().parent.parent)
+        env['PYTHONPATH']=os.pathsep.join([source_root]+([env['PYTHONPATH']] if env.get('PYTHONPATH') else []))
         log=root.parent/(root.name+'.merge.log')
         with log.open('a',encoding='utf-8') as handle:
             process=subprocess.Popen([sys.executable,'-m','internvl_analysis.merge_worker','--request',str(request)],env=env,stdout=handle,stderr=subprocess.STDOUT)

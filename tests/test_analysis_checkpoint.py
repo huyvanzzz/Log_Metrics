@@ -63,13 +63,28 @@ def test_controller_uses_fresh_cpu_subprocess_and_requires_success(tmp_path,monk
     from internvl_analysis import checkpoint
     monkeypatch.setattr(checkpoint,'resolve_adapter',lambda *a,**k:{'path':'adapter','repo':'r','revision':'a'*40,'hashes':{}})
     monkeypatch.setattr(checkpoint,'base_identity',lambda p:{'base':'fixed'})
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('PYTHONPATH',str(tmp_path/'existing_source'))
     calls=[]
+    original_popen=checkpoint.subprocess.Popen
     def failed(command,**kwargs):
         calls.append((command,kwargs));return type('Process',(),{'pid':134985,'wait':lambda self,timeout=None:1})()
     monkeypatch.setattr(checkpoint.subprocess,'Popen',failed)
     with pytest.raises(RuntimeError,match='merge'): checkpoint.prepare_model('base','r','main',tmp_path/'merged')
     assert calls[0][0][1:3]==['-m','internvl_analysis.merge_worker']
     assert calls[0][1]['env']['CUDA_VISIBLE_DEVICES']==''
+    import os
+    from pathlib import Path
+    paths=calls[0][1]['env']['PYTHONPATH'].split(os.pathsep)
+    assert paths[0]==str(Path(checkpoint.__file__).resolve().parent.parent)
+    assert str(tmp_path/'existing_source') in paths
+    # Exercise a fresh interpreter from outside the checkout, as on Kaggle.
+    import subprocess
+    monkeypatch.setattr(checkpoint.subprocess,'Popen',original_popen)
+    result=subprocess.run([calls[0][0][0],'-c',
+        'import importlib.util; assert importlib.util.find_spec("internvl_analysis.merge_worker")'],
+        env=calls[0][1]['env'],capture_output=True,text=True)
+    assert result.returncode==0,result.stderr
 
 
 def test_module_merge_matches_independent_fp32_oracle():
