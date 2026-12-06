@@ -22,9 +22,10 @@ natural EOS and original RoPE positions. No baseline is added automatically.
 For a single combined Sum24 experiment, use the
 [Sum24 notebook](notebooks/kaggle_internvl_sum24_checks.ipynb) and
 [running guide](docs/internvl_sum24.md). It sums the existing prompt export,
-runs causal/localization checks, then evaluates Top-K on GPU0 and the same
-LoRA checkpoint with all visual tokens on GPU1. Both benchmark configs cover
-the complete test set; K and batch are configurable.
+then evaluates Top-K on GPU0 and the same LoRA checkpoint with all visual tokens
+on GPU1, with separate production timing. Selected causal/localization checks
+run afterwards on the filtered subsets. Each task can be enabled independently;
+both benchmark configs cover the complete test set, with configurable K and batch.
 
 Benchmark the pinned pretrained InternVL2.5-2B with all visual tokens (Base)
 and fixed-random Top-32, using a reusable FP16 projected test cache.

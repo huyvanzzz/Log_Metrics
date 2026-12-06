@@ -1,43 +1,79 @@
-# Sum24 checks on Kaggle
+﻿# InternVL Sum24: independent tasks in one Kaggle notebook
 
-Use `notebooks/kaggle_internvl_sum24_checks.ipynb`. Push the source branch before
-running Cell 1, enable Internet and two GPUs, and attach the unpacked complete
-prompt-attention measurement and compatible projected cache. Set their paths in
-Cell 2. Model and LoRA provenance are discovered from the prompt measurement;
-there are no separate adapter settings. Optional merged-model, base and prepared
-inputs can avoid fetching those artifacts. A private artifact can use the Kaggle
-secret `HF_TOKEN`.
+Open `notebooks/kaggle_internvl_sum24_checks.ipynb`, enable Internet and two T4
+GPUs, and attach the unpacked complete prompt-attention export plus compatible
+projected cache. Push the source branch before running setup. Cell 2 accepts
+those paths and optional merged model/base/prepared paths. Checkpoint and LoRA
+identity come from the source export; no adapter revision is selected separately.
+Private artifacts may use a Kaggle `HF_TOKEN` secret.
 
-Run all 12 code cells in order. Cell 3 reduces all 24 prompt-attention layers on
-CPU, without loading GPU/cache payloads or contacting Hugging Face. It creates
-the `prompt` artifact without remeasuring prompt attention. Probing does compute
-new replay attention for generated content and exact object phrases.
-Cells 4–6 prepare and run persistent GPU workers. GPU0 probes 1291 samples and
-GPU1 probes 1290. Both finish probing before GPU0 starts the Sum24 Top-K benchmark
-and GPU1 starts base. Each benchmark processes the full 16817-example test set
-with the same LoRA and greedy natural-EOS decoding, capped at 512 tokens.
-Probing caps greedy generation at 64 tokens and uses K32 top, bottom and three
-random controls across ten conditions, plus exact-bbox Sum24 localization.
+Use the new output `/kaggle/working/internvl_sum24_outputs_v2`. Old workflow
+batches are not imported. Keep `TOP_K=64` and `BATCH_SIZE=8` unless intentionally
+starting another output with different settings. OOM stops; batch never shrinks.
 
-Default Top-K is 64 (valid range 1–1536), with batch 8 per GPU. The selected batch
-is fixed: OOM stops the run. Select a batch appropriate for the available memory;
-this workflow does not guarantee that any particular Kaggle GPU fits. Use a new
-output directory when changing K or batch.
+## Run only what you need
 
-`auto` starts measurement or resumes partial work and switches to report when
-numeric results are complete. `measure` starts measurement, `resume` continues
-the saved run, and `report` uses completed results. Preserve the whole output
-directory for resume, including journals and manifests. Interrupting Cell 6 does
-not stop background workers; rerun it to reconnect. Cell 1 guards source updates
-while workers are running.
+All three flags default to True:
 
-Outputs live under `/kaggle/working/internvl_sum24_outputs`: `prompt`, `probing`,
-`benchmark/top_k`, `benchmark/base`, and `figures`. Cells 7–12 finalize coverage,
-score, plot and bundle results. For completed reports, run Cells 1–2 and 7–12;
-external model, projected cache and source prompt inputs are unnecessary.
-`IMAGE_INPUT` is optional for the localization montage. The last cell links the
-ZIP, score summaries and reduced attention artifact. Keep the full output for
-partial resume; a completed-result ZIP is not a replacement for active journals.
+```python
+RUN_BENCHMARK = True
+RUN_CAUSAL = True
+RUN_LOCALIZATION = True
+```
 
-Regenerate the output-free notebook with
-`python -m scripts.build_internvl_sum24_notebook`.
+For benchmark timing alone set the last two False and Run All. For localization
+alone set only `RUN_LOCALIZATION=True`. Disabled task cells skip without launch.
+At least one task must be enabled.
+
+The 16 code cells are organized as follows:
+
+| Cells | Work |
+|---|---|
+| 1-4 | Pull/setup, configuration, CPU prompt sum24, API/authentication setup |
+| 5-8 | Benchmark prepare, launch, wait, then timing and corpus metrics |
+| 9-11 | Filtered shared generation/replay and selected causal/localization work |
+| 12 | Causal finalize and scatter |
+| 13-14 | Localization finalize, plots and selected-image montage |
+| 15-16 | Prompt figures and selected-task result ZIP |
+
+Run All completes and reports benchmark before launching causal/localization.
+GPU0 runs Sum24 Top-K; GPU1 runs full-token base with the same post-LoRA model.
+Each config processes all 16,817 test questions using greedy natural EOS, capped
+at 512 tokens. Preflight/warm-up are excluded from production timing. ETA is
+config-specific and estimated from new committed production batches in the
+current attempt; it does not include probing work. Resumed timing is not labeled
+as a single continuous benchmark.
+
+## Filtered causal/localization work
+
+This generation is separate from benchmark generation and capped at 64 tokens.
+Causal uses 2,581 filtered questions (1,291/1,290 GPU shards), K32 top/bottom and
+three random controls, ten zero-embedding conditions. Localization uses only the
+749 coordinate questions/749 targets and 210 other questions/652 targets.
+Localization-only handles 959 questions (480/479 shards), without causal scoring
+or intervention conditions. With both enabled, generation/replay is shared over
+the causal set; phrase maps are calculated only for localization targets.
+Reference answers never replace generated answers. No full-test probing occurs.
+
+## Resume, reports and downloads
+
+`auto` measures or resumes selected tasks, switching to report when selected
+numeric results are complete. `measure` starts fresh; `resume` continues saved
+work; `report` never resolves external HF/model/cache/source-attention payloads.
+Preserve the whole output for partial resume. Interrupting Cell 7 or Cell 11
+leaves workers alive; rerun that same wait cell to reconnect. Do not launch the
+other GPU group while one remains alive. Setup refuses pull during live workers.
+
+The last cell ZIP includes only the requested completed tasks and provenance;
+it excludes weights, projected cache, raw source attention, original images and
+work journals. It also provides individual links to existing summaries and the
+reduced prompt tensor. A ZIP with incomplete enabled tasks is rejected. Numeric
+results survive a montage download failure; rerun the montage independently.
+For report-only work run setup/config/API setup and the desired report/plot/ZIP
+cells. Prompt figures are independent of GPU results once sum24 exists.
+
+Regenerate the output-free notebook with:
+
+```bash
+python -m scripts.build_internvl_sum24_notebook
+```
