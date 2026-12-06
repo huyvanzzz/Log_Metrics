@@ -22,7 +22,7 @@ Merge chạy trong subprocess CPU mới bằng FP32, kiểm tra LoRA update từ
 
 Artifact dùng chung nằm ở `OUTPUT_ROOT/shared_models/`, identity gồm base + adapter commit/hashes + merge code. Không sửa checkpoint train. Forward SDPA FP16; Q/K sau RoPE chuyển FP32 cho attention reconstruction; logits/log-softmax FP32. TF32, training/dropout và gradient checkpointing tắt.
 
-Batch16/GPU cố định. OOM dừng, không đổi precision/batch, cắt prompt hoặc bỏ mẫu. Cả hai GPU phải pass preflight trước full measurement. Preflight so unmerged/merged trên **cùng prefix**; logits vượt tolerance hoặc merge sai sẽ dừng. Near-tie argmax mismatch được ghi margin/candidate IDs, không tự coi là merge sai. Không tăng tolerance để làm pass.
+Batch tùy chỉnh bằng `BATCH_SIZE` ở Cell2, mặc định notebook mới là8/GPU. Giá trị phải là số nguyên dương; preflight, workers, tqdm và finalization dùng cùng batch. Batch giữ cố định trong một run; đổi batch cần OUTPUT mới, không trộn journals cũ hoặc sửa fingerprint. OOM dừng, không tự đổi batch/precision, cắt prompt hoặc bỏ mẫu. Cả hai GPU phải pass preflight trước full measurement. Preflight so unmerged/merged trên **cùng prefix**; logits vượt tolerance hoặc merge sai sẽ dừng. Near-tie argmax mismatch được ghi margin/candidate IDs, không tự coi là merge sai. Không tăng tolerance để làm pass.
 
 Native eager attention chỉ dùng trên probe nhỏ, giải phóng từng layer. Production chỉ thu query rows cần thiết, chunk8, mean heads sau all-key causal softmax. Không normalize riêng ảnh. Replay/scoring gọi thẳng decoder; LM head chỉ nhận predecessor positions cần chấm, không gọi last-position-only head của generation.
 

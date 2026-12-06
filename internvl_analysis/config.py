@@ -18,3 +18,9 @@ POLICY=dict(query='last_valid_native_prompt_or_generated_content_including_self'
     ranking_layers=list(RANKING_LAYERS),layer_groups=[list(g) for g in LAYER_GROUPS],
     causal='zero_projected_embeddings_before_block0_geometric_mean_probability_ratio',
     localization='literal_unique_phrase_global_peak_16x16_bbox_center_inclusive',seed=42,k=32)
+
+
+def validate_batch_size(value):
+    if type(value) is not int or value < 1:
+        raise ValueError("batch_size must be a positive integer")
+    return value

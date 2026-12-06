@@ -14,6 +14,15 @@ def test_preflight_rejects_cpu_before_loading(monkeypatch):
     with pytest.raises(RuntimeError,match='CUDA'):numerical_preflight({},0,[],None)
 
 
+def test_probe_respects_configurable_batch():
+    from internvl_analysis.preflight import probe_rows
+    rows=[dict(input_ids=list(range(n)),sample_id=str(n)) for n in range(1,35)]
+    for size in (1,8,32):
+        _,stress=probe_rows(rows,batch_size=size)
+        assert len(stress)==size
+        assert len(stress[0]['input_ids'])==34
+
+
 def test_reference_is_released_before_merged_load_and_entire_probe_inference_mode(monkeypatch):
     import weakref
     from internvl_analysis import preflight

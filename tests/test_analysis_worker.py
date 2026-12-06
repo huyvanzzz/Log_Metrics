@@ -5,6 +5,37 @@ from internvl_analysis.storage import Journal
 def config(tmp_path,kind):
     return dict(kind=kind,output=str(tmp_path),fingerprint='fixture',count=5,layers=list(range(24)),visual_tokens=1536,shards=2)
 
+
+def test_custom_batch_worker_and_reporting_agree_and_resume(tmp_path):
+    from internvl_analysis.worker import execute_batches
+    from internvl_analysis.reporting import _batches
+    c=dict(config(tmp_path,'prompt'),batch_size=2)
+    rows=[dict(sample_id=str(i),feature_index=i) for i in range(5)]
+    sizes=[]
+    def collect(model,batch,**kwargs):
+        sizes.append(batch['size'])
+        return np.zeros((batch['size'],24,1536),np.float32)
+    ops=dict(fuse=lambda m,r,p:dict(size=len(r)),prompt=collect)
+    execute_batches(c,0,rows,None,None,[0]*5,operations=ops)
+    execute_batches(c,0,rows,None,None,[0]*5,operations=ops)
+    assert sizes==[2,1]
+    assert [len(ids) for ids,key in _batches(c)]==[2,1,2]
+
+
+@pytest.mark.parametrize('size',[0,-1,True,1.5,'8',None])
+def test_invalid_batch_rejected_before_artifacts(tmp_path,size):
+    from internvl_analysis.runtime import prepare_run
+    with pytest.raises(ValueError,match='positive integer'):
+        prepare_run('generated',tmp_path,batch_size=size)
+
+
+def test_batch_change_rejected_before_artifact_resolution(tmp_path,monkeypatch):
+    from internvl_analysis import runtime
+    (tmp_path/'run.json').write_text('{}')
+    monkeypatch.setattr(runtime,'read_run',lambda p:dict(kind='generated',batch_size=16))
+    with pytest.raises(ValueError,match='batch size differs'):
+        runtime.prepare_run('generated',tmp_path,batch_size=8,adapter_repo='r',adapter_revision='main')
+
 def test_prompt_commits_resume_without_recollect(tmp_path):
     from internvl_analysis.worker import execute_batches
     c=config(tmp_path,'prompt');rows=[dict(sample_id=str(i),feature_index=i) for i in range(5)];calls=[]

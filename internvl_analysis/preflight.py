@@ -8,11 +8,13 @@ from .parity import compare_logits
 from .collector import collect_prompt_attention,collect_replay_attention,prepare_replay_batch,score_fixed_answer,_decoder_args
 from internvl_benchmark.adapter import fuse_and_compact
 
-def probe_rows(rows):
+def probe_rows(rows,batch_size=16):
+    from .config import validate_batch_size
+    batch_size=validate_batch_size(batch_size)
     ordered=sorted(rows,key=lambda r:(len(r['input_ids']),r['sample_id']))
     if not ordered:raise ValueError('Preflight needs real test rows')
     probes=[ordered[0]] if len(ordered)==1 else [ordered[0],ordered[-1]]
-    return probes,list(reversed(ordered[-16:]))
+    return probes,list(reversed(ordered[-batch_size:]))
 
 def _frames(rows,cache):return [cache[int(row['feature_index'])] for row in rows]
 
@@ -73,7 +75,7 @@ def numerical_preflight(config,rank,rows,cache_reader,progress=None):
     torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
     def say(detail):
         if progress is not None:progress(dict(stage='numerical_preflight',detail=detail))
-    probes,stress=probe_rows(rows);artifacts=config['artifacts'];features=_frames(probes,cache_reader)
+    probes,stress=probe_rows(rows,batch_size=config.get("batch_size",16));artifacts=config['artifacts'];features=_frames(probes,cache_reader)
     say('Loading unmerged FP16 reference for fixed-prefix parity')
     reference=load_reference(artifacts['model_dir'],artifacts['adapter_dir'],device)
     histories=_generate(reference,probes,features,force64=False)
@@ -102,7 +104,7 @@ def numerical_preflight(config,rank,rows,cache_reader,progress=None):
     report['cached_decode']=[compare_logits(decoded.logits[i,-1:].float().cpu(),observed[i][1:2]) for i,h in enumerate(histories) if len(h)>1]
     del decoded
     del outputs,fused,observed,oracle
-    say('Stress batch16: longest prompts, 64 decode steps, replay and zero ablation')
+    say(f'Stress batch{len(stress)}: longest prompts, 64 decode steps, replay and zero ablation')
     stress_features=_frames(stress,cache_reader)
     torch.cuda.reset_peak_memory_stats(device)
     prompt=fuse_and_compact(model,stress,stress_features,topk=False)

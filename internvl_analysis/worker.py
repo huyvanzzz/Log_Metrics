@@ -9,7 +9,7 @@ import numpy as np
 from filelock import FileLock
 from internvl_benchmark.store import atomic_json,read_json,digest
 from .storage import Journal,PromptShard,shard_indices
-from .config import BATCH_SIZE,RANKING_LAYERS,LAYER_GROUPS
+from .config import BATCH_SIZE,RANKING_LAYERS,LAYER_GROUPS,validate_batch_size
 
 
 def _numpy(value):
@@ -35,12 +35,13 @@ def _execute_batches(config,rank,rows,model,tokenizer,reader,progress=lambda val
                 raise ValueError('Projected cache batch geometry/dtype mismatch')
         return values
     indices=shard_indices(config['count'],rank,config['shards']);journal=Journal(Path(config['output'])/'state',config['fingerprint'])
+    batch_size=validate_batch_size(config.get('batch_size',BATCH_SIZE))
     kind=config['kind'];units=1 if kind=='prompt' else (2 if kind=='generated' else 28)
-    work_total=math.ceil(len(indices)/BATCH_SIZE)*units;work=0
+    work_total=math.ceil(len(indices)/batch_size)*units;work=0
     shard=PromptShard(config,rank) if kind=='prompt' else None
     def notify(stage,processed,**extra):progress(dict(stage=stage,processed=processed,work=work,work_total=work_total,**extra))
-    for local in range(0,len(indices),BATCH_SIZE):
-        ids=indices[local:local+BATCH_SIZE];batch_rows=[rows[i] for i in ids];key=f'batch-{ids[0]:06d}'
+    for local in range(0,len(indices),batch_size):
+        ids=indices[local:local+batch_size];batch_rows=[rows[i] for i in ids];key=f'batch-{ids[0]:06d}'
         if kind=='prompt':
             if all(i in shard.done for i in range(local,local+len(ids))):
                 work+=1;notify('prompt',local+len(ids));continue

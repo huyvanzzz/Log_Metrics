@@ -7,7 +7,7 @@ import numpy as np
 from tqdm.auto import tqdm
 from internvl_benchmark.store import atomic_json,atomic_jsonl,digest,read_json,read_jsonl
 from .storage import Journal,PromptShard,AttentionReader,finalize_prompt,shard_indices,atomic_npz
-from .config import BATCH_SIZE,RANKING_LAYERS,LAYER_GROUPS
+from .config import BATCH_SIZE,RANKING_LAYERS,LAYER_GROUPS,validate_batch_size
 from .measurement import condition_specs
 
 _VERIFIED={}
@@ -19,10 +19,11 @@ def _config(path):
 
 
 def _batches(config):
+    batch_size=validate_batch_size(config.get("batch_size",BATCH_SIZE))
     for rank in range(2):
         indices=shard_indices(config['count'],rank)
-        for start in range(0,len(indices),BATCH_SIZE):
-            ids=indices[start:start+BATCH_SIZE]
+        for start in range(0,len(indices),batch_size):
+            ids=indices[start:start+batch_size]
             yield ids,f'batch-{ids[0]:06d}'
 
 

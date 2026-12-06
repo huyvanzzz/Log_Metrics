@@ -10,7 +10,7 @@ import tempfile
 import time
 from filelock import FileLock
 from internvl_benchmark.store import atomic_json,atomic_jsonl,read_json,read_jsonl,digest,identity
-from .config import COUNTS,LAYERS,VISUAL_TOKENS,POLICY,SCHEMA,BATCH_SIZE
+from .config import COUNTS,LAYERS,VISUAL_TOKENS,POLICY,SCHEMA,BATCH_SIZE,validate_batch_size
 from .storage import shard_indices
 
 _PROCESSES={}
@@ -33,6 +33,7 @@ def versions():
 def read_run(path,*,check_execution=True):
     config=read_json(path)
     if identity(config['measurement'])!=config['fingerprint']:raise ValueError('Run fingerprint mismatch')
+    validate_batch_size(config['batch_size'])
     policy=config['measurement'].get('policy')
     if policy is not None and (config['kind']!=policy['kind'] or config['layers']!=policy['layers']
             or config['batch_size']!=policy['batch_size'] or config['count']!=COUNTS[config['kind']]
@@ -91,7 +92,8 @@ def find_cache(path=''):
 
 
 def prepare_run(kind,output,*,adapter_repo='',adapter_revision='',projected_cache_input='',base_input='',prepared_input='',
-                mode='auto',source_identity=None):
+                mode='auto',source_identity=None,batch_size=BATCH_SIZE):
+    batch_size=validate_batch_size(batch_size)
     if kind not in COUNTS:raise ValueError('Unknown measurement')
     root=Path(output).resolve();resolved=resolve_mode(root,mode)
     if resolved=='plot':return root/'run.json'
@@ -99,6 +101,7 @@ def prepare_run(kind,output,*,adapter_repo='',adapter_revision='',projected_cach
         raise ValueError('Set ADAPTER_REPO and ADAPTER_REVISION in Cell 2 before downloading any artifacts')
     if (root/'run.json').exists():
         old=read_run(root/'run.json')  # Fail before changing existing receipt/inputs.
+        if old['batch_size']!=batch_size:raise ValueError('Resume batch size differs; choose a new OUTPUT directory')
         if old['kind']!=kind:raise ValueError('Existing run kind differs')
     from scripts.kaggle_source_setup import ensure_no_workers
     ensure_no_workers([root])
@@ -119,14 +122,14 @@ def prepare_run(kind,output,*,adapter_repo='',adapter_revision='',projected_cach
         rows,filtered=filtered_data(Path(__file__).resolve().parents[1]/'data'/'drivelm_attention_v1',all_rows)
     else:rows=select_rows(all_rows,kind)
     if len(rows)!=COUNTS[kind]:raise ValueError('Measurement sample count mismatch')
-    policy=dict(POLICY,kind=kind)
+    policy=dict(POLICY,kind=kind,batch_size=batch_size)
     measurement=dict(schema=SCHEMA,policy=policy,model=merged['identity'],merged_files=merged['files'],
         cache=cache_identity(cache),prepared=artifacts['test_sha256'],mapping=identity(rows),filtered=filtered,
         sources=sources(),versions=versions())
     # Build the exact bytes used by atomic_jsonl without touching an old mapping.
     encoded=''.join(json.dumps(r,ensure_ascii=False,sort_keys=True,allow_nan=False)+'\n' for r in rows).encode()
     import hashlib
-    config=dict(kind=kind,output=str(root),count=len(rows),layers=list(LAYERS),visual_tokens=VISUAL_TOKENS,shards=2,batch_size=BATCH_SIZE,
+    config=dict(kind=kind,output=str(root),count=len(rows),layers=list(LAYERS),visual_tokens=VISUAL_TOKENS,shards=2,batch_size=batch_size,
         measurement=measurement,fingerprint=identity(measurement),inputs_file=str(root/'inputs.jsonl'),
         inputs_sha256=hashlib.sha256(encoded).hexdigest(),artifacts=artifacts,cache_receipt=cache,
         source_provenance=source_identity or {},prepared_at=time.time())
@@ -179,7 +182,7 @@ def wait_workers(path,poll_interval=1):
     from tqdm.auto import tqdm
     config=read_run(path);root=Path(config['output']);bars=[]
     units=1 if config['kind']=='prompt' else (2 if config['kind']=='generated' else 28)
-    totals=[math.ceil(len(shard_indices(config['count'],r))/BATCH_SIZE)*units for r in range(2)]
+    totals=[math.ceil(len(shard_indices(config['count'],r))/config['batch_size'])*units for r in range(2)]
     try:
         bars=[tqdm(total=n,desc=f'GPU {r}',unit='batch-stage',position=r) for r,n in enumerate(totals)]
         total=tqdm(total=sum(totals),desc='All committed work',unit='batch-stage',position=2);bars.append(total)
