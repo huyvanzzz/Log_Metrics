@@ -11,7 +11,13 @@ Kaggle notebooks for [prompt attention](notebooks/kaggle_internvl_prompt_attenti
 [generated-token attention](notebooks/kaggle_internvl_generated_attention.ipynb),
 and [causal/localization](notebooks/kaggle_internvl_causal_localization.ipynb).
 They load an HF LoRA adapter, merge FP32 in a separate CPU process, then run
-FP16 on T4 x2 using the existing all-split projected cache. Batch16 is fixed.
+FP16 on T4 x2 using a compatible existing projected cache; analysis batch is configurable.
+
+For attention-guided Top-K evaluation after LoRA, use the
+[new Kaggle benchmark](notebooks/kaggle_internvl_attention_topk_benchmark.ipynb)
+and [guide](docs/internvl_attention_topk.md). Choose layer indices, K and batch;
+each layer runs a full-test config using the saved prompt attention export,
+natural EOS and original RoPE positions. No baseline is added automatically.
 
 Benchmark the pinned pretrained InternVL2.5-2B with all visual tokens (Base)
 and fixed-random Top-32, using a reusable FP16 projected test cache.
