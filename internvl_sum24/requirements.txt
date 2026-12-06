@@ -1,0 +1,3 @@
+# Inference, CPU reduction, figures and corpus scoring only. Preserve Kaggle CUDA Torch.
+-r ../internvl_analysis/requirements.txt
+pycocoevalcap==1.2

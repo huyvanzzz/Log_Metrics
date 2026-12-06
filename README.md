@@ -19,6 +19,13 @@ and [guide](docs/internvl_attention_topk.md). Choose layer indices, K and batch;
 each layer runs a full-test config using the saved prompt attention export,
 natural EOS and original RoPE positions. No baseline is added automatically.
 
+For a single combined Sum24 experiment, use the
+[Sum24 notebook](notebooks/kaggle_internvl_sum24_checks.ipynb) and
+[running guide](docs/internvl_sum24.md). It sums the existing prompt export,
+runs causal/localization checks, then evaluates Top-K on GPU0 and the same
+LoRA checkpoint with all visual tokens on GPU1. Both benchmark configs cover
+the complete test set; K and batch are configurable.
+
 Benchmark the pinned pretrained InternVL2.5-2B with all visual tokens (Base)
 and fixed-random Top-32, using a reusable FP16 projected test cache.
 
@@ -40,6 +47,7 @@ directory for resume; never edit fingerprints to force compatibility.
 - `internvl_benchmark/`: artifacts, cache, generation, runtime, metrics and ZIP.
 - `internvl_lora/`: all-split cache/publishing, native SFT inputs, LoRA and resume.
 - `internvl_analysis/`: post-LoRA attention, export, causal/localization and figures.
+- `internvl_sum24/`: isolated Sum24 reduction, probing and Top-K/base workflow.
 - `notebooks/` and `scripts/`: active Kaggle notebook/builder and source setup.
 - `data/drivelm_attention_v1/`: frozen causal/localization metadata and audit.
 - `reference/smolvlm/`: original attention, predictor/pruner and probing research,
