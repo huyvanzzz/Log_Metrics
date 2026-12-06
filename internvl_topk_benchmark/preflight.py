@@ -12,6 +12,14 @@ def _args(fused):
     return dict(inputs_embeds=fused['inputs_embeds'],attention_mask=fused['attention_mask'],position_ids=fused['prompt_positions'])
 
 
+def batch_single_parity(batch_logits,singles,probes):
+    # Singleton reference logits are deliberately kept on CPU to free probe VRAM.
+    # Normalize the batch once to the same device before applying unchanged tolerances.
+    observed=batch_logits.detach().float().cpu()
+    return {f'batch_single_{index}':compare_logits(observed[slot:slot+1],singles[index])
+            for slot,index in enumerate(probes)}
+
+
 @torch.inference_mode()
 def numerical_preflight(model,tokenizer,rows,cache,selections,batch_size,progress=lambda x:None):
     device=model.get_input_embeddings().weight.device
@@ -61,7 +69,7 @@ def numerical_preflight(model,tokenizer,rows,cache,selections,batch_size,progres
     selected=[dict(rows[i],selection=selections[i].tolist()) for i in probes]
     fused=fuse_and_compact(model,selected,[cache[r['feature_index']] for r in selected],topk=True)
     batch_logits=model(**_args(fused),use_cache=False).logits
-    for slot,index in enumerate(probes):mark(f'batch_single_{index}',compare_logits(batch_logits[slot:slot+1],singles[index]))
+    for name,diagnostic in batch_single_parity(batch_logits,singles,probes).items():mark(name,diagnostic)
     del fused,batch_logits,singles
     gc.collect();torch.cuda.empty_cache()
     stress_ids=list(reversed(ordered[-batch_size:]));stress=[dict(rows[i],selection=selections[i].tolist()) for i in stress_ids]
