@@ -11,12 +11,27 @@ CAMERA_LABELS = CAMERA_KEYS
 COUNT = TEST_COUNT = 16817
 FRAME_COUNT = 189
 BATCH_SIZE = 16
-CONFIGS = ('base', 'top32')
+CONFIGS = ('base', 'top_k')
 SEED = 42
-TOP_K = 32
+TOP_K = 64
 MAX_NEW_TOKENS = 512
 IMAGE_TOKEN_ID = 92546
 EOS_TOKEN_ID = 92542
 PAD_TOKEN_ID = 2
 VISUAL_TOKENS = 1536
 GEOMETRY = (6,256,2048)
+
+
+def validate_top_k(top_k):
+    if type(top_k) is not int or not 1 <= top_k <= VISUAL_TOKENS:
+        raise ValueError(f'top_k must be an integer from 1 to {VISUAL_TOKENS}')
+    return top_k
+
+
+def validate_run_policy(config, top_k=None):
+    if config.get('schema_version') != 2 or config.get('configs') != list(CONFIGS):
+        raise ValueError('Unsupported benchmark run schema (legacy top32); choose a new OUTPUT')
+    actual = validate_top_k(config.get('top_k'))
+    if top_k is not None and actual != validate_top_k(top_k):
+        raise ValueError('Resume measurement identity mismatch: top_k changed; choose a new OUTPUT')
+    return config

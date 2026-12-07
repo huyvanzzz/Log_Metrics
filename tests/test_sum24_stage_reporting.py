@@ -41,7 +41,7 @@ def test_causal_report_ten_conditions_and_portable_receipt(tmp_path,monkeypatch)
     from internvl_sum24.probing import condition_specs
     from internvl_benchmark.store import read_jsonl
     row=dict(sample_id='a',eval_id=0)
-    run=dict(identities={'causal':'c'})
+    run=dict(identities={'causal':'c'},policy=dict(causal_top_k=64))
     monkeypatch.setattr(report,'_context',lambda path:(tmp_path,run));monkeypatch.setattr(report,'_idle',lambda root:None)
     monkeypatch.setattr(report,'_task_rows',lambda root,task:[row])
     calls=[]
@@ -49,7 +49,7 @@ def test_causal_report_ten_conditions_and_portable_receipt(tmp_path,monkeypatch)
         calls.append(stage)
         if stage=='generation':return {'record':dict(sample_id='a',generation_status='valid')},{}
         if stage=='causal_baseline':return {},dict(ranking=np.full(1536,.001,dtype='f4'),score=np.array(-1.),valid=np.array(True),count=np.array(2))
-        return dict(selected_indices=list(range(32))),dict(scores=np.array(-.5),drops=np.array(-.5),valid=np.array(True))
+        return dict(selected_indices=list(range(64))),dict(scores=np.array(-.5),drops=np.array(-.5),valid=np.array(True))
     monkeypatch.setattr(report,'_load',load)
     assert report.finalize_stage(tmp_path,'causal')['valid_questions']==1
     item=read_jsonl(tmp_path/'causal/causal.jsonl')[0]

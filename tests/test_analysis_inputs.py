@@ -26,7 +26,7 @@ def test_causal_formula_random_and_condition_count():
     assert len(condition_specs())==26
     assert relative_drop(-2,-2)==0 and relative_drop(-2,-1)<0
     assert len(random_indices('test-0'))==3
-    assert len(set(random_indices('test-0')[0]))==32
+    assert len(set(random_indices('test-0')[0]))==64
     assert random_indices('test-0')==random_indices('test-0')
     assert stable_indices(np.zeros(1536),32)==list(range(32))
 
@@ -36,3 +36,19 @@ def test_missing_adapter_stops_before_any_download(tmp_path,monkeypatch):
     monkeypatch.setattr('internvl_benchmark.artifacts.resolve_artifacts',lambda *a,**k:pytest.fail('Downloaded without adapter'))
     with pytest.raises(ValueError,match='ADAPTER_REPO'):
         prepare_run('prompt',tmp_path)
+
+
+def test_dynamic_selection_counts_and_global_seed():
+    from internvl_analysis.measurement import selected_for_condition, random_indices
+    import random
+    rows=[dict(sample_id='sample')];scores=np.arange(1536)[None,None,:].repeat(5,axis=1)
+    for k in (32,64,17):
+        for kind in ('top','bottom','random'):
+            spec=dict(kind=kind,layer=1,repeat=0)
+            result=selected_for_condition(spec,rows,scores,top_k=k)[0]
+            assert len(result)==len(set(result))==k
+            if kind=='top':assert result==list(range(1535,1535-k,-1))
+            if kind=='bottom':assert result==list(range(k))
+        expected=random_indices('sample',k=k)
+        random.seed(9);np.random.seed(55)
+        assert random_indices('sample',k=k)==expected

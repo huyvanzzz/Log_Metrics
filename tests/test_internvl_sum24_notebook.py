@@ -24,6 +24,9 @@ def test_sum24_notebook_is_reproducible_and_parseable():
     assert "'internvl_topk_benchmark'" in sources[0]
     assert 'internvl_sum24/requirements.txt' in sources[0]
     assert 'CUDA_PACKAGES' in sources[0] and 'openjdk-17-jre-headless' in sources[0]
+    assert 'TOP_K = 64' in sources[1]
+    assert 'CAUSAL_TOP_K = 64' in sources[1]
+    assert 'causal_top_k=CAUSAL_TOP_K' in sources[3]
     assert 'RUN_BENCHMARK = True' in sources[1]
     assert 'RUN_CAUSAL = True' in sources[1]
     assert 'RUN_LOCALIZATION = True' in sources[1]
@@ -45,10 +48,12 @@ def test_sum24_notebook_is_reproducible_and_parseable():
 def test_notebook_task_flags_and_order(monkeypatch, tmp_path, flags, expected, mode):
     from scripts.build_internvl_sum24_notebook import make_notebook
     calls = []
+    prepared_kwargs = []
     stages = types.ModuleType('internvl_sum24.stages')
-    stages.resolve_mode = lambda output, requested, tasks: mode
+    stages.resolve_mode = lambda output, requested, tasks, **kwargs: mode
     def prepare(stage, output, **kwargs):
         calls.append(('prepare', stage, kwargs.get('tasks')))
+        prepared_kwargs.append(kwargs)
         return output/'run.json'
     stages.prepare_stage = prepare
     stages.launch_stage = lambda path, stage, **kw: calls.append(('launch', stage, kw.get('tasks')))
@@ -77,6 +82,7 @@ def test_notebook_task_flags_and_order(monkeypatch, tmp_path, flags, expected, m
     for index, cell in enumerate(cells[1:], 1):
         source = ''.join(cell['source'])
         if index == 1:
+            source = source.replace('TOP_K = 64', 'TOP_K = 17').replace('CAUSAL_TOP_K = 17', 'CAUSAL_TOP_K = 9')
             for name, flag in zip(('RUN_BENCHMARK','RUN_CAUSAL','RUN_LOCALIZATION'), flags):
                 source = source.replace(name+' = True', name+' = '+str(flag))
             source = source.replace("Path('/kaggle/working/internvl_sum24_outputs_v2')", 'Path('+repr(str(tmp_path))+')')
@@ -87,6 +93,7 @@ def test_notebook_task_flags_and_order(monkeypatch, tmp_path, flags, expected, m
         assert not any(c[0] in ('prepare','launch','wait','reduce') for c in calls)
     else:
         assert calls[0] == ('reduce',)
+        assert all(kwargs['top_k'] == 17 and kwargs['causal_top_k'] == 9 for kwargs in prepared_kwargs)
         prepared = [c for c in calls if c[0] == 'prepare']
         assert [c[1] for c in prepared] == (['benchmark'] if flags[0] else []) + (['probing'] if any(flags[1:]) else [])
         if flags[0] and any(flags[1:]):

@@ -8,17 +8,20 @@ import time
 from filelock import FileLock
 from tqdm.auto import tqdm
 
+from .config import TOP_K, validate_top_k, validate_run_policy
 from .store import atomic_json, digest, read_json, read_jsonl
 
 _CACHE_PROCESSES={}
 
 
-def resolve_mode(output,requested='auto'):
+def resolve_mode(output,requested='auto',*,top_k=TOP_K):
+    validate_top_k(top_k)
     if requested not in ('auto','measure','resume','report'):
         raise ValueError('RUN_MODE must be auto / measure / resume / report')
     root=Path(output);run=root/'run.json'
     if requested=='measure' and run.exists():raise FileExistsError('Run exists; use resume/auto or a new OUTPUT')
     if requested in ('resume','report') and not run.exists():raise FileNotFoundError(run)
+    if run.exists():validate_run_policy(read_json(run),top_k)
     if requested=='auto':
         if not run.exists():return 'measure'
         manifest=root/'results_manifest.json'
@@ -37,8 +40,8 @@ def resolve_mode(output,requested='auto'):
     return requested
 
 
-def prepare_artifacts(output,*,mode='auto',checkpoint='',prepared_input='',image_input=''):
-    selected=resolve_mode(output,mode)
+def prepare_artifacts(output,*,mode='auto',checkpoint='',prepared_input='',image_input='',top_k=TOP_K):
+    selected=resolve_mode(output,mode,top_k=top_k)
     if selected=='report':return None
     assert_hardware()
     from .artifacts import resolve_artifacts
@@ -50,7 +53,7 @@ def prepare_artifacts(output,*,mode='auto',checkpoint='',prepared_input='',image
     with FileLock(str(root/'prepare_inputs.lock'),timeout=0):
         artifacts=resolve_artifacts(root,checkpoint=checkpoint,prepared_input=prepared_input,image_input=image_input)
         target=root/'prepared_inputs.jsonl'
-        receipt=prepare_inputs(artifacts['prepared_file'],artifacts['model_dir'],target)
+        receipt=prepare_inputs(artifacts['prepared_file'],artifacts['model_dir'],target,top_k=top_k)
         if receipt['frame_count']!=FRAME_COUNT:raise ValueError('Expected 189 six-camera test groups')
         rows=read_jsonl(target)
         if len({p for r in rows for p in r['camera_paths'].values()})!=1134:
@@ -142,11 +145,12 @@ def assert_hardware():
         raise RuntimeError('This fixed timing protocol requires T4 x2')
 
 
-def start_benchmark(output,artifacts,cache_receipt,*,mode='auto',source_commit=None,source_sha256=None):
+def start_benchmark(output,artifacts,cache_receipt,*,mode='auto',source_commit=None,source_sha256=None,top_k=TOP_K):
+    validate_top_k(top_k)
     from .runtime import prepare_run,launch_workers
     assert_hardware()
     root=Path(output)
-    path=prepare_run(root,artifacts,cache_receipt,mode=mode,source_commit=source_commit,source_sha256=source_sha256)
+    path=prepare_run(root,artifacts,cache_receipt,mode=mode,source_commit=source_commit,source_sha256=source_sha256,top_k=top_k)
     workflow=root/'workflow_timing.json'
     if not workflow.exists():
         setup=read_json(root/'setup_timing.json') if (root/'setup_timing.json').exists() else {}

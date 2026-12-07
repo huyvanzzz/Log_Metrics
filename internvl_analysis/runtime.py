@@ -10,7 +10,7 @@ import tempfile
 import time
 from filelock import FileLock
 from internvl_benchmark.store import atomic_json,atomic_jsonl,read_json,read_jsonl,digest,identity
-from .config import COUNTS,LAYERS,VISUAL_TOKENS,POLICY,SCHEMA,BATCH_SIZE,validate_batch_size
+from .config import COUNTS,LAYERS,VISUAL_TOKENS,POLICY,SCHEMA,BATCH_SIZE,TOP_K,validate_batch_size,validate_top_k
 from .storage import shard_indices
 
 _PROCESSES={}
@@ -35,6 +35,11 @@ def read_run(path,*,check_execution=True):
     if identity(config['measurement'])!=config['fingerprint']:raise ValueError('Run fingerprint mismatch')
     validate_batch_size(config['batch_size'])
     policy=config['measurement'].get('policy')
+    if policy is not None:
+        validate_top_k(policy['k'])
+        validate_top_k(config.get('top_k',policy['k']))
+        if config.get('top_k',policy['k'])!=policy['k']:
+            raise ValueError('Run top_k differs from fingerprinted measurement policy')
     if policy is not None and (config['kind']!=policy['kind'] or config['layers']!=policy['layers']
             or config['batch_size']!=policy['batch_size'] or config['count']!=COUNTS[config['kind']]
             or config['visual_tokens']!=VISUAL_TOKENS or config['shards']!=2):
@@ -63,9 +68,15 @@ def publish_run(config,rows,mode='auto'):
     return path
 
 
-def resolve_mode(output,mode='auto'):
+def resolve_mode(output,mode='auto',*,top_k=None):
     if mode not in ('auto','measure','resume','plot'):raise ValueError('Unknown run mode')
     root=Path(output)
+    if top_k is not None:
+        validate_top_k(top_k)
+        if (root/'run.json').exists():
+            old=read_json(root/'run.json')
+            old_k=old.get('top_k',old.get('measurement',{}).get('policy',{}).get('k',32))
+            if old_k!=top_k:raise ValueError('Existing run top_k differs; choose a new OUTPUT directory')
     if mode=='auto':return 'plot' if (root/'complete.json').exists() else ('resume' if (root/'run.json').exists() else 'measure')
     if mode=='plot' and not (root/'complete.json').exists():raise ValueError('Plot requires completed results; finalize a completed measurement first')
     return mode
@@ -92,16 +103,18 @@ def find_cache(path=''):
 
 
 def prepare_run(kind,output,*,adapter_repo='',adapter_revision='',projected_cache_input='',base_input='',prepared_input='',
-                mode='auto',source_identity=None,batch_size=BATCH_SIZE):
+                mode='auto',source_identity=None,batch_size=BATCH_SIZE,top_k=TOP_K):
     batch_size=validate_batch_size(batch_size)
+    top_k=validate_top_k(top_k)
     if kind not in COUNTS:raise ValueError('Unknown measurement')
-    root=Path(output).resolve();resolved=resolve_mode(root,mode)
+    root=Path(output).resolve();resolved=resolve_mode(root,mode,top_k=top_k)
     if resolved=='plot':return root/'run.json'
     if not adapter_repo or not adapter_revision:
         raise ValueError('Set ADAPTER_REPO and ADAPTER_REVISION in Cell 2 before downloading any artifacts')
     if (root/'run.json').exists():
         old=read_run(root/'run.json')  # Fail before changing existing receipt/inputs.
         if old['batch_size']!=batch_size:raise ValueError('Resume batch size differs; choose a new OUTPUT directory')
+        if old.get('top_k',old.get('measurement',{}).get('policy',{}).get('k',32))!=top_k:raise ValueError('Resume top_k differs; choose a new OUTPUT directory')
         if old['kind']!=kind:raise ValueError('Existing run kind differs')
     from scripts.kaggle_source_setup import ensure_no_workers
     ensure_no_workers([root])
@@ -122,14 +135,14 @@ def prepare_run(kind,output,*,adapter_repo='',adapter_revision='',projected_cach
         rows,filtered=filtered_data(Path(__file__).resolve().parents[1]/'data'/'drivelm_attention_v1',all_rows)
     else:rows=select_rows(all_rows,kind)
     if len(rows)!=COUNTS[kind]:raise ValueError('Measurement sample count mismatch')
-    policy=dict(POLICY,kind=kind,batch_size=batch_size)
+    policy=dict(POLICY,kind=kind,batch_size=batch_size,k=top_k)
     measurement=dict(schema=SCHEMA,policy=policy,model=merged['identity'],merged_files=merged['files'],
         cache=cache_identity(cache),prepared=artifacts['test_sha256'],mapping=identity(rows),filtered=filtered,
         sources=sources(),versions=versions())
     # Build the exact bytes used by atomic_jsonl without touching an old mapping.
     encoded=''.join(json.dumps(r,ensure_ascii=False,sort_keys=True,allow_nan=False)+'\n' for r in rows).encode()
     import hashlib
-    config=dict(kind=kind,output=str(root),count=len(rows),layers=list(LAYERS),visual_tokens=VISUAL_TOKENS,shards=2,batch_size=batch_size,
+    config=dict(kind=kind,output=str(root),count=len(rows),layers=list(LAYERS),visual_tokens=VISUAL_TOKENS,shards=2,batch_size=batch_size,top_k=top_k,
         measurement=measurement,fingerprint=identity(measurement),inputs_file=str(root/'inputs.jsonl'),
         inputs_sha256=hashlib.sha256(encoded).hexdigest(),artifacts=artifacts,cache_receipt=cache,
         source_provenance=source_identity or {},prepared_at=time.time())

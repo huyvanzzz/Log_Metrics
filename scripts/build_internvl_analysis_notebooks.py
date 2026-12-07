@@ -57,7 +57,7 @@ In Cell 2 fill `ADAPTER_REPO` and set the adapter revision (prefer a commit SHA)
 Only one analysis notebook may use the GPUs at a time. No training or pruning.
 
 Merge runs in a fresh CPU process (FP32), exits, then two GPU workers load FP16.
-Batch is configurable per GPU; OOM stops. Generation is greedy natural EOS, max64.
+Batch and causal K are editable in Cell 2 (default K64); OOM stops. Generation is greedy natural EOS, max64.
 For plots only: Cell 1 → Cell 2 (`RUN_MODE='plot'`) → figure cells → ZIP.
 To finalize completed shards after interruption: Cell 1 → Cell 2 → finalization cell.
 Preserve the whole output for partial resume; the final ZIP is a portable result.
@@ -73,6 +73,7 @@ Preserve the whole output for partial resume; the final ZIP is a portable result
             BASE_INPUT = ''  # blank uses pinned HF base
             PREPARED_INPUT = ''  # blank downloads pinned test metadata only
             IMAGE_INPUT = ''  # optional local original images for probing montage only
+            CAUSAL_TOP_K = 64  # causal top/bottom/random selection size
             BATCH_SIZE = 8  # configurable per GPU; OOM stops, no automatic reduction
             # For a private adapter, enable a Kaggle Secret named HF_TOKEN.
             if not os.environ.get('HF_TOKEN'):
@@ -84,7 +85,7 @@ Preserve the whole output for partial resume; the final ZIP is a portable result
                 except Exception:
                     pass  # Public adapters need no token.
             from internvl_analysis.runtime import resolve_mode
-            MODE = resolve_mode(OUTPUT, RUN_MODE)
+            MODE = resolve_mode(OUTPUT, RUN_MODE, top_k=CAUSAL_TOP_K if KIND == 'probing' else None)
             RUN_CONFIG = OUTPUT/'run.json'
             print(dict(mode=MODE, output=str(OUTPUT), batch_per_gpu=BATCH_SIZE))
         ''','''
@@ -94,7 +95,7 @@ Preserve the whole output for partial resume; the final ZIP is a portable result
                 RUN_CONFIG = prepare_run(KIND, OUTPUT, adapter_repo=ADAPTER_REPO,
                     adapter_revision=ADAPTER_REVISION, projected_cache_input=PROJECTED_CACHE_INPUT,
                     base_input=BASE_INPUT, prepared_input=PREPARED_INPUT, mode=RUN_MODE,
-                    source_identity=SOURCE_IDENTITY, batch_size=BATCH_SIZE)
+                    source_identity=SOURCE_IDENTITY, batch_size=BATCH_SIZE, top_k=CAUSAL_TOP_K)
                 print(RUN_CONFIG)
         ''','''
             # 4. Launch two GPU workers; both must pass preflight before any full measurement.

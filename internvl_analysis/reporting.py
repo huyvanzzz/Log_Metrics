@@ -7,7 +7,7 @@ import numpy as np
 from tqdm.auto import tqdm
 from internvl_benchmark.store import atomic_json,atomic_jsonl,digest,read_json,read_jsonl
 from .storage import Journal,PromptShard,AttentionReader,finalize_prompt,shard_indices,atomic_npz
-from .config import BATCH_SIZE,RANKING_LAYERS,LAYER_GROUPS,validate_batch_size
+from .config import BATCH_SIZE,RANKING_LAYERS,LAYER_GROUPS,TOP_K,validate_batch_size
 from .measurement import condition_specs
 
 _VERIFIED={}
@@ -195,7 +195,8 @@ def plot_results(path,*,part='all',image_input='',dpi=300):
                         item['group_map']=maps[audit['map_index'],item['group_result']['layer_start']//4]
             images=resolve_montage_images([item for items in examples.values() for item in items],root/'montage_images',image_input=image_input or None)
             for partition,items in examples.items():files+=plotting.plot_montage(items,images,out,partition=partition,dpi=dpi)
-        caption='Causal: zero embeddings before block0, fixed original generated answer, geometric-mean token probability ratios; random32 three repeats. Localization: exact phrase binding, global1536-token peak and bbox cell-center hit. Best-group examples are post-hoc, not independent validation.'
+        top_k=config.get('top_k',config.get('measurement',{}).get('policy',{}).get('k',TOP_K))
+        caption=f'Causal: zero embeddings before block0, fixed original generated answer, geometric-mean token probability ratios; random{top_k} three repeats. Localization: exact phrase binding, global1536-token peak and bbox cell-center hit. Best-group examples are post-hoc, not independent validation.'
     # Keep earlier panels in the figure receipt when cells render individually.
     existing=[p for p in out.glob('*') if p.suffix in ('.png','.pdf')]
     figure_provenance(path,list(dict.fromkeys(existing+files)),caption)

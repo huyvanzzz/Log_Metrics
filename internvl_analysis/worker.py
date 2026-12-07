@@ -9,7 +9,7 @@ import numpy as np
 from filelock import FileLock
 from internvl_benchmark.store import atomic_json,read_json,digest
 from .storage import Journal,PromptShard,shard_indices
-from .config import BATCH_SIZE,RANKING_LAYERS,LAYER_GROUPS,validate_batch_size
+from .config import BATCH_SIZE,RANKING_LAYERS,LAYER_GROUPS,TOP_K,validate_batch_size,validate_top_k
 
 
 def _numpy(value):
@@ -36,6 +36,7 @@ def _execute_batches(config,rank,rows,model,tokenizer,reader,progress=lambda val
         return values
     indices=shard_indices(config['count'],rank,config['shards']);journal=Journal(Path(config['output'])/'state',config['fingerprint'])
     batch_size=validate_batch_size(config.get('batch_size',BATCH_SIZE))
+    top_k=validate_top_k(config.get('top_k',config.get('measurement',{}).get('policy',{}).get('k',TOP_K)))
     kind=config['kind'];units=1 if kind=='prompt' else (2 if kind=='generated' else 28)
     work_total=math.ceil(len(indices)/batch_size)*units;work=0
     shard=PromptShard(config,rank) if kind=='prompt' else None
@@ -116,7 +117,7 @@ def _execute_batches(config,rank,rows,model,tokenizer,reader,progress=lambda val
             for spec in condition_specs():
                 stage='condition_'+spec['key'];old=journal.load(stage,key)
                 if old is None:
-                    selected=selected_for_condition(spec,batch_rows,arrays['ranking'])
+                    selected=selected_for_condition(spec,batch_rows,arrays['ranking'],top_k=top_k)
                     b=prepare()
                     # zero_embeddings expects a rectangular physical-position tensor.
                     import torch

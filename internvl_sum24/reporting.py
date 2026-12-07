@@ -133,7 +133,7 @@ def _finalize_probing(root,run):
     atomic_jsonl(folder/'responses.jsonl',sorted(responses,key=lambda r:r['eval_id']));atomic_jsonl(folder/'causal.jsonl',sorted(causal,key=lambda r:r['eval_id']));atomic_jsonl(folder/'localization_audit.jsonl',audits)
     atomic_npz(folder/'localization_maps.npz',dict(maps=np.stack(maps).astype('f4') if maps else np.empty((0,1536),dtype='f4')))
     atomic_npz(folder/'original_ranking.npz',dict(ranking=ranking,counts=counts,valid=valid_all))
-    summary=dict(questions=count,valid_questions=int(valid_all.sum()),excluded=dict(excluded),localization=aggregate_localization(audits))
+    summary=dict(top_k=run['policy'].get('causal_top_k',32),questions=count,valid_questions=int(valid_all.sum()),excluded=dict(excluded),localization=aggregate_localization(audits))
     atomic_json(folder/'summary.json',summary)
     names=['probing/'+n for n in ('inputs.jsonl','responses.jsonl','causal.jsonl','localization_audit.jsonl','localization_maps.npz','original_ranking.npz','summary.json')]
     _receipt(root,receipt,fingerprint,names);return names
@@ -256,7 +256,7 @@ def plot_results(path,*,part='all',image_input='',dpi=300):
         with np.load(root/'probing'/'localization_maps.npz',allow_pickle=False) as data:examples=_examples(read_jsonl(root/'probing'/'localization_audit.jsonl'),data['maps'])
         images=resolve_montage_images([e for items in examples.values() for e in items],root/'montage_images',image_input=image_input or None)
         for partition,items in examples.items():files+=plotting.plot_montage(items,images,out,partition=partition,dpi=dpi)
-    caption='Original FP32 sum across layers 0–23. Mean heads and queries before sum; no image-only renormalization. Causal fixed original answer; negative drops retained; Random averages three repeats. Localization uses one global 1536-token peak and literal phrase binding. Examples are deterministic hit/miss illustrations.'
+    caption=f"Causal Top/Bottom/Random K={run['policy'].get('causal_top_k',32)}. "+'Original FP32 sum across layers 0–23. Mean heads and queries before sum; no image-only renormalization. Causal fixed original answer; negative drops retained; Random averages three repeats. Localization uses one global 1536-token peak and literal phrase binding. Examples are deterministic hit/miss illustrations.'
     out.mkdir(exist_ok=True);(out/'caption.txt').write_text(caption+'\n',encoding='utf-8')
     atomic_json(out/'metadata.json',dict(identities=run['identities'],measurement='original',caption=caption,sources={n:digest(Path(__file__).parent/n) for n in ('reporting.py','plotting.py')},files={p.relative_to(root).as_posix():digest(p) for p in sorted(out.iterdir()) if p.suffix in ('.png','.pdf')}))
     return files

@@ -87,7 +87,17 @@ def stage_complete(root,run,stage,tasks=None):
     return all(verify_stage(root,t) or task_complete(root,run,select_probe_rows(rows,(t,)),t) for t in tasks)
 
 
-def resolve_mode(output,mode='auto',tasks=None):
+def validate_run_options(run,*,top_k=None,batch_size=None,causal_top_k=None):
+    from .config import validate_options,validate_causal_k
+    if top_k is not None:validate_options(top_k,batch_size if batch_size is not None else 8)
+    if batch_size is not None:validate_options(top_k if top_k is not None else 64,batch_size)
+    if causal_top_k is not None:validate_causal_k(causal_top_k)
+    for name,value in (('k',top_k),('batch_size',batch_size),('causal_top_k',causal_top_k)):
+        stored=run['policy'].get(name,32 if name=='causal_top_k' else None)
+        if value is not None and stored!=value:raise ValueError('K/batch changed; choose new OUTPUT')
+
+
+def resolve_mode(output,mode='auto',tasks=None,*,top_k=None,batch_size=None,causal_top_k=None):
     chosen=requested_tasks(tasks)
     if mode not in ('auto','measure','resume','report'):raise ValueError('Unknown RUN_MODE')
     root=root_path(output)
@@ -95,6 +105,7 @@ def resolve_mode(output,mode='auto',tasks=None):
         if mode in ('resume','report'):raise FileNotFoundError('No v2 run exists')
         return 'measure'
     run=read_run(root)
+    validate_run_options(run,top_k=top_k,batch_size=batch_size,causal_top_k=causal_top_k)
     if mode=='measure':raise FileExistsError('Run already exists; use auto/resume or new OUTPUT')
     complete=all(stage_complete(root,run,'benchmark' if t=='benchmark' else 'probing',None if t=='benchmark' else (t,)) for t in chosen)
     if mode=='report' and not complete:raise ValueError('Requested tasks are incomplete')
@@ -108,10 +119,11 @@ def _signatures(execution):
     return {str(p.resolve()):[p.stat().st_size,p.stat().st_mtime_ns] for p in names}
 
 
-def _prepare_core(root,top_k,batch_size,paths,source_identity):
+def _prepare_core(root,top_k,batch_size,paths,source_identity,causal_top_k=64):
     """Validate payload once and reuse its receipt between the two GPU stages."""
     from .data import SumReader
     old=read_run(root) if (root/'run.json').exists() else None
+    if old:validate_run_options(old,top_k=top_k,batch_size=batch_size,causal_top_k=causal_top_k)
     reader=SumReader(root/'prompt')
     if old and reader.manifest['fingerprint']!=old['identities']['prompt']:raise ValueError('Prompt reduction identity changed; choose new OUTPUT')
     existing=root/'execution.json'
@@ -134,11 +146,11 @@ def _prepare_core(root,top_k,batch_size,paths,source_identity):
     execution_ids=execution_identity();mapping=identity(rows)
     shared=dict(source=measurement,batch_size=batch_size,mapping=mapping)
     generation=identity(dict(shared,execution=execution_ids['probing'],policy='natural64-content-sum24-v2'))
-    run=dict(schema=SCHEMA,policy=dict(k=top_k,batch_size=batch_size,test_count=len(rows)),source=measurement,
+    run=dict(schema=SCHEMA,policy=dict(k=top_k,causal_top_k=causal_top_k,batch_size=batch_size,test_count=len(rows)),source=measurement,
         execution=execution_ids,identities=dict(prompt=reader.manifest['fingerprint'],
             top_k=identity(dict(shared,execution=execution_ids['benchmark'],generation=GENERATION,k=top_k,prompt=reader.manifest['fingerprint'],selection='stable_global_then_source_v1')),
             base=identity(dict(shared,execution=execution_ids['benchmark'],generation=GENERATION)),
-            generation=generation,causal=identity(dict(generation=generation,data=FILTERED_IDENTITY,policy='causal32-10conditions-v2')),
+            generation=generation,causal=identity(dict(generation=generation,data=FILTERED_IDENTITY,causal_top_k=causal_top_k,policy='causal-flexk-10conditions-v3')),
             localization=identity(dict(generation=generation,data=FILTERED_IDENTITY,policy='literal-globalpeak16-sum24-v2'))))
     encoded=''.join(json.dumps(r,ensure_ascii=False,sort_keys=True,allow_nan=False)+'\n' for r in rows).encode('utf-8')
     run['files']={'inputs.jsonl':hashlib.sha256(encoded).hexdigest()};run['fingerprint']=identity(run)
@@ -153,22 +165,23 @@ def _prepare_core(root,top_k,batch_size,paths,source_identity):
     return run
 
 
-def prepare_stage(stage,output,*,top_k=64,batch_size=8,projected_cache_input='',merged_model_input='',base_input='',prepared_input='',mode='auto',source_identity=None,tasks=None):
-    from .config import validate_options
+def prepare_stage(stage,output,*,top_k=64,causal_top_k=64,batch_size=8,projected_cache_input='',merged_model_input='',base_input='',prepared_input='',mode='auto',source_identity=None,tasks=None):
+    from .config import validate_options,validate_causal_k
     validate_options(top_k,batch_size)
+    causal_top_k=validate_causal_k(causal_top_k)
     if stage not in ('benchmark','probing'):raise ValueError('Unknown GPU stage')
     if mode not in ('auto','measure','resume','report'):raise ValueError('Unknown RUN_MODE')
     selected=requested_tasks(tasks,probing=True) if stage=='probing' else ()
     root=root_path(output);root.mkdir(parents=True,exist_ok=True);ensure_idle(root)
     if (root/'run.json').exists():
         run=read_run(root)
-        if (run['policy']['k'],run['policy']['batch_size'])!=(top_k,batch_size):raise ValueError('K/batch changed; choose new OUTPUT')
+        validate_run_options(run,top_k=top_k,batch_size=batch_size,causal_top_k=causal_top_k)
         if stage_complete(root,run,stage,selected):return root/'run.json'
         if mode!='report':read_run(root,check_execution=True,stage=stage)
     elif mode in ('resume','report'):raise FileNotFoundError('No v2 run exists')
     if mode=='report':raise ValueError('Requested stage incomplete')
     paths=dict(projected_cache_input=str(projected_cache_input),merged_model_input=str(merged_model_input),base_input=str(base_input),prepared_input=str(prepared_input))
-    run=_prepare_core(root,top_k,batch_size,paths,source_identity)
+    run=_prepare_core(root,top_k,batch_size,paths,source_identity,causal_top_k=causal_top_k)
     if stage=='benchmark':
         from .runtime import _save_selection
         from .data import SumReader

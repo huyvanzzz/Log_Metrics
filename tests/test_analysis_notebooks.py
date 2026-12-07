@@ -18,3 +18,15 @@ def test_analysis_notebooks_reproduce_and_do_not_inherit_benchmark_policy():
             if cell['cell_type']=='code':
                 ast.parse(''.join(cell['source']))
                 assert cell['execution_count'] is None and cell['outputs']==[]
+
+
+def test_measurement_notebooks_expose_independent_editable_k():
+    from scripts.build_internvl_analysis_notebooks import make_notebooks
+    from scripts.build_internvl_notebook import make_notebook
+    for notebook in make_notebooks().values():
+        code = '\n'.join(''.join(c['source']) for c in notebook['cells'] if c['cell_type'] == 'code')
+        assert 'CAUSAL_TOP_K = 64' in code
+        assert 'top_k=CAUSAL_TOP_K' in code
+    code = '\n'.join(''.join(c['source']) for c in make_notebook()['cells'] if c['cell_type'] == 'code')
+    assert 'TOP_K = 64' in code
+    assert code.count('top_k=TOP_K') == 3

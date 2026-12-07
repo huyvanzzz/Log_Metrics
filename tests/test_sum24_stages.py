@@ -76,7 +76,7 @@ def test_v2_rejects_legacy_root_and_corrupt_run(tmp_path):
 
 def test_stage_report_mode_never_resolves_artifacts(tmp_path,monkeypatch):
     from internvl_sum24 import stages
-    monkeypatch.setattr(stages,'read_run',lambda *a,**kw:dict(policy=dict(k=64,batch_size=8)))
+    monkeypatch.setattr(stages,'read_run',lambda *a,**kw:dict(policy=dict(k=64,batch_size=8,causal_top_k=64)))
     monkeypatch.setattr(stages,'ensure_idle',lambda *a:None)
     monkeypatch.setattr(stages,'stage_complete',lambda *a,**kw:True)
     atomic_json(tmp_path/'run.json',{})

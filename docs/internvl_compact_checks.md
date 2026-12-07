@@ -1,0 +1,13 @@
+﻿# InternVL compact causal and localization
+
+Open `notebooks/kaggle_internvl_compact_causal_localization.ipynb` in Kaggle. Enable Internet and two T4 GPUs. Push the source branch before running setup.
+
+In Cell 2 set the adapter repo/revision (or a compatible merged artifact), projected cache directory, and optional base/prepared paths. No prompt-attention export is needed. Defaults: `CAUSAL_TOP_K=64`, `BATCH_SIZE=8`. Remove task names from `RUN_TASKS` to skip them. Run All, or run setup/shared preparation followed by individual task cells. Each GPU has tqdm/elapsed/ETA. Interrupting wait leaves workers running; rerun the wait/task cell to reconnect. Use the explicit stop cell before leaving. OOM stops, never changes batch.
+
+Causal uses 2,581 filtered questions and separate rankings Sum24, decoder block16 and block17. Both Keep and Remove physically compact visual embeddings before decoder0 for Top/Bottom/Random. Keep retains K image tokens; Remove retains 1536-K. All text remains, original RoPE positions are retained, and original generated answer IDs are scored without generating again. Random repeats three times and is shared between rankings (18 unique conditions for all three). This replaces zero intervention only in this new experiment; older protocols are unchanged.
+
+Localization uses only 959 filtered questions: 749 coordinate questions/targets and 210 non-coordinate questions/652 targets. It retains full context and evaluates decoder blocks16,17,18 independently using exact generated phrase matches and global visual peak inside bbox. Coverage and eligible denominators are reported separately. No benchmark runs here.
+
+Generation/replay is shared, greedy with natural EOS and a 64-token cap. Ground truth never controls generation. Source data, cache and trained checkpoint identity are checked. New K/batch/model requires a new OUTPUT. Adding tasks preserves committed generation membership; save the whole OUTPUT for partial resume. `RUN_MODE='report'` uses finalized saved numeric results without HF/model/cache; montage may download only its selected images.
+
+Each causal cell finalizes scores and scatter; localization cells finalize accuracy/coverage. Final comparison figures use shared linear limits without clipping negative/outlier scores. Montage is post-hoc, up to three examples per partition. Figures are PNG300dpi and PDF. Final ZIP uses no compression and contains selected completed task results, reduced maps, selections, responses, audits, figures and provenance; excludes model/cache/raw images/work journals. Never interpret the archive as a partial-resume backup.

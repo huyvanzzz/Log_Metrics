@@ -1,4 +1,4 @@
-# InternVL2.5-2B: benchmark thời gian Base và Top-32
+# InternVL2.5-2B: benchmark thời gian Base và Top-K
 
 Implementation nằm trên branch `internvl2-5-2b-benchmark`, worktree
 `D:\AD\Visualize-InternVL2_5-2B`. Source SmolVLM được lưu riêng tại
@@ -58,12 +58,12 @@ Model là `OpenGVLab/InternVL2_5-2B`, revision
 `d2a6914f681dbb9148c4ac11e6fa92452010506e`.
 
 Sáu camera theo thứ tự Front, Front-Left, Front-Right, Back, Back-Left, Back-Right.
-Mỗi ảnh một tile 448×448 → 256 visual tokens. Base giữ 1.536; Top-32 lấy ngẫu nhiên
+Mỗi ảnh một tile 448×448 → 256 visual tokens. Base giữ 1.536; Top-K lấy ngẫu nhiên
 32 vị trí trên toàn bộ sáu camera, seed 42 gắn với sample ID bằng SHA-256, rồi sort
 về thứ tự prompt. Giữ mọi non-visual tokens và original RoPE positions; KV slots
 được compact. Không có attention selector hoặc training.
 
-Cả hai GPU chạy Base trên shards 8.409/8.408, rồi cùng chạy Top-32. Mỗi GPU nạp
+Cả hai GPU chạy Base trên shards 8.409/8.408, rồi cùng chạy Top-K. Mỗi GPU nạp
 LLM một lần. Mỗi cấu hình có 526 batches/GPU, batch cuối 9/8. Không phân nhóm theo
 độ dài hoặc đổi batch membership. Vision/projector không có trong worker benchmark.
 
@@ -80,7 +80,7 @@ Quota = `min(reference content token count + 1 EOS, 512)`. Reference không đư
 
 Config wall time đo từ controller start gate tới GPU cuối hoàn tất: đọc projected
 features → fusion/compaction → generation → decode → atomic commit predictions.
-Không cộng elapsed của hai GPU. Base và Top-32 dùng cùng adapter và output quotas.
+Không cộng elapsed của hai GPU. Base và Top-K dùng cùng adapter và output quotas.
 
 Download/cache, setup/load, numerical preflight, warm-up, scoring và ZIP được ghi
 riêng. Scoring/ZIP không chạy đồng thời benchmark. Summary lưu useful quota tokens,
@@ -124,3 +124,5 @@ và tốc độ thực tế phải được notebook preflight kiểm chứng tr
 Preflight chạy FP16 eager/SDPA parity, cached/uncached, all-keep, batched/single,
 last-position head, actual efficient-kernel dispatch và batch-16/quota-512 stress
 cho cả hai cấu hình. Sai lệch hoặc OOM làm dừng, không đổi phép đo để chạy tiếp.
+
+`TOP_K=64` is editable in Cell2. Start a fresh output directory when changing K; existing selections and journals remain tied to the saved K.

@@ -27,7 +27,7 @@ def test_real_native_decoder_pipeline_without_vision_or_projector(native,tmp_pat
         selection=random_selection(f'test-{i}'),quota=2+i) for i in range(3)]
     inputs=tmp_path/'inputs.jsonl';atomic_jsonl(inputs,rows)
     config=dict(output=str(tmp_path),fingerprint='tiny-native',count=3,batch_size=16,
-        configs=['base','top32'],artifacts={'inputs_file':str(inputs)})
+        schema_version=2,top_k=64,configs=['base','top_k'],artifacts={'inputs_file':str(inputs)})
     run=atomic_json(tmp_path/'run.json',config)
     class Tokenizer:
         def decode(self,ids,**kwargs):return ' '.join(str(i) for i in ids if i!=92542)
@@ -37,7 +37,7 @@ def test_real_native_decoder_pipeline_without_vision_or_projector(native,tmp_pat
             for rank in range(2):
                 def generate(batch):
                     projected=np.stack([reader[r['feature_index']] for r in batch])
-                    return generate_batch(model,Tokenizer(),batch,projected,topk=name=='top32')
+                    return generate_batch(model,Tokenizer(),batch,projected,topk=name=='top_k')
                 execute_config(config,rank,name,rows,generate,lambda:None)
         summary=report_run(run,score_fn=lambda rows,expected_count:
             dict(metrics={'fixture_count':expected_count},diagnostics={'count':len(rows)}))
@@ -48,6 +48,6 @@ def test_real_native_decoder_pipeline_without_vision_or_projector(native,tmp_pat
             assert all(p['generated_ids'][-1]==92542 for p in predictions)
         with zipfile.ZipFile(zip_results(run)) as archive:
             assert archive.testzip() is None
-            assert 'predictions/top32.jsonl' in archive.namelist()
+            assert 'predictions/top_k.jsonl' in archive.namelist()
     finally:
         torch.set_num_threads(old_threads)

@@ -72,6 +72,11 @@ def numerical_preflight(adapter,tokenizer,rows,projected_reader,progress=None):
         report['checks'][name]=detail
         if progress is not None:
             progress(name)
+    selection_counts={len(row['selection']) for row in rows}
+    if len(selection_counts)!=1:
+        raise ValueError('Preflight requires a consistent top_k selection policy')
+    top_label=f'top{selection_counts.pop()}'
+    report['top_k']=len(rows[0]['selection'])
     sample=[max(rows,key=lambda r:len(r['input_ids']))]
     projected=_read(projected_reader,sample)
     # Check final hidden slicing against native full-vocabulary projection on a short real token prefix.
@@ -80,7 +85,7 @@ def numerical_preflight(adapter,tokenizer,rows,projected_reader,progress=None):
     limited=adapter(input_ids=ids,use_cache=False).logits
     mark('last_head',_assert_close(direct,limited,'last-position head'))
     for topk in (False,True):
-        label='top32' if topk else 'base'
+        label=top_label if topk else 'base'
         fused=fuse_and_compact(adapter,sample,projected,topk=topk)
         args=_forward_args(fused)
         optimized=adapter(**args,use_cache=True)
@@ -135,7 +140,7 @@ def numerical_preflight(adapter,tokenizer,rows,projected_reader,progress=None):
         single=fuse_and_compact(adapter,[row],pair_projected[index:index+1],topk=True)
         single_logits=adapter(**_forward_args(single)).logits
         batch_metrics.append(_assert_close(pair_logits[index:index+1],single_logits,'batched/single'))
-    mark('top32_batched_single',batch_metrics)
+    mark(top_label+'_batched_single',batch_metrics)
     allkeep=[dict(sample[0],selection=list(range(torch.as_tensor(projected).flatten(1,-2).shape[1])))]
     base=fuse_and_compact(adapter,allkeep,projected,topk=False)
     kept=fuse_and_compact(adapter,allkeep,projected,topk=True)
@@ -158,6 +163,6 @@ def numerical_preflight(adapter,tokenizer,rows,projected_reader,progress=None):
         torch.cuda.synchronize()
         if len(result)!=16 or any(len(item['generated_ids'])!=512 for item in result):
             raise RuntimeError('Batch-16 quota-512 stress did not complete fixed workload')
-        mark(('top32' if topk else 'base')+'_batch16_quota512',{'peak_allocated':torch.cuda.max_memory_allocated(device)})
+        mark((top_label if topk else 'base')+'_batch16_quota512',{'peak_allocated':torch.cuda.max_memory_allocated(device)})
     report['passed']=True
     return report

@@ -15,11 +15,13 @@ def condition_specs():
 def _numpy(value):return value.detach().cpu().numpy() if hasattr(value,'detach') else np.asarray(value)
 
 
-def _selected(spec,rows,ranking):
+def _selected(spec,rows,ranking,k=CAUSAL_K):
+    from .config import validate_causal_k
+    k=validate_causal_k(k)
     if spec['kind']=='random':
         from internvl_analysis.measurement import random_indices
-        return [random_indices(r['sample_id'])[spec['repeat']] for r in rows]
-    return topk_indices(ranking,CAUSAL_K,largest=spec['kind']=='top').tolist()
+        return [random_indices(r['sample_id'],k=k)[spec['repeat']] for r in rows]
+    return topk_indices(ranking,k,largest=spec['kind']=='top').tolist()
 
 
 def _batch(root,run,ids,rows,model,tokenizer,cache,ops,progress,check):
@@ -84,7 +86,7 @@ def _batch(root,run,ids,rows,model,tokenizer,cache,ops,progress,check):
     for spec in condition_specs():
         check();stage='condition_'+spec['key'];old=journal.load(stage,key)
         if old is None:
-            selected=_selected(spec,batch_rows,arrays['ranking']);b=prepare(records)
+            selected=_selected(spec,batch_rows,arrays['ranking'],k=run['policy'].get('causal_top_k',CAUSAL_K));b=prepare(records)
             b=dict(b,image_positions=torch.as_tensor(b['image_positions'],device=b['inputs_embeds'].device,dtype=torch.long))
             progress(stage='probing_condition',condition=spec['key'])
             changed=ops['zero'](b,selected,spec['action']);scores=_numpy(ops['score'](model,changed)).astype(np.float32);scores[~valid]=0

@@ -1,4 +1,4 @@
-"""One persistent FP16 LLM per GPU; base and top32 share its lifetime."""
+"""One persistent FP16 LLM per GPU; base and top_k share its lifetime."""
 import json
 import os
 from pathlib import Path
@@ -15,14 +15,14 @@ from .runtime import (atomic_json, batch_directory, batch_plan, committed_batche
 def base_finished(states):
     return all(s.get('state') == 'done' or
                (s.get('state') == 'finished' and s.get('config') == 'base') or
-               (s.get('config') == 'top32' and s.get('state') in ('ready', 'running', 'finished'))
+               (s.get('config') == 'top_k' and s.get('state') in ('ready', 'running', 'finished'))
                for s in states)
 
 
 def generate_for_config(adapter, tokenizer, batch, reader, name):
     from .adapter import generate_batch
     projected = [reader[row['feature_index']] for row in batch]
-    return generate_batch(adapter, tokenizer, batch, projected, topk=name == 'top32')
+    return generate_batch(adapter, tokenizer, batch, projected, topk=name == 'top_k')
 
 
 def write_receipt(config, category, rank, record, name=None):
@@ -178,7 +178,7 @@ def run(config_path, rank):
                                      peak_reserved_bytes=torch.cuda.max_memory_reserved(),
                                      fixed_batch_size=16))
                 update(dict(state='finished', config=name))
-                # Do not warm up top32 until every GPU has finished base.
+                # Do not warm up top_k until every GPU has finished base.
                 while name == 'base' and not base_finished(statuses(config)):
                     check_peer()
                     time.sleep(.25)

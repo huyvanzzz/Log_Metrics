@@ -25,7 +25,7 @@ before causal/localization begins. Benchmark generation uses natural EOS, capped
 at 512 tokens. Causal/localization has separate generation, capped at 64 tokens;
 it never uses benchmark answers or the full test set.
 
-Causal uses 2,581 filtered questions (K32, ten zero-embedding conditions).
+Causal uses 2,581 filtered questions (editable causal K, default64; ten zero-embedding conditions).
 Localization uses 959 filtered questions: 749 coordinate questions/targets and
 210 non-coordinate questions/652 targets. When both tasks are enabled they share
 generation/replay within the 2,581-question causal set. Localization-only uses
@@ -35,7 +35,7 @@ Set task flags in Cell 2 to run only the desired group. Disabled cells print a
 skip message. Interrupting a wait does not kill workers; rerun that wait cell to
 reconnect. Never run benchmark and probing GPU groups concurrently. Production
 timing excludes model load/preflight and is separate for each config/attempt.
-Defaults: Top-K64, batch8/GPU; OOM stops without reducing batch. Use the new v2
+Defaults: benchmark K64, causal K64 (independently editable), batch8/GPU; OOM stops without reducing batch. Use the new v2
 output; old workflow outputs are not imported. Preserve all output for resume.
 """
     codes = [header, """
@@ -49,7 +49,8 @@ output; old workflow outputs are not imported. Preserve all output for resume.
         RUN_BENCHMARK = True
         RUN_CAUSAL = True
         RUN_LOCALIZATION = True
-        TOP_K = 64
+        TOP_K = 64  # benchmark selection size
+        CAUSAL_TOP_K = 64  # independent causal top/bottom/random selection size
         BATCH_SIZE = 8
         RUN_MODE = 'auto'  # auto / measure / resume / report
         OUTPUT = Path('/kaggle/working/internvl_sum24_outputs_v2')
@@ -60,9 +61,10 @@ output; old workflow outputs are not imported. Preserve all output for resume.
         if not TASKS:
             raise ValueError('Enable at least one task in Cell 2')
         from internvl_sum24.stages import resolve_mode
-        MODE = resolve_mode(OUTPUT, RUN_MODE, tasks=TASKS)
+        MODE = resolve_mode(OUTPUT, RUN_MODE, tasks=TASKS,
+                            top_k=TOP_K, causal_top_k=CAUSAL_TOP_K, batch_size=BATCH_SIZE)
         RUN_CONFIG = OUTPUT/'run.json'
-        print(dict(mode=MODE, tasks=TASKS, top_k=TOP_K,
+        print(dict(mode=MODE, tasks=TASKS, top_k=TOP_K, causal_top_k=CAUSAL_TOP_K,
                    batch_per_gpu=BATCH_SIZE, output=str(OUTPUT)))
     """, """
         # 3. CPU-only prompt sum24. Report never opens external artifacts.
@@ -83,7 +85,7 @@ output; old workflow outputs are not imported. Preserve all output for resume.
                 pass
         from internvl_sum24.stages import prepare_stage, launch_stage, wait_stage
         from internvl_sum24.stage_reporting import finalize_stage, report_benchmark, plot_stage, bundle_results
-        PREPARE_KWARGS = dict(top_k=TOP_K, batch_size=BATCH_SIZE,
+        PREPARE_KWARGS = dict(top_k=TOP_K, causal_top_k=CAUSAL_TOP_K, batch_size=BATCH_SIZE,
             projected_cache_input=PROJECTED_CACHE_INPUT,
             merged_model_input=MERGED_MODEL_INPUT, base_input=BASE_INPUT,
             prepared_input=PREPARED_INPUT, mode=RUN_MODE,
@@ -136,7 +138,7 @@ output; old workflow outputs are not imported. Preserve all output for resume.
         else:
             print('Causal/localization wait skipped')
     """, """
-        # 12. Causal completion/scatter: 2,581 questions and ten K32 conditions.
+        # 12. Causal completion/scatter: 2,581 questions and ten conditions using CAUSAL_TOP_K.
         if RUN_CAUSAL:
             print(finalize_stage(RUN_CONFIG, 'probing', tasks=('causal',)))
             print(plot_stage(RUN_CONFIG, 'causal'))

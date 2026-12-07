@@ -8,7 +8,8 @@ identity come from the source export; no adapter revision is selected separately
 Private artifacts may use a Kaggle `HF_TOKEN` secret.
 
 Use the new output `/kaggle/working/internvl_sum24_outputs_v2`. Old workflow
-batches are not imported. Keep `TOP_K=64` and `BATCH_SIZE=8` unless intentionally
+batches are not imported. Cell 2 exposes independent `TOP_K=64` for benchmark and `CAUSAL_TOP_K=64`
+for causal top/bottom/random sets, plus `BATCH_SIZE=8`. Change these when intentionally
 starting another output with different settings. OOM stops; batch never shrinks.
 
 ## Run only what you need
@@ -47,7 +48,7 @@ as a single continuous benchmark.
 ## Filtered causal/localization work
 
 This generation is separate from benchmark generation and capped at 64 tokens.
-Causal uses 2,581 filtered questions (1,291/1,290 GPU shards), K32 top/bottom and
+Causal uses 2,581 filtered questions (1,291/1,290 GPU shards), editable `CAUSAL_TOP_K` top/bottom sets (default64) and
 three random controls, ten zero-embedding conditions. Localization uses only the
 749 coordinate questions/749 targets and 210 other questions/652 targets.
 Localization-only handles 959 questions (480/479 shards), without causal scoring

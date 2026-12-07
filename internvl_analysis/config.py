@@ -6,7 +6,7 @@ VISUAL_TOKENS=1536
 BATCH_SIZE=16
 QUERY_CHUNK=8
 MAX_NEW_TOKENS=64
-TOP_K=32
+TOP_K=64
 SEED=42
 COUNTS={'prompt':16817,'generated':1000,'probing':2581}
 SCHEMA='internvl-analysis-v1'
@@ -17,10 +17,16 @@ POLICY=dict(query='last_valid_native_prompt_or_generated_content_including_self'
     generation='greedy_natural_eos',query_chunk=8,layers=list(LAYERS),
     ranking_layers=list(RANKING_LAYERS),layer_groups=[list(g) for g in LAYER_GROUPS],
     causal='zero_projected_embeddings_before_block0_geometric_mean_probability_ratio',
-    localization='literal_unique_phrase_global_peak_16x16_bbox_center_inclusive',seed=42,k=32)
+    localization='literal_unique_phrase_global_peak_16x16_bbox_center_inclusive',seed=42,k=TOP_K)
 
 
 def validate_batch_size(value):
     if type(value) is not int or value < 1:
         raise ValueError("batch_size must be a positive integer")
+    return value
+
+
+def validate_top_k(value):
+    if type(value) is not int or not 1 <= value <= VISUAL_TOKENS:
+        raise ValueError(f"top_k must be an integer from 1 to {VISUAL_TOKENS}")
     return value

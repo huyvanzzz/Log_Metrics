@@ -38,7 +38,7 @@ def test_barrier_requires_both_and_propagates_failure(tmp_path):
     assert runtime.read_json(tmp_path/'commands'/'base.json')['action'] == 'start'
     runtime.write_status(config, 1, dict(state='failed', error='OOM'))
     with pytest.raises(RuntimeError, match='OOM'):
-        runtime.advance_barrier(config, 'top32')
+        runtime.advance_barrier(config, 'top_k')
 
 def test_barrier_replaces_stale_gate_for_new_worker_attempt(tmp_path):
     config = dict(output=str(tmp_path), fingerprint='abc')
@@ -108,7 +108,7 @@ def test_failed_attempt_is_persisted_and_resume_not_clean(tmp_path):
 def test_base_completion_barrier_does_not_accept_ready_base():
     from internvl_benchmark.worker import base_finished
     assert not base_finished([dict(state='finished',config='base'),dict(state='ready',config='base')])
-    assert base_finished([dict(state='ready',config='top32'),dict(state='finished',config='base')])
+    assert base_finished([dict(state='ready',config='top_k'),dict(state='finished',config='base')])
 
 def test_resume_rejects_rechecksummed_wrong_row_identity(tmp_path):
     config=dict(output=str(tmp_path),fingerprint='abc',count=2,batch_size=16)
@@ -141,7 +141,7 @@ def test_generation_helper_uses_indices_and_config(monkeypatch):
         return ['result']
     module.generate_batch=generate
     monkeypatch.setitem(sys.modules,'internvl_benchmark.adapter',module)
-    assert generate_for_config(None,None,[dict(feature_index=1)],['a','b'],'top32') == ['result']
+    assert generate_for_config(None,None,[dict(feature_index=1)],['a','b'],'top_k') == ['result']
     assert observed == [(['b'],True)]
 
 def test_worker_receipt_paths_and_batch_start_time(tmp_path):
@@ -164,7 +164,7 @@ def test_progress_snapshot_uses_verified_completed_work_over_stale_status():
 
 def test_wait_complete_reconnect_initializes_full_bars_without_new_generation(tmp_path,monkeypatch):
     import tqdm.auto
-    config=dict(output=str(tmp_path),fingerprint='abc',count=2,batch_size=16,configs=['base','top32'])
+    config=dict(output=str(tmp_path),fingerprint='abc',count=2,batch_size=16,configs=['base','top_k'])
     rows=[dict(row_index=i,sample_id=str(i),quota=2) for i in range(2)]
     inputs=tmp_path/'inputs.jsonl'
     inputs.write_text('\n'.join(json.dumps(row) for row in rows))
@@ -226,17 +226,17 @@ def test_execution_checks_peer_before_each_batch_and_stops(tmp_path):
 
 
 def test_generation_phase_requires_current_gate_attempt(tmp_path):
-    config=dict(output=str(tmp_path),configs=['base','top32'],fingerprint='abc')
+    config=dict(output=str(tmp_path),configs=['base','top_k'],fingerprint='abc')
     states=[dict(state='ready',config='base',attempt='new') for _ in range(2)]
     runtime.atomic_json(tmp_path/'commands'/'base.json',dict(workers=['old','old'],started_at=3))
     assert runtime.active_generation_phase(config,states) is None
     runtime.atomic_json(tmp_path/'commands'/'base.json',dict(workers=['new','new'],started_at=4))
     assert runtime.active_generation_phase(config,states) == ('base',4)
-    for state in states:state.update(config='top32',stage='warmup',state='finished')
+    for state in states:state.update(config='top_k',stage='warmup',state='finished')
     assert runtime.active_generation_phase(config,states) is None
-    runtime.atomic_json(tmp_path/'commands'/'top32.json',dict(workers=['new','new'],started_at=8))
+    runtime.atomic_json(tmp_path/'commands'/'top_k.json',dict(workers=['new','new'],started_at=8))
     for state in states:state['state']='ready'
-    assert runtime.active_generation_phase(config,states) == ('top32',8)
+    assert runtime.active_generation_phase(config,states) == ('top_k',8)
 
 
 def test_execute_persists_immutable_controller_gate(tmp_path):
@@ -249,7 +249,7 @@ def test_execute_persists_immutable_controller_gate(tmp_path):
 
 
 def test_launch_rejects_mixed_live_cohort_before_spawning(tmp_path,monkeypatch):
-    config=dict(output=str(tmp_path),fingerprint='abc',count=2,batch_size=16,configs=['base','top32'])
+    config=dict(output=str(tmp_path),fingerprint='abc',count=2,batch_size=16,configs=['base','top_k'])
     rows=[dict(row_index=i,sample_id=str(i),quota=2) for i in range(2)]
     inputs=tmp_path/'inputs.jsonl';inputs.write_text('\n'.join(json.dumps(r) for r in rows))
     config['artifacts']={'inputs_file':str(inputs)}
@@ -275,3 +275,17 @@ def test_completed_child_is_reaped_before_returning_wait(tmp_path,monkeypatch):
         assert observed
     finally:
         runtime._PROCESSES.pop(456789,None)
+
+
+def test_run_records_editable_selection_policy_and_rejects_resume_change(tmp_path, monkeypatch):
+    from internvl_benchmark import config
+    monkeypatch.setattr(config, 'COUNT', 2)
+    inputs = tmp_path/'inputs.jsonl'
+    inputs.write_text('\n'.join(json.dumps(dict(sample_id=str(i),selection=list(range(32)))) for i in range(2)))
+    artifacts = dict(inputs_file=str(inputs), model_identity='fixed')
+    path = runtime.prepare_run(tmp_path/'run', artifacts, dict(manifest={}), top_k=32)
+    run = runtime.read_json(path)
+    assert run['configs'] == ['base', 'top_k']
+    assert run['measurement']['top_k'] == run['top_k'] == 32
+    with pytest.raises(ValueError, match='identity|selection'):
+        runtime.prepare_run(tmp_path/'run', artifacts, dict(manifest={}), top_k=64)

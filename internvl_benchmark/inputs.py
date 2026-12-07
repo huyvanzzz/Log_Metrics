@@ -8,14 +8,15 @@ import numpy as np
 from tqdm.auto import tqdm
 
 from .config import (CAMERA_KEYS, COUNT, EOS_TOKEN_ID, IMAGE_TOKEN_ID, MAX_NEW_TOKENS,
-                     PAD_TOKEN_ID, SEED, TOP_K, VISUAL_TOKENS)
+                     PAD_TOKEN_ID, SEED, TOP_K, VISUAL_TOKENS, validate_top_k)
 from .store import atomic_json, atomic_jsonl, digest, identity, read_json, read_jsonl
 
 
-def random_selection(sample_id,seed=SEED):
+def random_selection(sample_id,seed=SEED,*,top_k=TOP_K):
+    validate_top_k(top_k)
     raw = hashlib.sha256(f'{seed}:{sample_id}'.encode('utf-8')).digest()
     rng = np.random.Generator(np.random.PCG64(int.from_bytes(raw,'big')))
-    return sorted(rng.choice(VISUAL_TOKENS,size=TOP_K,replace=False).tolist())
+    return sorted(rng.choice(VISUAL_TOKENS,size=top_k,replace=False).tolist())
 
 
 def answer_quota(tokenizer,answer):
@@ -55,15 +56,16 @@ def read_inputs(path):
 
 
 def prepare_inputs(prepared_file,model_dir,output_file,*,expected_count=COUNT,
-                   tokenizer=None,conversation_factory=None):
+                   tokenizer=None,conversation_factory=None,top_k=TOP_K):
+    validate_top_k(top_k)
     output = Path(output_file)
     receipt_path = output.with_suffix('.identity.json')
     model_dir = Path(model_dir)
     files = ('tokenizer.model','tokenizer_config.json','special_tokens_map.json',
              'added_tokens.json','tokenization_internlm2.py','conversation.py','config.json')
-    policy = dict(version=1,prepared_sha256=digest(prepared_file),count=expected_count,
+    policy = dict(version=2,prepared_sha256=digest(prepared_file),count=expected_count,
         tokenizer={name:digest(model_dir/name) for name in files if (model_dir/name).is_file()},
-        camera_order=list(CAMERA_KEYS),image_tokens=VISUAL_TOKENS,seed=SEED,top_k=TOP_K,
+        camera_order=list(CAMERA_KEYS),image_tokens=VISUAL_TOKENS,seed=SEED,top_k=top_k,
         quota='min(reference_no_specials_length+EOS,512)',prompt='native_internvl2_5_six_camera_labels')
     if receipt_path.exists():
         previous = read_json(receipt_path)
@@ -105,7 +107,7 @@ def prepare_inputs(prepared_file,model_dir,output_file,*,expected_count=COUNT,
             raise ValueError('Prompt plus quota exceeds native tokenizer context; no silent truncation')
         rows.append(dict(source,row_index=i,feature_key=key,feature_index=frame_index[key],
             input_ids=ids,image_positions=positions,original_length=len(ids),query_position=len(ids)-1,
-            quota=quota,selection=random_selection(source['sample_id'])))
+            quota=quota,selection=random_selection(source['sample_id'],top_k=top_k)))
     atomic_jsonl(output,rows)
     result = dict(policy=policy,count=len(rows),frame_count=len(frame_index),sha256=digest(output),
                   frame_keys=list(frame_index),selection_sha256=identity([r['selection'] for r in rows]))

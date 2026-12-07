@@ -64,3 +64,17 @@ def test_run_layer_axis_is_locked_by_fingerprinted_policy(tmp_path):
     assert read_run(path,check_execution=False)['layers']==list(range(24))
     atomic_json(path,dict(config,layers=list(reversed(config['layers']))))
     with pytest.raises(ValueError,match='fingerprinted measurement policy'):read_run(path,check_execution=False)
+
+
+def test_run_k_is_locked_by_fingerprinted_policy(tmp_path):
+    from internvl_analysis.runtime import read_run
+    from internvl_benchmark.store import atomic_json,atomic_jsonl,digest,identity
+    from internvl_analysis.config import POLICY
+    inputs=tmp_path/'inputs.jsonl';atomic_jsonl(inputs,[])
+    measurement=dict(policy=dict(POLICY,kind='probing',k=17))
+    config=dict(measurement=measurement,fingerprint=identity(measurement),inputs_file=str(inputs),inputs_sha256=digest(inputs),
+        kind='probing',count=2581,layers=list(range(24)),batch_size=16,shards=2,visual_tokens=1536,top_k=17)
+    path=tmp_path/'run.json';atomic_json(path,config)
+    assert read_run(path,check_execution=False)['top_k']==17
+    atomic_json(path,dict(config,top_k=64))
+    with pytest.raises(ValueError,match='fingerprinted measurement policy'):read_run(path,check_execution=False)

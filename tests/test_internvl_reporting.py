@@ -11,7 +11,7 @@ def fixture_run(tmp_path):
     rows = [dict(row_index=i,sample_id=f'test-{i}',eval_id=i,answer='red',quota=2,
                  input_ids=[1],image_positions=[],selection=[3]) for i in range(3)]
     inputs = tmp_path/'inputs.jsonl'; atomic_jsonl(inputs,rows)
-    config = dict(output=str(tmp_path),count=3,batch_size=16,configs=['base','top32'],
+    config = dict(output=str(tmp_path),count=3,batch_size=16,schema_version=2,top_k=64,configs=['base','top_k'],
                   fingerprint='test',artifacts=dict(inputs_file=str(inputs)),source_commit='abc')
     run = atomic_json(tmp_path/'run.json',config)
     for name in config['configs']:
@@ -36,10 +36,13 @@ def test_report_coverage_wallclock_reuse_and_result_zip(tmp_path):
         assert len(rows)==expected_count==3
         return dict(metrics={'BLEU-1':.5},diagnostics={'prediction_count':3},scoring_identity={'fixture':1})
     result=report_run(run,score_fn=scorer)
+    assert result['top_k'] == 64
+    assert 'Top-64' in (tmp_path/'README.md').read_text()
+    assert 'base_to_top_k_wall_speedup' in result
     assert len(calls)==2
     assert result['configs']['base']['wall_seconds']==3
     assert result['configs']['base']['count']==3
-    assert result['configs']['top32']['useful_quota_tokens']==6
+    assert result['configs']['top_k']['useful_quota_tokens']==6
     report_run(run,score_fn=scorer)
     assert len(calls)==2
     archive=zip_results(run)
@@ -112,3 +115,11 @@ def test_resume_gate_replacement_cannot_change_original_config_timing(tmp_path):
     atomic_json(tmp_path/'commands/base.json',dict(started_at=100))
     result=_config_timing(tmp_path,'base')
     assert result['clean_uninterrupted'] and result['wall_seconds']==3
+
+
+def test_report_rejects_legacy_run_schema(tmp_path):
+    from internvl_benchmark.report import report_run
+    from internvl_benchmark.store import atomic_json
+    run = atomic_json(tmp_path/'run.json', dict(output=str(tmp_path),configs=['base','top32']))
+    with pytest.raises(ValueError, match='legacy|schema'):
+        report_run(run)

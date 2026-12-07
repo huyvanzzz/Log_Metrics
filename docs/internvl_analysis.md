@@ -33,7 +33,7 @@ Native eager attention chỉ dùng trên probe nhỏ, giải phóng từng layer
 - Prompt export `export/attention.npy`: FP32, khoảng2,31GiB; mapping trong `export/samples.jsonl`. Đọc bằng `AttentionReader` hoặc `np.load(..., mmap_mode='r', allow_pickle=False)`. Visual axis: camera `j//256`, row/column `divmod(j%256,16)`.
 - Atlas6×4, sáu camera trên một hàng/panel. Token Y/viridis colors log chung; histogram attention bins tuyến tính/count magma log.
 - Generated `reduced.npz`: per-question means `[1000,24,1536]`, group means/counts/valid mask; không chứa full token-to-token matrices. Mean heads → content queries → equally weighted valid questions. Empty/invalid được audit, không chọn lại câu.
-- Probing giữ generation nguyên IDs, kể cả internal specials trong context. Causal có26 conditions, zero trước block0, không hard-prune và không sinh đáp án mới. `Comp/Sgap=-expm1(s_changed-s_base)`, `s=mean logp` trên content tokens. Đây là geometric-mean probability ratio, không phải whole-answer probability; giữ số âm/outliers. Random32 ba lần dùng chung giữa layers.
+- Probing giữ generation nguyên IDs, kể cả internal specials trong context. Causal có26 conditions, zero trước block0, không hard-prune và không sinh đáp án mới. `Comp/Sgap=-expm1(s_changed-s_base)`, `s=mean logp` trên content tokens. Đây là geometric-mean probability ratio, không phải whole-answer probability; giữ số âm/outliers. Random-K (default64, `CAUSAL_TOP_K` in Cell2) ba lần dùng chung giữa layers.
 - Localization chỉ exact unique literal phrase trong output, align original IDs; global peak trên1.536 positions. Accuracy=correct/eligible, coverage=eligible/all annotated targets. Hit là đúng camera và tâm ô16×16 trong inclusive bbox, không segmentation/object-detection accuracy. Zero maps/ties giữ trong denominator và có flags. Bbox chưa được duyệt ảnh trực quan; exact text không chứng minh semantic correctness.
 - Best-layer-group montage là minh họa hậu nghiệm, không independent validation. Chỉ tải các target/peak camera images được chọn. Nếu download lỗi, numeric results vẫn giữ; chờ thủ công rồi rerun riêng cell montage.
 
@@ -54,3 +54,5 @@ Chạy `python -m pytest tests -q`. Các tests fixture kiểm tra merge/parity, 
 CPU tests **không chứng minh** checkpoint thật/batch16 vừa T4 hoặc tốc độ thực tế. Notebook phải chạy GPU preflight thành công; không fallback CPU/math backend hoặc giảm batch âm thầm.
 
 Không triển khai attention tổng hợp, Top-K benchmark/pruning, teacher-target export, predictor/MLP, selector, training hoặc upload HF trong các notebook này.
+
+`CAUSAL_TOP_K=64` controls causal top/bottom/random sets independently of benchmark K. Choose a fresh output directory when changing K; never mix selections or journals from different K values.

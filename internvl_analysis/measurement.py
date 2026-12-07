@@ -3,7 +3,7 @@ import hashlib
 import json
 import math
 import numpy as np
-from .config import RANKING_LAYERS, MAX_NEW_TOKENS, TOP_K, SEED
+from .config import RANKING_LAYERS, MAX_NEW_TOKENS, TOP_K, SEED, validate_top_k
 
 
 def stable_indices(scores,k=TOP_K,largest=True):
@@ -61,10 +61,11 @@ def generate(model,tokenizer,rows,projected):
     return [dict(sample_id=row['sample_id'],**trim_response(tokenizer,ids)) for row,ids in zip(rows,values)]
 
 
-def selected_for_condition(spec,rows,ranking):
-    if spec['kind']=='random':return [random_indices(r['sample_id'])[spec['repeat']] for r in rows]
+def selected_for_condition(spec,rows,ranking,*,top_k=TOP_K):
+    top_k=validate_top_k(top_k)
+    if spec['kind']=='random':return [random_indices(r['sample_id'],k=top_k)[spec['repeat']] for r in rows]
     slot=list(RANKING_LAYERS).index(spec['layer'])
-    return [stable_indices(scores[slot],largest=spec['kind']=='top') for scores in ranking]
+    return [stable_indices(scores[slot],k=top_k,largest=spec['kind']=='top') for scores in ranking]
 
 
 def zero_embeddings(batch,selected,action):

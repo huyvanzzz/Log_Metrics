@@ -11,7 +11,7 @@ Kaggle notebooks for [prompt attention](notebooks/kaggle_internvl_prompt_attenti
 [generated-token attention](notebooks/kaggle_internvl_generated_attention.ipynb),
 and [causal/localization](notebooks/kaggle_internvl_causal_localization.ipynb).
 They load an HF LoRA adapter, merge FP32 in a separate CPU process, then run
-FP16 on T4 x2 using a compatible existing projected cache; analysis batch is configurable.
+FP16 on T4 x2 using a compatible existing projected cache; analysis batch and causal K (default64) are configurable.
 
 For attention-guided Top-K evaluation after LoRA, use the
 [new Kaggle benchmark](notebooks/kaggle_internvl_attention_topk_benchmark.ipynb)
@@ -25,10 +25,12 @@ For a single combined Sum24 experiment, use the
 then evaluates Top-K on GPU0 and the same LoRA checkpoint with all visual tokens
 on GPU1, with separate production timing. Selected causal/localization checks
 run afterwards on the filtered subsets. Each task can be enabled independently;
-both benchmark configs cover the complete test set, with configurable K and batch.
+both benchmark configs cover the complete test set. Cell 2 exposes independent
+benchmark `TOP_K=64` and causal `CAUSAL_TOP_K=64`, plus configurable batch.
+Choose a fresh output directory when changing K.
 
 Benchmark the pinned pretrained InternVL2.5-2B with all visual tokens (Base)
-and fixed-random Top-32, using a reusable FP16 projected test cache.
+and fixed-random Top-K (editable `TOP_K=64` by default), using a reusable FP16 projected test cache.
 
 Start with [the Kaggle notebook](notebooks/kaggle_internvl2_5_2b_timing_benchmark.ipynb)
 and [the running guide](docs/internvl2_5_2b_benchmark.md).

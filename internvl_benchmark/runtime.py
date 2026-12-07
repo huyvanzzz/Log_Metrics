@@ -11,6 +11,7 @@ import time
 from filelock import FileLock
 
 
+from .config import TOP_K, CONFIGS, validate_top_k, validate_run_policy
 from .store import read_json, atomic_json, identity, digest, read_jsonl
 
 _PROCESSES = {}
@@ -42,6 +43,7 @@ def measurement_versions():
 
 
 def validate_run(config):
+    validate_run_policy(config)
     if digest(config['artifacts']['inputs_file']) != config['measurement']['inputs_sha256']:
         raise ValueError('Prepared inputs changed')
     if measurement_sources() != config['measurement']['sources'] or measurement_versions() != config['measurement']['versions']:
@@ -116,12 +118,15 @@ def advance_barrier(config, name):
     return False
 
 
-def prepare_run(output, artifacts, cache_receipt, *, mode='auto', source_commit=None, source_sha256=None):
+def prepare_run(output, artifacts, cache_receipt, *, mode='auto', source_commit=None, source_sha256=None, top_k=TOP_K):
+    validate_top_k(top_k)
     from .config import COUNT
     output = Path(output).resolve()
     rows = [json.loads(line) for line in Path(artifacts['inputs_file']).read_text(encoding='utf-8').splitlines()]
     if len(rows) != COUNT or len({r['sample_id'] for r in rows}) != COUNT:
         raise ValueError(f'Expected exactly {COUNT} unique prepared samples')
+    if any('selection' in row and len(row['selection']) != top_k for row in rows):
+        raise ValueError('Prepared selection length does not match top_k policy')
     if mode == 'measure':
         mode = 'fresh'
     if mode not in ('auto', 'fresh', 'resume'):
@@ -130,16 +135,17 @@ def prepare_run(output, artifacts, cache_receipt, *, mode='auto', source_commit=
                        inputs_sha256=digest(artifacts['inputs_file']),
                        cache_manifest=cache_receipt['manifest'],
                        sources=measurement_sources(), versions=measurement_versions(),
-                       count=COUNT, batch_size=16, configs=['base', 'top32'])
+                       schema_version=2, top_k=top_k, count=COUNT, batch_size=16, configs=list(CONFIGS))
     config = dict(measurement=measurement, artifacts=artifacts, cache_receipt=cache_receipt,
                   source_commit=source_commit, source_sha256=source_sha256,
                   output=str(output), fingerprint=identity(measurement),
-                  count=COUNT, batch_size=16, configs=['base', 'top32'])
+                  schema_version=2, top_k=top_k, count=COUNT, batch_size=16, configs=list(CONFIGS))
     path = output / 'run.json'
     with FileLock(str(output) + '.prepare.lock'):
         if path.exists():
             if mode == 'fresh':
                 raise FileExistsError('Output already contains a run')
+            validate_run_policy(read_json(path),top_k)
             if read_json(path)['fingerprint'] != config['fingerprint']:
                 raise ValueError('Resume measurement identity mismatch')
             atomic_json(path, config)
@@ -192,7 +198,7 @@ def launch_workers(config_path):
         if all(len(committed_batches(config, rank, name, rows)) == len(batch_plan(config, rank, rows))
                for rank in range(2) for name in config['configs']):
             for rank in range(2):
-                write_status(config, rank, dict(state='done', config='top32'))
+                write_status(config, rank, dict(state='done', config='top_k'))
             return []
         records = []
         for rank in range(2):

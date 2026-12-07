@@ -119,6 +119,7 @@ def finalize_stage(path,stage,*,tasks=None):
             atomic_npz(folder/'localization_maps.npz',dict(maps=np.stack(maps).astype('f4') if maps else np.empty((0,1536),dtype='f4')))
             value=dict(questions=len(rows),localization=aggregate_localization(audits));names=['localization/localization_audit.jsonl','localization/localization_maps.npz']
         atomic_jsonl(folder/'responses.jsonl',responses);names.append(stage+'/responses.jsonl')
+    if stage=='causal':value['top_k']=run['policy'].get('causal_top_k',32)
     value['cpu_finalization_seconds']=time.monotonic()-began
     if stage in ('causal','localization'):
         value['shared_timing_report']='probing_timing.json'
@@ -207,7 +208,7 @@ def plot_stage(path,stage,*,image_input='',dpi=300):
         images=resolve_montage_images([e for group in examples.values() for e in group],root/'montage_images',image_input=image_input or None)
         for partition,items in examples.items():files+=plotting.plot_montage(items,images,out,partition=partition,dpi=dpi)
     else:raise ValueError('Unknown figure stage')
-    out.mkdir(exist_ok=True);caption=out/(stage+'_caption.txt');caption.write_text('Sum24, layers 0–23; mean heads and appropriate query tokens before summing layers. No image-only normalization.\n',encoding='utf-8')
+    out.mkdir(exist_ok=True);caption=out/(stage+'_caption.txt');caption.write_text((f"Causal Top/Bottom/Random K={run['policy'].get('causal_top_k',32)}. " if stage=='causal' else '')+'Sum24, layers 0–23; mean heads and appropriate query tokens before summing layers. No image-only normalization.\n',encoding='utf-8')
     fingerprint=run['identities']['localization' if stage=='montage' else stage]
     _receipt(root,out/(stage+'_complete.json'),fingerprint,[p.relative_to(root).as_posix() for p in files]+[caption.relative_to(root).as_posix()]);return files
 

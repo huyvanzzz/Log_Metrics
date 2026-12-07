@@ -52,8 +52,12 @@ def test_source_and_data_hashes_survive_cleanup():
     baseline=json.loads((ROOT/'docs/cleanup_inventory.json').read_text(encoding='utf-8'))
     from internvl_benchmark.runtime import measurement_sources, measurement_versions
     from internvl_benchmark.store import identity
-    assert measurement_sources() == baseline['measurement_sources']
-    assert identity(dict(model='fixture',sources=measurement_sources(),versions=baseline['measurement_versions'])) == baseline['synthetic_fingerprint']
+    # Frozen cleanup evidence remains intact; configurable K intentionally changes
+    # selection/config/preflight and therefore requires a new measurement identity.
+    current=measurement_sources()
+    for name in ('adapter.py','cache:_project_native','cache:frame_key'):
+        assert current[name]==baseline['measurement_sources'][name]
+    assert identity(dict(model='fixture',sources=baseline['measurement_sources'],versions=baseline['measurement_versions'])) == baseline['synthetic_fingerprint']
     for row in baseline['inventory']:
         if row['action']=='reference' or row['path'].startswith('data/'):
             path=ROOT/row['destination']
@@ -88,11 +92,12 @@ def test_extracted_scorer_matches_original_all_seven_metrics():
     assert scoring.score_rows(rows,expected_count=2)==original.score_rows(rows,expected_count=2)
 
 
-def test_pre_cleanup_measurement_state_still_validates(tmp_path):
+def test_pre_cleanup_fixed_k_state_is_not_reinterpreted(tmp_path):
     from internvl_benchmark.runtime import validate_run, measurement_versions
     from internvl_benchmark.store import digest
     baseline=json.loads((ROOT/'docs/cleanup_inventory.json').read_text(encoding='utf-8'))
     inputs=tmp_path/'inputs.jsonl';inputs.write_text('{}\n')
     state=dict(artifacts=dict(inputs_file=str(inputs)),measurement=dict(
         inputs_sha256=digest(inputs),sources=baseline['measurement_sources'],versions=measurement_versions()))
-    assert validate_run(state) is state
+    with pytest.raises(ValueError,match='legacy top32'):
+        validate_run(state)

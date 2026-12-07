@@ -62,7 +62,7 @@ def test_probing_execute_finalize_condition_and_targetmap_binding(tmp_path):
     assert baseline[1]['targetmaps'].shape==(1,6,1536)
     summary=finalize_results(path)
     causal=read_jsonl(tmp_path/'causal.jsonl')
-    assert len(causal[0]['conditions'])==26 and causal[0]['conditions']['top_1_remove']['indices']==list(range(32))
+    assert len(causal[0]['conditions'])==26 and causal[0]['conditions']['top_1_remove']['indices']==list(range(64))
     assert causal[0]['random']=={'comp':0.,'sgap':0.}
     assert not causal[1]['eligible'] and causal[1]['conditions']=={}
     audits=read_jsonl(tmp_path/'localization_audit.jsonl')
@@ -74,3 +74,16 @@ def test_probing_execute_finalize_condition_and_targetmap_binding(tmp_path):
     archive=bundle_results(path)
     import zipfile
     with zipfile.ZipFile(archive) as z:assert 'causal.jsonl' in z.namelist() and 'localization_maps.npz' in z.namelist()
+
+
+def test_probing_worker_uses_configured_k_for_all_conditions(tmp_path):
+    from internvl_analysis.worker import execute_batches
+    from internvl_analysis.storage import Journal
+    from internvl_analysis.measurement import condition_specs
+    path,cfg,rows,tok,ops=fixture(tmp_path,'probing')
+    cfg['top_k']=17
+    execute_batches(cfg,0,rows,None,tok,[0]*3,operations=ops)
+    journal=Journal(tmp_path/'state',cfg['fingerprint'])
+    for spec in condition_specs():
+        selected=journal.load('condition_'+spec['key'],'batch-000000')[0]['selected_indices']
+        assert all(len(indices)==len(set(indices))==17 for indices in selected)

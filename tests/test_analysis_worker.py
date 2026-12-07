@@ -31,7 +31,7 @@ def test_invalid_batch_rejected_before_artifacts(tmp_path,size):
 
 def test_batch_change_rejected_before_artifact_resolution(tmp_path,monkeypatch):
     from internvl_analysis import runtime
-    (tmp_path/'run.json').write_text('{}')
+    (tmp_path/'run.json').write_text('{"top_k":64}')
     monkeypatch.setattr(runtime,'read_run',lambda p:dict(kind='generated',batch_size=16))
     with pytest.raises(ValueError,match='batch size differs'):
         runtime.prepare_run('generated',tmp_path,batch_size=8,adapter_repo='r',adapter_revision='main')
@@ -125,3 +125,41 @@ def test_probing_without_localization_captures_only_ranking_layers(tmp_path):
     assert seen==[list(RANKING_LAYERS)]
     ranking=Journal(tmp_path/'state','fixture').load('baseline','batch-000000')[1]['ranking']
     np.testing.assert_allclose(ranking[0,:,0],np.array(RANKING_LAYERS)/100000)
+
+
+@pytest.mark.parametrize('k',[0,-1,1537,True,1.5,'64',None])
+def test_invalid_top_k_rejected_before_artifacts(tmp_path,k):
+    from internvl_analysis.runtime import prepare_run
+    with pytest.raises(ValueError,match='top_k'):
+        prepare_run('probing',tmp_path,top_k=k)
+
+
+def test_top_k_change_rejected_without_mutating_run(tmp_path,monkeypatch):
+    from internvl_analysis import runtime
+    path=tmp_path/'run.json';path.write_text('{}')
+    monkeypatch.setattr(runtime,'read_run',lambda p:dict(kind='probing',batch_size=16,top_k=32))
+    with pytest.raises(ValueError,match='top_k differs'):
+        runtime.prepare_run('probing',tmp_path,top_k=64,adapter_repo='r',adapter_revision='main')
+    assert path.read_text()=='{}'
+
+
+@pytest.mark.parametrize('mode',['auto','plot'])
+def test_completed_run_k_mismatch_rejected_before_reuse(tmp_path,mode):
+    from internvl_analysis.runtime import resolve_mode,prepare_run
+    from internvl_benchmark.store import atomic_json
+    atomic_json(tmp_path/'run.json',dict(measurement=dict(policy=dict(k=32))))
+    atomic_json(tmp_path/'complete.json',{})
+    before=(tmp_path/'run.json').read_bytes()
+    with pytest.raises(ValueError,match='top_k differs'):
+        resolve_mode(tmp_path,mode,top_k=64)
+    with pytest.raises(ValueError,match='top_k differs'):
+        prepare_run('probing',tmp_path,mode=mode,top_k=64)
+    assert resolve_mode(tmp_path,mode,top_k=32)=='plot'
+    assert (tmp_path/'run.json').read_bytes()==before
+
+
+@pytest.mark.parametrize('k',[True,0,1537,1.5])
+def test_resolve_mode_validates_top_k(tmp_path,k):
+    from internvl_analysis.runtime import resolve_mode
+    with pytest.raises(ValueError,match='top_k'):
+        resolve_mode(tmp_path,top_k=k)

@@ -67,17 +67,19 @@ def _save_selection(root, reader, k):
     return digest(target)
 
 
-def prepare_run(output, *, top_k=64, batch_size=8, projected_cache_input='', merged_model_input='',
+def prepare_run(output, *, top_k=64, causal_top_k=64, batch_size=8, projected_cache_input='', merged_model_input='',
                 base_input='', prepared_input='', mode='auto', source_identity=None):
     from .state import read_run, publish_run, execution_identity
     from .data import SumReader
+    from .config import validate_causal_k
+    causal_top_k=validate_causal_k(causal_top_k)
     if type(top_k) is not int or not 1 <= top_k <= 1536: raise ValueError('TOP_K must be integer 1–1536')
     if type(batch_size) is not int or batch_size < 1: raise ValueError('BATCH_SIZE must be positive integer')
     root = Path(output).resolve(); resolved = resolve_mode(root, mode)
     ensure_idle(root)
     if (root/'run.json').exists():
         old = read_run(root, check_execution=resolved != 'report')
-        if old['policy']['k'] != top_k or old['policy']['batch_size'] != batch_size:
+        if old['policy']['k'] != top_k or old['policy']['batch_size'] != batch_size or old['policy'].get('causal_top_k',32)!=causal_top_k:
             raise ValueError('K/batch changed; choose new OUTPUT')
         if resolved == 'report': return root/'run.json'
     reader = SumReader(root/'prompt')
@@ -96,11 +98,11 @@ def prepare_run(output, *, top_k=64, batch_size=8, projected_cache_input='', mer
     scoring = metric_preflight()
     selection_sha = _save_selection(root, reader, top_k)
     execution = execution_identity()
-    policy = dict(k=top_k, batch_size=batch_size, test_count=len(rows), probing_count=len(probes))
+    policy = dict(k=top_k, causal_top_k=causal_top_k, batch_size=batch_size, test_count=len(rows), probing_count=len(probes))
     from internvl_topk_benchmark.config import GENERATION
     shared = dict(source=measurement, execution=execution, batch_size=batch_size)
     identities = dict(prompt=reader.manifest['fingerprint'],
-        probing=identity(dict(shared, policy='sum24-natural64-allkeep-v1', mapping=identity(probes), filtered=filtered)),
+        probing=identity(dict(shared, policy='sum24-natural64-allkeep-flexk-v2', causal_top_k=causal_top_k, mapping=identity(probes), filtered=filtered)),
         top_k=identity(dict(shared, generation=GENERATION, prompt=reader.manifest['fingerprint'], k=top_k, selection=selection_sha, mapping=identity(rows))),
         base=identity(dict(shared, generation=GENERATION, mapping=identity(rows))))
     run = dict(schema='internvl-sum24-workflow-v1', policy=policy, identities=identities, source=measurement,

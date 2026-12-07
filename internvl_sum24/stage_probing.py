@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 import numpy as np
 from internvl_analysis.storage import Journal, shard_indices
-from .config import LAYERS, VISUAL_TOKENS
+from .config import LAYERS, VISUAL_TOKENS, CAUSAL_K
 from .data import sum_layers, validate_sum
 from .probing import condition_specs, _selected, _numpy
 
@@ -133,7 +133,7 @@ def _batch(root,run,rank,rows,model,tok,cache,tasks,ops,progress,check):
         if not missing:continue
         began=time.perf_counter()
         baselines=[saved(r,'causal_baseline')[1] for r in missing]
-        ranking=np.stack([a['ranking'] for a in baselines]);selected=_selected(spec,missing,ranking);b=prepare(missing)
+        ranking=np.stack([a['ranking'] for a in baselines]);selected=_selected(spec,missing,ranking,k=run['policy'].get('causal_top_k',CAUSAL_K));b=prepare(missing)
         b=dict(b,image_positions=torch.as_tensor(b['image_positions'],device=b['inputs_embeds'].device,dtype=torch.long))
         progress(stage='causal_condition',condition=spec['key'],batch_size=len(missing))
         changed=ops['zero'](b,selected,spec['action']);scores=_numpy(ops['score'](model,changed)).astype('f4')

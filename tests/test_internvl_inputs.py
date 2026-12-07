@@ -9,7 +9,7 @@ def test_selection_and_quota_are_stable_and_capped():
     assert random_selection('test-3') == random_selection('test-3')
     assert random_selection('test-3') != random_selection('test-4')
     selected = random_selection('test-3')
-    assert len(selected) == len(set(selected)) == 32
+    assert len(selected) == len(set(selected)) == 64
     assert selected == sorted(selected) and 0 <= selected[0] < selected[-1] < 1536
     tokenize = lambda text, **kw: {'input_ids': list(range(len(text)))}
     assert answer_quota(tokenize, 'hi') == 3
@@ -74,3 +74,17 @@ def test_store_rejects_nan_and_has_deterministic_identity(tmp_path):
     with pytest.raises(ValueError): atomic_json(target, {'x':float('nan')})
     assert read_json(target)=={'a':3} and digest(target)==before
     assert identity({'b':1,'a':2})==identity({'a':2,'b':1})
+
+
+@pytest.mark.parametrize('top_k', [1, 32, 64, 1536])
+def test_selection_supports_editable_top_k(top_k):
+    from internvl_benchmark.inputs import random_selection
+    chosen = random_selection('editable', top_k=top_k)
+    assert len(chosen) == len(set(chosen)) == top_k
+    assert chosen == sorted(chosen)
+
+@pytest.mark.parametrize('top_k', [True, False, 0, 1537, 3.5, '64'])
+def test_selection_rejects_invalid_top_k(top_k):
+    from internvl_benchmark.inputs import random_selection
+    with pytest.raises(ValueError, match='top_k'):
+        random_selection('editable', top_k=top_k)

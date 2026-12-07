@@ -8,6 +8,7 @@ import zipfile
 
 from tqdm.auto import tqdm
 
+from .config import validate_run_policy
 from .store import atomic_json, atomic_jsonl, digest, identity, read_json, read_jsonl
 
 
@@ -77,7 +78,7 @@ def _assert_idle(root):
 
 def report_run(config_path,*,score_fn=None):
     from .runtime import committed_batches
-    config=read_json(config_path);root=Path(config['output']);_assert_idle(root)
+    config=validate_run_policy(read_json(config_path));root=Path(config['output']);_assert_idle(root)
     expected_inputs=config.get('measurement',{}).get('inputs_sha256')
     if expected_inputs and digest(config['artifacts']['inputs_file'])!=expected_inputs:
         raise ValueError('Prepared inputs mapping checksum mismatch')
@@ -93,7 +94,7 @@ def report_run(config_path,*,score_fn=None):
         implementation=inspect.getsource(score_fn),
         shared_scorer_sha256=digest(Path(__file__).with_name('scoring.py'))))
     summary=dict(model='OpenGVLab/InternVL2_5-2B',fingerprint=config['fingerprint'],
-        source_commit=config.get('source_commit'),count=len(rows),configs={},
+        source_commit=config.get('source_commit'),top_k=config.get('top_k'),count=len(rows),configs={},
         interpretation='Pretrained checkpoint with reference-derived forced output lengths; timing experiment, not natural-EOS accuracy.')
     for name in config['configs']:
         batches=[b for rank in range(2) for b in committed_batches(config,rank,name,rows)]
@@ -138,7 +139,7 @@ def report_run(config_path,*,score_fn=None):
                             if (root/'warmup'/name/f'gpu{rank}.json').is_file()} for name in config['configs']}
     clean=all(v['clean_uninterrupted'] for v in summary['configs'].values())
     if clean:
-        summary['base_to_top32_wall_speedup']=summary['configs']['base']['wall_seconds']/summary['configs']['top32']['wall_seconds']
+        summary['base_to_top_k_wall_speedup']=summary['configs']['base']['wall_seconds']/summary['configs']['top_k']['wall_seconds']
     # Report observed workflow duration separately from configuration-loop time.
     # Component sum excludes the notebook's manual delay before launching workers.
     workflow=summary.get('workflow',{})
@@ -161,7 +162,7 @@ def report_run(config_path,*,score_fn=None):
         for name,value in summary['configs'].items():
             writer.writerow(dict({k:value.get(k) for k in columns if k!='config'},config=name,**value['metrics']))
     (root/'README.md').write_text(
-        'InternVL2.5-2B Base versus fixed random Top-32, FP16, batch 16/GPU.\n'
+        f"InternVL2.5-2B Base versus fixed random Top-{config.get('top_k', 'unknown')}, FP16, batch 16/GPU.\n"
         'Reference-derived quota includes final chat EOS, capped at 512. Predictions are not natural-EOS generation.\n'
         'Timing excludes cache construction, warm-up and preflight. Resume timings are attempt segments.\n'
         'Keep the entire output directory for partial-session resume; results ZIP is the completed export.\n',encoding='utf-8')
@@ -203,7 +204,7 @@ def zip_cache(receipt,target):
 
 
 def zip_results(config_path):
-    config=read_json(config_path);root=Path(config['output']);_assert_idle(root)
+    config=validate_run_policy(read_json(config_path));root=Path(config['output']);_assert_idle(root)
     manifest=read_json(root/'results_manifest.json')
     if not manifest.get('complete') or manifest['fingerprint']!=config['fingerprint']:
         raise ValueError('Results are not complete')

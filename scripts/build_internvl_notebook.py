@@ -1,4 +1,4 @@
-"""Reproducible isolated InternVL Base/Top-32 timing notebook."""
+"""Reproducible isolated InternVL Base/Top-K timing notebook."""
 import ast
 import json
 from pathlib import Path
@@ -63,15 +63,15 @@ def setup_cell():
 
 
 def make_notebook():
-    intro='''# InternVL2.5-2B: Base versus random Top-32 timing
+    intro='''# InternVL2.5-2B: Base versus random Top-K timing
 
 Enable **Internet + GPU T4 x2**. Push branch `internvl2-5-2b-benchmark` first.
 Run the nine code cells in order. Defaults download pinned checkpoint/test metadata
 and only **1,134 test images**, build FP16 projected cache once, and export its ZIP.
 An existing compatible cache skips images/vision entirely.
 
-**16,817 test questions; batch 16/GPU, FP16.** Both GPUs finish Base, then Top-32.
-Top-32 is fixed random seed 42, with original RoPE positions and all text retained.
+**16,817 test questions; batch 16/GPU, FP16.** Both GPUs finish Base, then Top-K.
+Top-K defaults to64 (editable in Cell 2), with fixed random seed 42, with original RoPE positions and all text retained.
 Greedy generation has reference-token-length + EOS quotas, capped at 512; completed
 rows remain padded in their original batches. These are controlled timing predictions,
 not natural-EOS quality evaluation. OOM or failed parity stops without changing batch.
@@ -94,9 +94,10 @@ vision/projector and separately prepared training-split cache.
         IMAGE_INPUT = ''
         PROJECTED_CACHE_INPUT = ''  # complete cache directory, not ZIP; blank builds once
         IMAGE_DOWNLOAD_WORKERS = 8  # missing test images only; shared backoff on HTTP 429
+        TOP_K = 64  # random visual-token selection size
         BATCH_SIZE = 16  # fixed per GPU; OOM stops, never auto-reduces
         from internvl_benchmark.workflow import resolve_mode
-        MODE = resolve_mode(OUTPUT, RUN_MODE)
+        MODE = resolve_mode(OUTPUT, RUN_MODE, top_k=TOP_K)
         RUN_CONFIG = OUTPUT/'run.json'
         print(dict(mode=MODE, output=str(OUTPUT), batch_per_gpu=BATCH_SIZE))
         ''','''
@@ -104,7 +105,7 @@ vision/projector and separately prepared training-split cache.
         if MODE != 'report':
             from internvl_benchmark.workflow import prepare_artifacts
             artifacts = prepare_artifacts(OUTPUT, mode=MODE, checkpoint=CHECKPOINT,
-                prepared_input=PREPARED_INPUT, image_input=IMAGE_INPUT)
+                prepared_input=PREPARED_INPUT, image_input=IMAGE_INPUT, top_k=TOP_K)
         else:
             print('Report mode: no checkpoint, tokenizer, image or cache loading.')
         ''','''
@@ -122,11 +123,11 @@ vision/projector and separately prepared training-split cache.
             CACHE_ZIP = zip_cache(cache_receipt, OUTPUT/'internvl2_5_2b_projected_test_cache.zip')
             display(FileLink(str(CACHE_ZIP)))
         ''','''
-        # 6. Persistent workers: preflight, Base on both GPUs, then Top-32 on both.
+        # 6. Persistent workers: preflight, Base on both GPUs, then Top-K on both.
         if MODE != 'report':
             from internvl_benchmark.workflow import start_benchmark
             RUN_CONFIG = start_benchmark(OUTPUT, artifacts, cache_receipt, mode=MODE,
-                source_commit=SOURCE_IDENTITY['commit'], source_sha256=SOURCE_IDENTITY['sha256'])
+                top_k=TOP_K, source_commit=SOURCE_IDENTITY['commit'], source_sha256=SOURCE_IDENTITY['sha256'])
             print(RUN_CONFIG)
         ''','''
         # 7. tqdm elapsed/estimated remaining time; rerun this cell to reconnect.
