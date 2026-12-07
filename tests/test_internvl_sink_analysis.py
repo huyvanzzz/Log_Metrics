@@ -106,13 +106,36 @@ class _DummyModel(nn.Module):
 
 
 def test_validate_options():
-    opts = validate_options(sample_count=500, tau=20.0, fallback_min_k=4, max_sink_ratio=0.15, batch_size=4)
+    opts = validate_options(sample_count=500, tau=20.0, fallback_min_k=4, max_sink_ratio=0.15, batch_size=4, max_workers=1)
     assert opts["sample_count"] == 500
     assert opts["tau"] == 20.0
+    assert opts["max_workers"] == 1
     with pytest.raises(ValueError):
         validate_options(tau=-1)
     with pytest.raises(ValueError):
         validate_options(max_sink_ratio=0)
+    with pytest.raises(ValueError):
+        validate_options(max_workers=3)
+
+
+def test_seed_resume_state(tmp_path):
+    from internvl_sink_analysis.runtime import seed_resume_state
+
+    src = tmp_path / "prev"
+    dst = tmp_path / "curr"
+    (src / "shard_0").mkdir(parents=True)
+    (src / "shared_models" / "m1").mkdir(parents=True)
+    (src / "calibration.json").write_text('{"sink_dims":{}}', encoding="utf-8")
+    (src / "shard_0" / "metrics.npz").write_bytes(b"npz")
+    (src / "shared_models" / "m1" / "manifest.json").write_text("{}", encoding="utf-8")
+
+    copied = seed_resume_state(src, dst)
+    assert "calibration.json" in copied
+    assert "shared_models" in copied
+    assert "shard_0/metrics.npz" in copied
+    assert (dst / "calibration.json").is_file()
+    assert (dst / "shard_0" / "metrics.npz").is_file()
+    assert (dst / "shared_models" / "m1" / "manifest.json").is_file()
 
 
 def test_stratified_subset_preserves_distribution():

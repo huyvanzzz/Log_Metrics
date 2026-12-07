@@ -1,6 +1,7 @@
 """GPU shard worker and aggregation for Visual Attention Sink Fig. 3 experiments."""
 import argparse
 from collections import Counter
+import gc
 import json
 from pathlib import Path
 import time
@@ -312,31 +313,46 @@ def run_shard(request):
 
     cal_data = read_json(cal_path)
     sink_dims = {int(k): v for k, v in cal_data["sink_dims"].items()}
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
-    metrics_res = run_metrics_pass(
-        model,
-        shard_rows,
-        projected,
-        sink_dims,
-        tau=request["tau"],
-        fallback_min_k=request["fallback_min_k"],
-        max_sink_ratio=request["max_sink_ratio"],
-        batch_size=request["batch_size"],
-    )
-    npz_payload = {}
-    for l, d in metrics_res["scatter"].items():
-        npz_payload[f"scatter_scores_{l}"] = d["scores"]
-        npz_payload[f"scatter_weights_{l}"] = d["weights"]
-    for l in range(LAYERS):
-        if metrics_res["sink_contribs"][l]:
-            npz_payload[f"sink_contrib_{l}"] = np.asarray(metrics_res["sink_contribs"][l], dtype=np.float32)
-            npz_payload[f"rand_contrib_{l}"] = np.asarray(metrics_res["rand_contribs"][l], dtype=np.float32)
-    np.savez(sdir / "metrics.npz", **npz_payload)
-    atomic_json(sdir / "qualitative.json", metrics_res["qualitative"])
-    atomic_json(sdir / "selection_stats.json", {"mode_counts": metrics_res["mode_counts"], "mean_k": float(np.mean(metrics_res["sink_k_counts"])) if metrics_res["sink_k_counts"] else 0.0})
+    metrics_file = sdir / "metrics.npz"
+    qual_file = sdir / "qualitative.json"
+    sel_file = sdir / "selection_stats.json"
+    if not (metrics_file.is_file() and qual_file.is_file() and sel_file.is_file()):
+        metrics_res = run_metrics_pass(
+            model,
+            shard_rows,
+            projected,
+            sink_dims,
+            tau=request["tau"],
+            fallback_min_k=request["fallback_min_k"],
+            max_sink_ratio=request["max_sink_ratio"],
+            batch_size=request["batch_size"],
+        )
+        npz_payload = {}
+        for l, d in metrics_res["scatter"].items():
+            npz_payload[f"scatter_scores_{l}"] = d["scores"]
+            npz_payload[f"scatter_weights_{l}"] = d["weights"]
+        for l in range(LAYERS):
+            if metrics_res["sink_contribs"][l]:
+                npz_payload[f"sink_contrib_{l}"] = np.asarray(metrics_res["sink_contribs"][l], dtype=np.float32)
+                npz_payload[f"rand_contrib_{l}"] = np.asarray(metrics_res["rand_contribs"][l], dtype=np.float32)
+        np.savez(metrics_file, **npz_payload)
+        atomic_json(qual_file, metrics_res["qualitative"])
+        atomic_json(sel_file, {"mode_counts": metrics_res["mode_counts"], "mean_k": float(np.mean(metrics_res["sink_k_counts"])) if metrics_res["sink_k_counts"] else 0.0})
+        del metrics_res, npz_payload
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     gen_stats = {}
     for cond in ("baseline", "mask_sink", "mask_random"):
+        pred_file = sdir / f"predictions_{cond}.jsonl"
+        if pred_file.is_file():
+            gen_stats[cond] = {"resumed": True}
+            continue
         preds, g_counts = run_generation_condition(
             model,
             tokenizer,
@@ -349,8 +365,12 @@ def run_shard(request):
             max_sink_ratio=request["max_sink_ratio"],
             batch_size=request["batch_size"],
         )
-        atomic_jsonl(sdir / f"predictions_{cond}.jsonl", preds)
+        atomic_jsonl(pred_file, preds)
         gen_stats[cond] = g_counts
+        del preds
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     atomic_json(sdir / "done.json", {"shard": shard, "count": len(shard_rows), "gen_mode_counts": gen_stats})
 

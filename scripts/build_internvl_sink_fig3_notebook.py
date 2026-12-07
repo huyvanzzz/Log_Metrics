@@ -44,6 +44,7 @@ Edit `ADAPTER_REPO`, `ADAPTER_REVISION`, and `PROJECTED_CACHE_INPUT` in Cell 2, 
         MERGED_MODEL_INPUT = ''
         BASE_INPUT = ''
         PREPARED_INPUT = ''
+        RESUME_FROM = ''  # Optional: path to previous run's internvl_sink_fig3_outputs in /kaggle/input
 
         SAMPLE_COUNT = 1000  # Stratified subset of DriveLM test (set None for full 16,817)
         CALIBRATION_COUNT = 128
@@ -51,6 +52,7 @@ Edit `ADAPTER_REPO`, `ADAPTER_REVISION`, and `PROJECTED_CACHE_INPUT` in Cell 2, 
         FALLBACK_MIN_K = 4
         MAX_SINK_RATIO = 0.15
         BATCH_SIZE = 4
+        MAX_WORKERS = 1  # 1 = sequential shards (low CPU RAM); 2 = parallel T4 x2
         RUN_MODE = 'auto'  # 'auto' | 'measure' | 'plot'
         OUTPUT = OUTPUT_ROOT
 
@@ -84,12 +86,14 @@ Edit `ADAPTER_REPO`, `ADAPTER_REVISION`, and `PROJECTED_CACHE_INPUT` in Cell 2, 
                 base_input=BASE_INPUT,
                 prepared_input=PREPARED_INPUT,
                 merged_model_input=MERGED_MODEL_INPUT,
+                resume_from=RESUME_FROM,
                 sample_count=SAMPLE_COUNT,
                 calibration_count=CALIBRATION_COUNT,
                 tau=TAU,
                 fallback_min_k=FALLBACK_MIN_K,
                 max_sink_ratio=MAX_SINK_RATIO,
                 batch_size=BATCH_SIZE,
+                max_workers=MAX_WORKERS,
             )
         else:
             SUMMARY = finalize_and_plot(OUTPUT, tau=TAU)
