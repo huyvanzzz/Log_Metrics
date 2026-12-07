@@ -87,6 +87,11 @@ def prepare_and_launch(
     atomic_jsonl(cal_file, cal_rows)
 
     n_shards = max(1, min(2, torch.cuda.device_count())) if torch.cuda.is_available() else 1
+    source_root = str(Path(__file__).resolve().parent.parent)
+    worker_env = os.environ.copy()
+    worker_env["PYTHONPATH"] = os.pathsep.join(
+        [source_root] + ([worker_env["PYTHONPATH"]] if worker_env.get("PYTHONPATH") else [])
+    )
     procs = []
     for shard in range(n_shards):
         req = dict(
@@ -101,21 +106,23 @@ def prepare_and_launch(
         )
         req_path = root / f"request_shard_{shard}.json"
         atomic_json(req_path, req)
-        log_f = open(root / f"worker_shard_{shard}.log", "w", encoding="utf-8")
+        log_path = root / f"worker_shard_{shard}.log"
+        log_f = open(log_path, "w", encoding="utf-8")
         proc = subprocess.Popen(
             [sys.executable, "-m", "internvl_sink_analysis.worker", "--request", str(req_path)],
             stdout=log_f,
             stderr=subprocess.STDOUT,
-            env=os.environ.copy(),
+            env=worker_env,
         )
-        procs.append((shard, proc, log_f))
+        procs.append((shard, proc, log_f, log_path))
 
-    while any(p.poll() is None for _, p, _ in procs):
+    while any(p.poll() is None for _, p, _, _ in procs):
         time.sleep(10.0)
-    for shard, proc, log_f in procs:
+    for shard, proc, log_f, log_path in procs:
         log_f.close()
         if proc.returncode != 0:
-            raise RuntimeError(f"Shard {shard} failed with exit code {proc.returncode}; see {root / f'worker_shard_{shard}.log'}")
+            tail = "\n".join(log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-40:])
+            raise RuntimeError(f"Shard {shard} failed with exit code {proc.returncode}:\n{tail}")
 
     return finalize_and_plot(root, tau=opts["tau"])
 
