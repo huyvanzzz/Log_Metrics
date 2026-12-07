@@ -219,6 +219,8 @@ def test_plotting_outputs(tmp_path):
 
 
 def test_notebook_builder():
+    import internvl_sink_analysis.runtime
+    import internvl_sink_analysis.worker
     from scripts.build_internvl_sink_fig3_notebook import make_notebook
     nb = make_notebook()
     assert len(nb["cells"]) == 5

@@ -8,8 +8,8 @@ import numpy as np
 import torch
 from tqdm.auto import tqdm
 from internvl_benchmark.adapter import fuse_and_compact, load_llm
-from internvl_benchmark.cache import ProjectedCacheReader
-from internvl_benchmark.scoring import compute_metrics
+from internvl_benchmark.cache import CacheReader
+from internvl_benchmark.scoring import score_rows
 from internvl_benchmark.store import atomic_json, atomic_jsonl, read_json, read_jsonl
 from .config import DEFAULT_REP_LAYERS, GENERATION, LAYERS, SEED, VISUAL_TOKENS
 from .masking import PerLayerSinkMasker
@@ -30,7 +30,8 @@ def run_calibration(model, rows, projected, *, batch_size=4):
     with torch.inference_mode():
         for start in tqdm(range(0, len(rows), batch_size), desc="Calibration", unit="batch"):
             batch_rows = rows[start : start + batch_size]
-            fused = fuse_and_compact(model, batch_rows, projected, topk=False)
+            features = [projected[int(r["feature_index"])] for r in batch_rows]
+            fused = fuse_and_compact(model, batch_rows, features, topk=False)
             img_pos = [r["image_positions"] for r in batch_rows]
             with CalibrationObserver(model, fused, img_pos) as obs:
                 model(**{k: fused[k] for k in ("inputs_embeds", "attention_mask", "position_ids") if k in fused}, use_cache=False)
@@ -69,7 +70,8 @@ def run_metrics_pass(
     with torch.inference_mode():
         for start in tqdm(range(0, len(rows), batch_size), desc="Metrics (3a/3c/3d)", unit="batch"):
             batch_rows = rows[start : start + batch_size]
-            fused = fuse_and_compact(model, batch_rows, projected, topk=False)
+            features = [projected[int(r["feature_index"])] for r in batch_rows]
+            fused = fuse_and_compact(model, batch_rows, features, topk=False)
             queries = [[r["query_position"]] for r in batch_rows]
             img_pos = [r["image_positions"] for r in batch_rows]
             with SinkMetricsObserver(model, fused, queries, img_pos, sink_dims) as obs:
@@ -151,7 +153,8 @@ def run_generation_condition(
     with torch.inference_mode():
         for start in tqdm(range(0, len(rows), batch_size), desc=f"Gen ({mode})", unit="batch"):
             batch_rows = rows[start : start + batch_size]
-            fused = fuse_and_compact(model, batch_rows, projected, topk=False)
+            features = [projected[int(r["feature_index"])] for r in batch_rows]
+            fused = fuse_and_compact(model, batch_rows, features, topk=False)
             width = fused["input_ids"].shape[1]
             img_pos = [r["image_positions"] for r in batch_rows]
             with PerLayerSinkMasker(
@@ -175,8 +178,9 @@ def run_generation_condition(
                 predictions.append(
                     dict(
                         sample_id=row["sample_id"],
+                        eval_id=int(row["eval_id"]),
                         question=row["question"],
-                        ground_truth=row["answer"],
+                        reference=row["answer"],
                         prediction=tokenizer.decode(ids, skip_special_tokens=True),
                     )
                 )
@@ -185,9 +189,7 @@ def run_generation_condition(
 
 def score_predictions(predictions):
     """Compute DriveLM BLEU-1..4 and CIDEr scores."""
-    gts = {p["sample_id"]: [p["ground_truth"]] for p in predictions}
-    res = {p["sample_id"]: [p["prediction"]] for p in predictions}
-    return compute_metrics(gts, res)
+    return score_rows(predictions, expected_count=len(predictions))["metrics"]
 
 
 def finalize_and_plot(output_dir, *, tau=20.0, rep_layers=DEFAULT_REP_LAYERS):
@@ -278,7 +280,7 @@ def run_shard(request):
 
     model = load_llm(request["model_dir"], device)
     tokenizer = AutoTokenizer.from_pretrained(request["model_dir"], trust_remote_code=True, use_fast=False, local_files_only=True)
-    projected = ProjectedCacheReader(request["cache_dir"])
+    projected = CacheReader(request["cache_receipt"])
 
     cal_path = root / "calibration.json"
     if shard == 0 and not cal_path.exists():

@@ -40,9 +40,12 @@ def prepare_and_launch(
 ):
     """Prepare LoRA merge, stratified subset, and launch 1-2 GPU workers."""
     import torch
-    from internvl_analysis.checkpoint import ensure_merged
+    from internvl_analysis.cache import validate_analysis_cache
+    from internvl_analysis.checkpoint import prepare_model, resolve_adapter, verify_artifact
     from internvl_analysis.inputs import prepare_test_inputs
     from internvl_analysis.runtime import find_cache
+    from internvl_benchmark.artifacts import resolve_artifacts
+    from internvl_benchmark.store import identity
 
     opts = validate_options(
         sample_count=sample_count,
@@ -56,15 +59,23 @@ def prepare_and_launch(
     root.mkdir(parents=True, exist_ok=True)
 
     cache_dir = find_cache(projected_cache_input)
-    cache_receipt = read_json(cache_dir / "manifest.json")
-    artifacts = ensure_merged(
-        adapter_repo=adapter_repo,
-        adapter_revision=adapter_revision,
-        base_input=base_input,
-        prepared_input=prepared_input,
-        merged_model_input=merged_model_input,
-        shared_root=root / "shared_models",
-    )
+    artifacts = resolve_artifacts(root / "sources", checkpoint=base_input, prepared_input=prepared_input)
+    cache_receipt = validate_analysis_cache(cache_dir, model_identity=artifacts["model_identity"])
+
+    if merged_model_input:
+        merged = verify_artifact(merged_model_input)
+    else:
+        adapter = resolve_adapter(adapter_repo, adapter_revision)
+        merged_dir = root / "shared_models" / identity(
+            dict(base=artifacts["model_identity"], adapter=adapter["hashes"], commit=adapter["revision"])
+        )
+        merged = prepare_model(
+            artifacts["model_dir"],
+            adapter_repo,
+            adapter["revision"],
+            merged_dir,
+            adapter_input=adapter["path"],
+        )
 
     all_rows = prepare_test_inputs(artifacts, cache_receipt)
     eval_rows = stratified_subset(all_rows, opts["sample_count"])
@@ -82,8 +93,8 @@ def prepare_and_launch(
             shard=shard,
             shards=n_shards,
             output=str(root),
-            model_dir=str(artifacts["merged_dir"]),
-            cache_dir=str(cache_dir),
+            model_dir=str(merged["path"]),
+            cache_receipt=cache_receipt,
             inputs_file=str(inputs_file),
             calibration_file=str(cal_file),
             **opts,
