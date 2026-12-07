@@ -1,0 +1,128 @@
+"""T4 x2 launcher, mode resolution, and ZIP export for Visual Attention Sink Fig. 3."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import zipfile
+from internvl_benchmark.store import atomic_json, atomic_jsonl, read_json
+from .config import validate_options
+from .sampling import stratified_subset
+from .worker import finalize_and_plot
+
+
+def resolve_mode(output, mode="auto"):
+    if mode not in ("auto", "measure", "plot"):
+        raise ValueError("RUN_MODE must be 'auto', 'measure', or 'plot'")
+    root = Path(output)
+    if mode == "auto":
+        return "plot" if (root / "summary.json").exists() else "measure"
+    if mode == "plot" and not list(root.glob("shard_*/done.json")):
+        raise ValueError("Plot mode requires completed shard results")
+    return mode
+
+
+def prepare_and_launch(
+    *,
+    output,
+    adapter_repo,
+    adapter_revision,
+    projected_cache_input="",
+    base_input="",
+    prepared_input="",
+    merged_model_input="",
+    sample_count=1000,
+    calibration_count=128,
+    tau=20.0,
+    fallback_min_k=4,
+    max_sink_ratio=0.15,
+    batch_size=4,
+):
+    """Prepare LoRA merge, stratified subset, and launch 1-2 GPU workers."""
+    import torch
+    from internvl_analysis.checkpoint import ensure_merged
+    from internvl_analysis.inputs import prepare_test_inputs
+    from internvl_analysis.runtime import find_cache
+
+    opts = validate_options(
+        sample_count=sample_count,
+        calibration_count=calibration_count,
+        tau=tau,
+        fallback_min_k=fallback_min_k,
+        max_sink_ratio=max_sink_ratio,
+        batch_size=batch_size,
+    )
+    root = Path(output)
+    root.mkdir(parents=True, exist_ok=True)
+
+    cache_dir = find_cache(projected_cache_input)
+    cache_receipt = read_json(cache_dir / "manifest.json")
+    artifacts = ensure_merged(
+        adapter_repo=adapter_repo,
+        adapter_revision=adapter_revision,
+        base_input=base_input,
+        prepared_input=prepared_input,
+        merged_model_input=merged_model_input,
+        shared_root=root / "shared_models",
+    )
+
+    all_rows = prepare_test_inputs(artifacts, cache_receipt)
+    eval_rows = stratified_subset(all_rows, opts["sample_count"])
+    cal_rows = stratified_subset(all_rows, opts["calibration_count"], seed=42)
+
+    inputs_file = root / "inputs.jsonl"
+    cal_file = root / "calibration_inputs.jsonl"
+    atomic_jsonl(inputs_file, eval_rows)
+    atomic_jsonl(cal_file, cal_rows)
+
+    n_shards = max(1, min(2, torch.cuda.device_count())) if torch.cuda.is_available() else 1
+    procs = []
+    for shard in range(n_shards):
+        req = dict(
+            shard=shard,
+            shards=n_shards,
+            output=str(root),
+            model_dir=str(artifacts["merged_dir"]),
+            cache_dir=str(cache_dir),
+            inputs_file=str(inputs_file),
+            calibration_file=str(cal_file),
+            **opts,
+        )
+        req_path = root / f"request_shard_{shard}.json"
+        atomic_json(req_path, req)
+        log_f = open(root / f"worker_shard_{shard}.log", "w", encoding="utf-8")
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "internvl_sink_analysis.worker", "--request", str(req_path)],
+            stdout=log_f,
+            stderr=subprocess.STDOUT,
+            env=os.environ.copy(),
+        )
+        procs.append((shard, proc, log_f))
+
+    while any(p.poll() is None for _, p, _ in procs):
+        time.sleep(10.0)
+    for shard, proc, log_f in procs:
+        log_f.close()
+        if proc.returncode != 0:
+            raise RuntimeError(f"Shard {shard} failed with exit code {proc.returncode}; see {root / f'worker_shard_{shard}.log'}")
+
+    return finalize_and_plot(root, tau=opts["tau"])
+
+
+def package_results_zip(output):
+    """Create a lightweight ZIP with figures, summary.json, calibration.json, and predictions."""
+    root = Path(output)
+    zip_path = root / "visual_sink_fig3_results.zip"
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rel in ("summary.json", "calibration.json"):
+            p = root / rel
+            if p.is_file():
+                zf.write(p, arcname=rel)
+        fig_dir = root / "figures"
+        if fig_dir.is_dir():
+            for f in sorted(fig_dir.iterdir()):
+                if f.is_file():
+                    zf.write(f, arcname=f"figures/{f.name}")
+        for f in sorted(root.glob("shard_*/predictions_*.jsonl")):
+            zf.write(f, arcname=f"{f.parent.name}/{f.name}")
+    return zip_path
