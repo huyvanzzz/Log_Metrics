@@ -86,7 +86,14 @@ class PerLayerSinkMasker:
                     masked_pos = self.active_masked_positions.get(_idx)
                     if masked_pos is not None:
                         past = kwargs.get("past_key_value")
-                        past_len = past.get_seq_length(_idx) if past is not None and hasattr(past, "get_seq_length") else 0
+                        if past is None:
+                            past_len = 0
+                        elif hasattr(past, "get_seq_length"):
+                            past_len = past.get_seq_length(_idx)
+                        elif isinstance(past, (tuple, list)) and len(past) >= 1 and torch.is_tensor(past[0]):
+                            past_len = past[0].shape[-2]
+                        else:
+                            past_len = 0
                         kv_len = past_len + q_len
                         kwargs["attention_mask"] = _apply_key_mask(
                             kwargs.get("attention_mask"),

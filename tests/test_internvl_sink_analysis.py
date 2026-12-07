@@ -60,8 +60,8 @@ class _DummyAttention(nn.Module):
         q = v_packed[..., :g, :].reshape(b, t, h * g, d).transpose(1, 2)
         k = repeat_kv(v_packed[..., -2, :].transpose(1, 2), g)
         v = repeat_kv(v_packed[..., -1, :].transpose(1, 2), g)
-        if past_key_value is not None and hasattr(past_key_value, "get_seq_length"):
-            past_len = past_key_value.get_seq_length(0)
+        if past_key_value is not None:
+            past_len = past_key_value.get_seq_length(0) if hasattr(past_key_value, "get_seq_length") else past_key_value[0].shape[-2]
             k = torch.cat([torch.zeros(b, h * g, past_len, d), k], dim=-2)
             v = torch.cat([torch.zeros(b, h * g, past_len, d), v], dim=-2)
         scores = (q @ k.transpose(-2, -1)) * (d ** -0.5)
@@ -193,11 +193,26 @@ def test_per_layer_sink_masker_prefill_and_decode():
         assert torch.allclose(model.model.layers[0].attention.last_probs[:, :, -1, 2], torch.zeros(2, 4))
         assert masker.mode_counts["threshold"] >= 2
 
-        # Decode step (q_len=1, attention_mask=None)
+        # Decode step (q_len=1, attention_mask=None, both DynamicCache-like and tuple KV cache)
         dummy_pkv = types.SimpleNamespace(get_seq_length=lambda idx: 8)
         step_hidden = torch.randn(2, 1, 16)
         model.model.layers[0].attention(step_hidden, attention_mask=None, past_key_value=dummy_pkv)
         assert torch.allclose(model.model.layers[0].attention.last_probs[:, :, 0, 2], torch.zeros(2, 4))
+
+        tuple_pkv = (torch.zeros(2, 2, 8, 4), torch.zeros(2, 2, 8, 4))
+        model.model.layers[0].attention(step_hidden, attention_mask=None, past_key_value=tuple_pkv)
+        assert torch.allclose(model.model.layers[0].attention.last_probs[:, :, 0, 2], torch.zeros(2, 4))
+
+
+def test_padded_positions_helpers():
+    from internvl_sink_analysis.worker import _padded_image_positions, _padded_queries
+
+    rows = [
+        {"prompt_length": 10, "image_positions": [2, 3], "query_position": 9},
+        {"prompt_length": 7, "image_positions": [1, 2], "query_position": 6},
+    ]
+    assert _padded_image_positions(rows, 10) == [[2, 3], [4, 5]]
+    assert _padded_queries(rows, 10) == [[9], [9]]
 
 
 def test_plotting_outputs(tmp_path):

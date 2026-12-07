@@ -7,7 +7,7 @@ import time
 import numpy as np
 import torch
 from tqdm.auto import tqdm
-from internvl_benchmark.adapter import fuse_and_compact, load_llm
+from internvl_benchmark.adapter import build_adapter, fuse_and_compact, load_llm
 from internvl_benchmark.cache import CacheReader
 from internvl_benchmark.scoring import score_rows
 from internvl_benchmark.store import atomic_json, atomic_jsonl, read_json, read_jsonl
@@ -23,6 +23,14 @@ from .plotting import (
 from .sink_detection import sample_matched_random, select_sink_tokens
 
 
+def _padded_image_positions(batch_rows, width):
+    return [[p + (width - int(r["prompt_length"])) for p in r["image_positions"]] for r in batch_rows]
+
+
+def _padded_queries(batch_rows, width):
+    return [[int(r["query_position"]) + (width - int(r["prompt_length"]))] for r in batch_rows]
+
+
 def run_calibration(model, rows, projected, *, batch_size=4):
     """Phase 1: Detect per-layer sink dimensions D_sink over calibration rows."""
     model.eval()
@@ -32,9 +40,15 @@ def run_calibration(model, rows, projected, *, batch_size=4):
             batch_rows = rows[start : start + batch_size]
             features = [projected[int(r["feature_index"])] for r in batch_rows]
             fused = fuse_and_compact(model, batch_rows, features, topk=False)
-            img_pos = [r["image_positions"] for r in batch_rows]
+            width = fused["input_ids"].shape[1]
+            img_pos = _padded_image_positions(batch_rows, width)
             with CalibrationObserver(model, fused, img_pos) as obs:
-                model(**{k: fused[k] for k in ("inputs_embeds", "attention_mask", "position_ids") if k in fused}, use_cache=False)
+                model(
+                    inputs_embeds=fused["inputs_embeds"],
+                    attention_mask=fused["attention_mask"],
+                    position_ids=fused["prompt_positions"],
+                    use_cache=False,
+                )
                 if observer is None:
                     observer = obs
                 else:
@@ -72,10 +86,16 @@ def run_metrics_pass(
             batch_rows = rows[start : start + batch_size]
             features = [projected[int(r["feature_index"])] for r in batch_rows]
             fused = fuse_and_compact(model, batch_rows, features, topk=False)
-            queries = [[r["query_position"]] for r in batch_rows]
-            img_pos = [r["image_positions"] for r in batch_rows]
+            width = fused["input_ids"].shape[1]
+            queries = _padded_queries(batch_rows, width)
+            img_pos = _padded_image_positions(batch_rows, width)
             with SinkMetricsObserver(model, fused, queries, img_pos, sink_dims) as obs:
-                model(**{k: fused[k] for k in ("inputs_embeds", "attention_mask", "position_ids") if k in fused}, use_cache=False)
+                model(
+                    inputs_embeds=fused["inputs_embeds"],
+                    attention_mask=fused["attention_mask"],
+                    position_ids=fused["prompt_positions"],
+                    use_cache=False,
+                )
 
             scores_np = obs.sink_scores.numpy()
             weights_np = obs.attn_weights.numpy()
@@ -156,7 +176,7 @@ def run_generation_condition(
             features = [projected[int(r["feature_index"])] for r in batch_rows]
             fused = fuse_and_compact(model, batch_rows, features, topk=False)
             width = fused["input_ids"].shape[1]
-            img_pos = [r["image_positions"] for r in batch_rows]
+            img_pos = _padded_image_positions(batch_rows, width)
             with PerLayerSinkMasker(
                 model,
                 batch_rows,
@@ -278,7 +298,7 @@ def run_shard(request):
     shard_rows = rows[shard::n_shards]
     cal_rows = read_jsonl(request["calibration_file"]) if request.get("calibration_file") else []
 
-    model = load_llm(request["model_dir"], device)
+    model = build_adapter(load_llm(request["model_dir"], device))
     tokenizer = AutoTokenizer.from_pretrained(request["model_dir"], trust_remote_code=True, use_fast=False, local_files_only=True)
     projected = CacheReader(request["cache_receipt"])
 
