@@ -9,55 +9,58 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def make_notebook():
     from scripts.build_internvl_analysis_notebooks import setup
-    header = setup().replace("OUTPUT_ROOT = Path('/kaggle/working/internvl_analysis_outputs')", "OUTPUT_ROOT = Path('/kaggle/working/internvl_sum24_outputs_v2')")
-    header = header.replace("PACKAGES = ('internvl_benchmark', 'internvl_lora', 'internvl_analysis')", "PACKAGES = ('internvl_benchmark', 'internvl_lora', 'internvl_analysis', 'internvl_topk_benchmark', 'internvl_sum24')")
+    header = setup().replace("OUTPUT_ROOT = Path('/kaggle/working/internvl_analysis_outputs')", "OUTPUT_ROOT = Path('/kaggle/working/internvl_sum24_mean_query_outputs')")
+    header = header.replace("PACKAGES = ('internvl_benchmark', 'internvl_lora', 'internvl_analysis')", "PACKAGES = ('internvl_benchmark', 'internvl_lora', 'internvl_analysis', 'internvl_topk_benchmark', 'internvl_sum24', 'internvl_prompt_mean', 'internvl_compact_checks')")
     header = header.replace("SOURCE/'internvl_analysis/requirements.txt'", "SOURCE/'internvl_sum24/requirements.txt'")
     header += '\nimport shutil\nif shutil.which("java") is None:\n    subprocess.run(["apt-get", "update", "-qq"], check=True)\n    subprocess.run(["apt-get", "install", "-y", "-qq", "openjdk-17-jre-headless"], check=True)\n'
-    intro = """# InternVL after LoRA: independent Sum24 checks
+    intro = """# InternVL after LoRA: mean-prompt-query Sum24 benchmark
 
-One notebook, three independently selectable tasks. Enable Internet and two T4
-GPUs, push the source branch, and attach the unpacked prompt-attention export and
-compatible projected cache. All tasks are enabled by default.
+Default: benchmark only. Mean attention over every valid non-visual native-prompt
+query (camera labels, separators and specials included), mean heads, then SUM all
+24 layers. Padding and visual queries are excluded. Every row uses its full
+causal softmax context before selecting image keys; no image renormalization.
 
-Run All first reduces prompt layers 0-23 on CPU, then benchmarks GPU0 Top-K and
-GPU1 full-token base on all 16,817 test questions. Its timing/metrics table appears
-before causal/localization begins. Benchmark generation uses natural EOS, capped
-at 512 tokens. Causal/localization has separate generation, capped at 64 tokens;
-it never uses benchmark answers or the full test set.
+Enable Internet and two T4 GPUs, attach a compatible projected cache, and supply
+a merged post-LoRA model or adapter repo/revision. No old attention export is
+needed in mean_nonvisual mode: Cell 3 measures and commits a new prompt vector
+for each of all 16,817 questions, using two data shards and tqdm/resume.
 
-Causal uses 2,581 filtered questions (editable causal K, default64; ten zero-embedding conditions).
-Localization uses 959 filtered questions: 749 coordinate questions/targets and
-210 non-coordinate questions/652 targets. When both tasks are enabled they share
-generation/replay within the 2,581-question causal set. Localization-only uses
-only those 959 questions and does not run causal scoring/conditions.
+Then GPU0 benchmarks Top-K and GPU1 full-token base, each over all questions.
+Greedy natural EOS, max512, same batches and original RoPE positions. Benchmark
+timing excludes attention preparation and preflight. K64 and batch8 are editable;
+OOM stops without reducing batch. Keep the full output for resume.
 
-Set task flags in Cell 2 to run only the desired group. Disabled cells print a
-skip message. Interrupting a wait does not kill workers; rerun that wait cell to
-reconnect. Never run benchmark and probing GPU groups concurrently. Production
-timing excludes model load/preflight and is separate for each config/attempt.
-Defaults: benchmark K64, causal K64 (independently editable), batch8/GPU; OOM stops without reducing batch. Use the new v2
-output; old workflow outputs are not imported. Preserve all output for resume.
+Set PROMPT_QUERY_MODE='last' to use the original last-prompt-query export/CPU
+reduction. Only that compatibility mode permits the existing causal/localization
+flags; those measurements and their protocols have not changed.
 """
     codes = [header, """
         # 2. Configuration. Artifact paths must point to unpacked directories.
-        PROMPT_ATTENTION_INPUT = ''
+        PROMPT_QUERY_MODE = 'mean_nonvisual'  # mean_nonvisual / last
+        PROMPT_ATTENTION_INPUT = ''  # only required for last mode
+        ADAPTER_REPO = ''
+        ADAPTER_REVISION = ''  # commit or main; resolved once
         PROJECTED_CACHE_INPUT = ''
         MERGED_MODEL_INPUT = ''
         BASE_INPUT = ''
         PREPARED_INPUT = ''
         IMAGE_INPUT = ''
         RUN_BENCHMARK = True
-        RUN_CAUSAL = True
-        RUN_LOCALIZATION = True
+        RUN_CAUSAL = False
+        RUN_LOCALIZATION = False
         TOP_K = 64  # benchmark selection size
         CAUSAL_TOP_K = 64  # independent causal top/bottom/random selection size
         BATCH_SIZE = 8
         RUN_MODE = 'auto'  # auto / measure / resume / report
-        OUTPUT = Path('/kaggle/working/internvl_sum24_outputs_v2')
+        OUTPUT = Path('/kaggle/working/internvl_sum24_mean_query_outputs')
         TASKS = tuple(name for name, enabled in (
             ('benchmark', RUN_BENCHMARK), ('causal', RUN_CAUSAL),
             ('localization', RUN_LOCALIZATION)) if enabled)
         PROBING_TASKS = tuple(name for name in TASKS if name != 'benchmark')
+        if PROMPT_QUERY_MODE not in ('mean_nonvisual', 'last'):
+            raise ValueError('PROMPT_QUERY_MODE must be mean_nonvisual or last')
+        if PROMPT_QUERY_MODE == 'mean_nonvisual' and (RUN_CAUSAL or RUN_LOCALIZATION):
+            raise ValueError('mean_nonvisual mode runs benchmark only; use last mode for the original causal/localization workflow')
         if not TASKS:
             raise ValueError('Enable at least one task in Cell 2')
         from internvl_sum24.stages import resolve_mode
@@ -67,10 +70,34 @@ output; old workflow outputs are not imported. Preserve all output for resume.
         print(dict(mode=MODE, tasks=TASKS, top_k=TOP_K, causal_top_k=CAUSAL_TOP_K,
                    batch_per_gpu=BATCH_SIZE, output=str(OUTPUT)))
     """, """
-        # 3. CPU-only prompt sum24. Report never opens external artifacts.
+        # 3. Prepare attention first. Report never opens external artifacts.
         if MODE != 'report':
-            from internvl_sum24.data import prepare_prompt
-            print(prepare_prompt(PROMPT_ATTENTION_INPUT, OUTPUT/'prompt', mode=RUN_MODE))
+            if not os.environ.get('HF_TOKEN'):
+                try:
+                    from kaggle_secrets import UserSecretsClient
+                    token = UserSecretsClient().get_secret('HF_TOKEN')
+                    if token: os.environ['HF_TOKEN'] = token
+                    del token
+                except Exception:
+                    pass
+            if PROMPT_QUERY_MODE == 'mean_nonvisual':
+                from internvl_prompt_mean.runtime import (
+                    prepare_prompt, launch_workers, wait_workers, finalize_prompt, execution_paths)
+                PROMPT_RUN = prepare_prompt(OUTPUT, adapter_repo=ADAPTER_REPO,
+                    adapter_revision=ADAPTER_REVISION, merged_model_input=MERGED_MODEL_INPUT,
+                    projected_cache_input=PROJECTED_CACHE_INPUT, base_input=BASE_INPUT,
+                    prepared_input=PREPARED_INPUT, batch_size=BATCH_SIZE, mode=RUN_MODE,
+                    source_identity=SOURCE_IDENTITY)
+                print(launch_workers(PROMPT_RUN))
+                wait_workers(PROMPT_RUN)  # rerun this cell to reconnect/resume
+                print(finalize_prompt(PROMPT_RUN))
+                paths = execution_paths(PROMPT_RUN)
+                MERGED_MODEL_INPUT = MERGED_MODEL_INPUT or paths['merged_model_input']
+                PROJECTED_CACHE_INPUT = PROJECTED_CACHE_INPUT or paths['projected_cache_input']
+                PREPARED_INPUT = PREPARED_INPUT or paths['prepared_input']
+            else:
+                from internvl_sum24.data import prepare_prompt
+                print(prepare_prompt(PROMPT_ATTENTION_INPUT, OUTPUT/'prompt', mode=RUN_MODE))
         else:
             print('Report: using existing prompt sum24')
     """, """
@@ -158,8 +185,11 @@ output; old workflow outputs are not imported. Preserve all output for resume.
         else:
             print('Localization montage skipped')
     """, """
-        # 15. Prompt Sum24 figures are independent of GPU stages.
-        print(plot_stage(RUN_CONFIG, 'prompt'))
+        # 15. Original prompt figures only; the mean-query change is benchmark-only.
+        if PROMPT_QUERY_MODE == 'last':
+            print(plot_stage(RUN_CONFIG, 'prompt'))
+        else:
+            print('Mean-query benchmark: prompt figures skipped')
     """, """
         # 16. ZIP contains only the requested completed tasks; excludes model/cache/work.
         from IPython.display import FileLink, display

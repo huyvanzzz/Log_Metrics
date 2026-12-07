@@ -1,77 +1,92 @@
-﻿# InternVL Sum24: independent tasks in one Kaggle notebook
+﻿# InternVL Sum24 benchmark: mean all non-visual prompt queries
 
-Open `notebooks/kaggle_internvl_sum24_checks.ipynb`, enable Internet and two T4
-GPUs, and attach the unpacked complete prompt-attention export plus compatible
-projected cache. Push the source branch before running setup. Cell 2 accepts
-those paths and optional merged model/base/prepared paths. Checkpoint and LoRA
-identity come from the source export; no adapter revision is selected separately.
-Private artifacts may use a Kaggle `HF_TOKEN` secret.
+Use the existing `notebooks/kaggle_internvl_sum24_checks.ipynb`. Enable Internet
+and two T4 GPUs, attach the complete projected cache, and push the updated source
+branch before running setup. The default run is **benchmark only**.
 
-Use the new output `/kaggle/working/internvl_sum24_outputs_v2`. Old workflow
-batches are not imported. Cell 2 exposes independent `TOP_K=64` for benchmark and `CAUSAL_TOP_K=64`
-for causal top/bottom/random sets, plus `BATCH_SIZE=8`. Change these when intentionally
-starting another output with different settings. OOM stops; batch never shrinks.
-
-## Run only what you need
-
-All three flags default to True:
+In Cell 2 set:
 
 ```python
+PROMPT_QUERY_MODE = 'mean_nonvisual'
+PROJECTED_CACHE_INPUT = '/kaggle/input/your-cache-directory'
+MERGED_MODEL_INPUT = '/kaggle/input/your-merged-model-directory'
+# Alternatively leave MERGED_MODEL_INPUT blank and supply the trained adapter:
+ADAPTER_REPO = ''
+ADAPTER_REVISION = ''
+TOP_K = 64
+BATCH_SIZE = 8
 RUN_BENCHMARK = True
-RUN_CAUSAL = True
-RUN_LOCALIZATION = True
+RUN_CAUSAL = False
+RUN_LOCALIZATION = False
 ```
 
-For benchmark timing alone set the last two False and Run All. For localization
-alone set only `RUN_LOCALIZATION=True`. Disabled task cells skip without launch.
-At least one task must be enabled.
+Use the new output `/kaggle/working/internvl_sum24_mean_query_outputs`.
+Do not reuse the previous last-query experiment output. Change K or batch only
+with a new output. OOM stops; batch does not automatically shrink.
 
-The 16 code cells are organized as follows:
+## What the new score measures
+
+For every test question, average direct attention over **all valid non-visual
+positions of the native prompt**, including question text, camera labels,
+separators and special tokens. Exclude padding and the 1,536 image positions.
+Each row first softmaxes over its entire valid causal key context, including
+itself; rows before the images contribute zero image attention but remain in
+the mean-query denominator. Mean heads, mean these queries, then **sum all 24
+layers**. Do not normalize image scores separately or average layers/samples
+before choosing Top-K.
+
+The old last-prompt-query export cannot produce this score. Cell 3 measures the
+new scores from the model once, dividing all 16,817 test questions across two
+GPU workers (8,409 / 8,408), with tqdm and committed resume. It writes one FP32
+sum24 vector per sample, shape `[16817,1536]`; no full query-attention matrices
+or 24-layer export are saved. No raw images, vision encoder or projector are
+used: measurement reads the existing projected cache.
+
+## Run All and timing
+
+The notebook keeps its existing 16 code cells:
 
 | Cells | Work |
 |---|---|
-| 1-4 | Pull/setup, configuration, CPU prompt sum24, API/authentication setup |
-| 5-8 | Benchmark prepare, launch, wait, then timing and corpus metrics |
-| 9-11 | Filtered shared generation/replay and selected causal/localization work |
-| 12 | Causal finalize and scatter |
-| 13-14 | Localization finalize, plots and selected-image montage |
-| 15-16 | Prompt figures and selected-task result ZIP |
+| 1–2 | Pull/setup and configuration |
+| 3 | Measure mean-query attention, wait/tqdm, finalize prompt sum24 |
+| 4–8 | Benchmark setup, prepare, launch, wait, metrics/timing |
+| 9–14 | Existing causal/localization cells; skipped by default |
+| 15–16 | Prompt figures and selected-task ZIP/download links |
 
-Run All completes and reports benchmark before launching causal/localization.
-GPU0 runs Sum24 Top-K; GPU1 runs full-token base with the same post-LoRA model.
-Each config processes all 16,817 test questions using greedy natural EOS, capped
-at 512 tokens. Preflight/warm-up are excluded from production timing. ETA is
-config-specific and estimated from new committed production batches in the
-current attempt; it does not include probing work. Resumed timing is not labeled
-as a single continuous benchmark.
+Run All completes attention first, then **GPU0 runs Top-K and GPU1 runs the
+full-token base**, with the same post-LoRA checkpoint. Each benchmark config
+processes all 16,817 questions using greedy natural EOS and max512 new tokens.
+Top-K is selected separately per question from the new sum24 vector, across all
+six cameras, without per-camera quotas. Physical pruning and original RoPE
+positions follow the existing benchmark unchanged.
 
-## Filtered causal/localization work
+Benchmark timing excludes attention preparation, model load and numerical
+preflight. ETA uses committed production work from the current attempt; resumed
+timing is not described as one uninterrupted run. Attention has its own tqdm and
+time rather than being included in benchmark throughput.
 
-This generation is separate from benchmark generation and capped at 64 tokens.
-Causal uses 2,581 filtered questions (1,291/1,290 GPU shards), editable `CAUSAL_TOP_K` top/bottom sets (default64) and
-three random controls, ten zero-embedding conditions. Localization uses only the
-749 coordinate questions/749 targets and 210 other questions/652 targets.
-Localization-only handles 959 questions (480/479 shards), without causal scoring
-or intervention conditions. With both enabled, generation/replay is shared over
-the causal set; phrase maps are calculated only for localization targets.
-Reference answers never replace generated answers. No full-test probing occurs.
+## Resume and downloads
 
-## Resume, reports and downloads
+`auto` resumes compatible work and uses complete results when available. Rerun
+Cell 3 to reconnect to its workers; rerun Cell 7 to reconnect to benchmark
+workers. Interrupting a wait does not kill workers. Do not pull source while
+workers remain alive. Preserve the whole output for partial resume.
 
-`auto` measures or resumes selected tasks, switching to report when selected
-numeric results are complete. `measure` starts fresh; `resume` continues saved
-work; `report` never resolves external HF/model/cache/source-attention payloads.
-Preserve the whole output for partial resume. Interrupting Cell 7 or Cell 11
-leaves workers alive; rerun that same wait cell to reconnect. Do not launch the
-other GPU group while one remains alive. Setup refuses pull during live workers.
+`report` opens completed internal results without loading external model,
+attention or cache payloads. Run setup/config/API setup and desired report,
+ZIP cells. Mean-query mode skips prompt figures; last-query mode retains them. The final ZIP excludes model weights, projected payload,
+original images and work journals; individual summary and sum-tensor download
+links are also shown.
 
-The last cell ZIP includes only the requested completed tasks and provenance;
-it excludes weights, projected cache, raw source attention, original images and
-work journals. It also provides individual links to existing summaries and the
-reduced prompt tensor. A ZIP with incomplete enabled tasks is rejected. Numeric
-results survive a montage download failure; rerun the montage independently.
-For report-only work run setup/config/API setup and the desired report/plot/ZIP
-cells. Prompt figures are independent of GPU results once sum24 exists.
+## Original last-query compatibility mode
+
+Set `PROMPT_QUERY_MODE='last'` and provide `PROMPT_ATTENTION_INPUT` to retain the
+original CPU reduction of a complete prompt-attention export. That mode does
+not recompute model attention and may use the existing independent causal and
+localization flags. Their zero-embedding protocols, data subsets and generation
+remain unchanged. In `mean_nonvisual` mode, enabling either flag raises a clear
+configuration error: this requested change is benchmark-only.
 
 Regenerate the output-free notebook with:
 

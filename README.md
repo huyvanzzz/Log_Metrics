@@ -19,15 +19,21 @@ and [guide](docs/internvl_attention_topk.md). Choose layer indices, K and batch;
 each layer runs a full-test config using the saved prompt attention export,
 natural EOS and original RoPE positions. No baseline is added automatically.
 
-For a single combined Sum24 experiment, use the
-[Sum24 notebook](notebooks/kaggle_internvl_sum24_checks.ipynb) and
-[running guide](docs/internvl_sum24.md). It sums the existing prompt export,
-then evaluates Top-K on GPU0 and the same LoRA checkpoint with all visual tokens
-on GPU1, with separate production timing. Selected causal/localization checks
-run afterwards on the filtered subsets. Each task can be enabled independently;
-both benchmark configs cover the complete test set. Cell 2 exposes independent
-benchmark `TOP_K=64` and causal `CAUSAL_TOP_K=64`, plus configurable batch.
-Choose a fresh output directory when changing K.
+For Sum24 Top-K/base evaluation, use the
+[existing Sum24 notebook](notebooks/kaggle_internvl_sum24_checks.ipynb) and
+[running guide](docs/internvl_sum24.md). Its default now measures mean direct
+attention over **all valid non-visual native-prompt queries**, including camera
+labels, separators and special tokens, then sums all 24 layers. It recomputes
+these scores from the model/projected cache; an old last-query export cannot
+supply them. Padding and visual queries are excluded; queries before the images
+remain in the mean denominator. No separate image normalization is applied.
+
+The requested run is benchmark-only: GPU0 Top-K and GPU1 full-token base, both
+using the same post-LoRA checkpoint and all 16,817 test questions. Cell 2 exposes
+`PROMPT_QUERY_MODE='mean_nonvisual'`, `TOP_K=64` and configurable batch8/GPU.
+Use the new mean-query output; attention preparation is excluded from benchmark
+timing. The `last` compatibility mode retains the original export-reduction
+workflow and its optional causal/localization tasks unchanged.
 
 Benchmark the pinned pretrained InternVL2.5-2B with all visual tokens (Base)
 and fixed-random Top-K (editable `TOP_K=64` by default), using a reusable FP16 projected test cache.

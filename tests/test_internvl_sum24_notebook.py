@@ -28,14 +28,14 @@ def test_sum24_notebook_is_reproducible_and_parseable():
     assert 'CAUSAL_TOP_K = 64' in sources[1]
     assert 'causal_top_k=CAUSAL_TOP_K' in sources[3]
     assert 'RUN_BENCHMARK = True' in sources[1]
-    assert 'RUN_CAUSAL = True' in sources[1]
-    assert 'RUN_LOCALIZATION = True' in sources[1]
-    assert 'internvl_sum24_outputs_v2' in sources[1]
+    assert 'RUN_CAUSAL = False' in sources[1]
+    assert 'RUN_LOCALIZATION = False' in sources[1]
+    assert 'internvl_sum24_mean_query_outputs' in sources[1]
     assert 'prepare_prompt(PROMPT_ATTENTION_INPUT' in sources[2]
     combined = '\n'.join(sources)
     assert combined.index("report_benchmark(RUN_CONFIG)") < combined.index("prepare_stage('probing'")
-    assert 'ADAPTER_REPO' not in combined
-    assert 'launch_workers' not in combined and 'wait_workers' not in combined
+    assert 'ADAPTER_REPO' in combined
+    assert 'launch_workers' in combined and 'wait_workers' in combined
 
 
 @pytest.mark.parametrize('flags, expected', [
@@ -83,9 +83,10 @@ def test_notebook_task_flags_and_order(monkeypatch, tmp_path, flags, expected, m
         source = ''.join(cell['source'])
         if index == 1:
             source = source.replace('TOP_K = 64', 'TOP_K = 17').replace('CAUSAL_TOP_K = 17', 'CAUSAL_TOP_K = 9')
+            source = source.replace("PROMPT_QUERY_MODE = 'mean_nonvisual'", "PROMPT_QUERY_MODE = 'last'")
             for name, flag in zip(('RUN_BENCHMARK','RUN_CAUSAL','RUN_LOCALIZATION'), flags):
-                source = source.replace(name+' = True', name+' = '+str(flag))
-            source = source.replace("Path('/kaggle/working/internvl_sum24_outputs_v2')", 'Path('+repr(str(tmp_path))+')')
+                source = source.replace(name+' = True', name+' = '+str(flag)).replace(name+' = False', name+' = '+str(flag))
+            source = source.replace("Path('/kaggle/working/internvl_sum24_mean_query_outputs')", 'Path('+repr(str(tmp_path))+')')
         exec(compile(source, f'cell{index+1}', 'exec'), namespace)
     assert namespace['TASKS'] == expected
     assert ('zip', expected) in calls
