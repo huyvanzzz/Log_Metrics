@@ -137,6 +137,11 @@ def prepare_and_launch(
         del all_rows, eval_rows, cal_rows
     del artifacts
     gc.collect()
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
 
     n_shards = max(1, min(2, torch.cuda.device_count())) if torch.cuda.is_available() else 1
     source_root = str(Path(__file__).resolve().parent.parent)

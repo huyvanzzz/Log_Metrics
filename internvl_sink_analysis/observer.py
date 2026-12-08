@@ -34,9 +34,9 @@ class CalibrationObserver:
                         chunks.append(vals)
                     stacked = np.concatenate(chunks, axis=0)
                     np.maximum(self.max_abs[idx], stacked.max(axis=0), out=self.max_abs[idx])
-                    # Subsample up to 64 tokens per batch for median estimation to bound RAM.
+                    # Copy the strided slice so Python does not retain the full ~50 MB `stacked` buffer per layer.
                     step = max(1, stacked.shape[0] // 64)
-                    self.samples[idx].append(stacked[::step])
+                    self.samples[idx].append(np.array(stacked[::step], dtype=np.float16, copy=True))
 
                 self.handles.append(layer.register_forward_hook(hook))
         except BaseException:
