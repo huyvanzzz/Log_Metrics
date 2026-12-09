@@ -2,16 +2,16 @@
 
 These are two separate measurements. Prompt-query attention is not the
 generated object-phrase attention used for localization. Indices are zero-based:
-17 is layer 18, and 22 is layer 23.
+17 is layer 18, 22 is layer 23, and 23 is layer 24.
 
 ## Dataset-mean visualization
 
-Run `notebooks/kaggle_smolvlm_direct_attention_index17_visualization.ipynb`
+Run `notebooks/kaggle_smolvlm_direct_attention_index23_visualization.ipynb`
 on CPU with Internet enabled. Set `ATTENTION_INPUT` to the complete extracted
 direct export containing `attention.npy`, `samples.jsonl` and metadata. It must
 contain all 16,817 test questions and 30 layers with 384 visual positions.
 
-The tool validates the export and averages index 17 across questions in FP64,
+The tool validates the export and averages index 23 across questions in FP64,
 without per-camera or per-sample renormalization. Output includes a 384-token
 curve, six unrotated 8x8 heatmaps and a histogram of the 384 dataset means,
 PNG/PDF files, numeric means, metadata and a small ZIP. Log color scaling changes

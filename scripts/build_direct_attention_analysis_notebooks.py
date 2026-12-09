@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _setup(localization=False):
     package = 'smolvlm_localization_layers' if localization else 'smolvlm_direct_attention_analysis'
-    output = 'smolvlm_localization_indices17_22_outputs' if localization else 'smolvlm_direct_attention_index17_outputs'
+    output = 'smolvlm_localization_indices17_22_outputs' if localization else 'smolvlm_direct_attention_index23_outputs'
     header = f"""# 1. Push the implementation first; sync before importing project packages.
 import os
 from pathlib import Path
@@ -47,7 +47,7 @@ print(dict(source_commit=SOURCE_COMMIT, mode=BOOT_MODE, output=str(OUTPUT), laye
 """
     else:
         tail += """subprocess.run([sys.executable, '-m', 'pip', 'install', 'numpy', 'matplotlib', 'tqdm', 'filelock'], check=True)
-print(dict(source_commit=SOURCE_COMMIT, output=str(OUTPUT), layer_index=17, device='CPU'))
+print(dict(source_commit=SOURCE_COMMIT, output=str(OUTPUT), layer_index=23, device='CPU'))
 """
     return header+'\n'+helper+'\n'+tail
 
@@ -64,7 +64,7 @@ def _notebook(title, sources):
 
 
 def make_notebooks():
-    visualization = _notebook('''# Direct prompt attention: index 17 (layer 18)
+    visualization = _notebook('''# Direct prompt attention: index 23 (layer 24)
 
 CPU-only. Attach the complete extracted **direct** prompt-attention export
 `[16817,30,384]`. No model, features, images or GPU inference are loaded.
@@ -74,7 +74,7 @@ Run all three code cells. Outputs: 384-token curve, six 8x8 heatmaps and histogr
 of the 384 dataset-mean values; PNG/PDF, numeric mean, provenance and a small ZIP.
 ''', [_setup(), """# 2. Point to the directory containing attention.npy, samples.jsonl and metadata.json.
 ATTENTION_INPUT = '/kaggle/input/your-direct-attention-export'
-print(dict(attention_input=ATTENTION_INPUT, expected_shape=[16817,30,384], layer_index=17))
+print(dict(attention_input=ATTENTION_INPUT, expected_shape=[16817,30,384], layer_index=23))
 """, """# 3. Validate, aggregate in chunks, render and package. Source export remains read-only.
 from smolvlm_direct_attention_analysis.visualization import visualize_export
 RESULT = visualize_export(ATTENTION_INPUT, OUTPUT)
@@ -127,7 +127,7 @@ from IPython.display import FileLink, display
 for path in sorted(OUTPUT.glob('*.zip')):
     display(FileLink(str(path)))
 """])
-    return {'kaggle_smolvlm_direct_attention_index17_visualization.ipynb': visualization,
+    return {'kaggle_smolvlm_direct_attention_index23_visualization.ipynb': visualization,
             'kaggle_smolvlm_localization_indices17_22.ipynb': localization}
 
 
