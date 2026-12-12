@@ -1,0 +1,3 @@
+# Inference/merge/scoring utilities only. Keep Kaggle CUDA Torch and torchvision.
+-r ../internvl_analysis/requirements.txt
+pycocoevalcap==1.2
