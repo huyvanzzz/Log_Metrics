@@ -87,6 +87,8 @@ def plot_raw_sample(result: Dict[str, object], *, tile_size: int = 280, show: bo
     plt.tight_layout()
     if show:
         plt.show()
+        plt.close(fig)
+        return None
     return fig
 
 
@@ -149,4 +151,6 @@ def plot_layers_block(
         fig.savefig(out, dpi=180, bbox_inches='tight', facecolor='white')
     if show:
         plt.show()
+        plt.close(fig)
+        return None
     return fig
