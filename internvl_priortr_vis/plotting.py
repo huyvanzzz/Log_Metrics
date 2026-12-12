@@ -72,11 +72,47 @@ def build_2x3_composite(
     return canvas
 
 
-def plot_raw_sample(result: Dict[str, object], *, tile_size: int = 280, show: bool = True):
-    """Display the original 2x3 camera grid with question metadata."""
-    raw_grid = build_2x3_composite(result['images'], scores_1536=None, tile_size=tile_size)
+def plot_raw_sample(result: Dict[str, object], *, tile_size: int = 280, border: int = 2, show: bool = True):
+    """Display the original 2x3 camera grid with question metadata and optional GT target bboxes."""
+    from matplotlib.patches import Rectangle
+
+    raw_grid = build_2x3_composite(result['images'], scores_1536=None, tile_size=tile_size, border=border)
     fig, ax = plt.subplots(figsize=(11, 7.2))
     ax.imshow(raw_grid)
+
+    cam_to_rc = {
+        cam_name: (r, c)
+        for r, row_specs in enumerate(GRID_2X3_LAYOUT)
+        for c, (cam_name, _cam_idx, _short) in enumerate(row_specs)
+    }
+    for target in (result.get('targets') or ()):
+        cam = target.get('camera')
+        bbox = target.get('bbox')
+        if cam not in cam_to_rc or not bbox or len(bbox) != 4:
+            continue
+        r, c = cam_to_rc[cam]
+        orig_size = target.get('image_size') or result['images'][cam].size
+        orig_w, orig_h = float(orig_size[0]), float(orig_size[1])
+        x0 = c * (tile_size + border)
+        y0 = r * (tile_size + border)
+        x1, y1, x2, y2 = [float(v) for v in bbox]
+        rx = x0 + (x1 / orig_w) * tile_size
+        ry = y0 + (y1 / orig_h) * tile_size
+        rw = ((x2 - x1) / orig_w) * tile_size
+        rh = ((y2 - y1) / orig_h) * tile_size
+        ax.add_patch(Rectangle((rx, ry), rw, rh, fill=False, edgecolor='#00FF66', linewidth=2.2))
+        label = str(target.get('description') or target.get('object_tag') or '').strip()
+        if label:
+            ax.text(
+                rx,
+                max(y0 + 10, ry - 4),
+                label[:40],
+                color='#00FF66',
+                fontsize=7.5,
+                fontweight='bold',
+                bbox=dict(facecolor='black', alpha=0.55, edgecolor='none', pad=1.2),
+            )
+
     ax.axis('off')
     ax.set_title(
         f"Sample #{result['sample_index']} ({result['sample_id']}) — 2x3 Cameras (FL | F | FR  /  BL | B | BR)\n"

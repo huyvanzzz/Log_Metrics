@@ -349,6 +349,24 @@ class PriorTRVisualizer:
                 hf_hub_download(PREPARED_ID, 'test.jsonl', repo_type='dataset', revision=PREPARED_REVISION)
             )
         self.rows = [json.loads(line) for line in prepared_file.read_text(encoding='utf-8').splitlines() if line.strip()]
+        self._targets_by_eval_id = self._load_localization_targets()
+
+    def _load_localization_targets(self, localization_dir: str = '') -> Dict[int, List[dict]]:
+        root = Path(localization_dir) if localization_dir else (Path(__file__).resolve().parents[1] / 'data' / 'drivelm_attention_v1')
+        targets_map: Dict[int, List[dict]] = {}
+        for name in ('localization_with_coordinates.jsonl', 'localization_without_coordinates.jsonl'):
+            path = root / name
+            if not path.is_file():
+                continue
+            for line in path.read_text(encoding='utf-8').splitlines():
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                eval_id = int(row['eval_id'])
+                targets = row.get('targets') or []
+                if targets:
+                    targets_map[eval_id] = targets
+        return targets_map
 
     def suggest_distinct_frames(self, count: int = 10) -> List[Tuple[int, str, str]]:
         """Return up to `count` sample indices from distinct 6-camera frames."""
@@ -446,6 +464,7 @@ class PriorTRVisualizer:
             'question': row['question'],
             'answer': row.get('answer', ''),
             'images': images,
+            'targets': self._targets_by_eval_id.get(int(sample_index), []),
             'prompt_len': len(ids),
             'img_end': img_end,
             'prior_pos': prior_pos,
