@@ -168,3 +168,47 @@ def bundle_figures(run_output, zip_name: str = 'priortr_figures.zip') -> Path:
         if summary_json.is_file():
             archive.write(summary_json, 'summary.json')
     return zip_path
+
+
+def bundle_exports(run_output, zip_name: str = 'priortr_exports.zip', *, cleanup_shards: bool = True) -> Path:
+    """Package the 3 finalized float16 score arrays (Q, P, S) + manifest + summary into one ZIP.
+
+    Optionally removes the temporary `shards/` directory first (only after verifying
+    `complete.json` and all export files exist) to stay comfortably within Kaggle's 20 GB disk limit.
+    """
+    import shutil
+
+    root = Path(run_output)
+    complete_path = root / 'complete.json'
+    if not complete_path.is_file():
+        raise FileNotFoundError(f'Missing {complete_path}; run finalize_results first.')
+
+    required = [
+        root / 'export' / 'prior_q.npy',
+        root / 'export' / 'posterior_p.npy',
+        root / 'export' / 'priortr_s.npy',
+        root / 'export' / 'manifest.json',
+        root / 'summary.npz',
+        root / 'summary.json',
+        complete_path,
+    ]
+    for path in required:
+        if not path.is_file() or path.stat().st_size == 0:
+            raise FileNotFoundError(f'Missing or empty finalized artifact: {path}')
+
+    if cleanup_shards:
+        shards_dir = root / 'shards'
+        if shards_dir.is_dir():
+            shutil.rmtree(shards_dir)
+
+    zip_path = root / zip_name
+    tmp_zip = root / (zip_name + '.tmp')
+    try:
+        with zipfile.ZipFile(tmp_zip, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
+            for path in required:
+                archive.write(path, path.relative_to(root).as_posix())
+        tmp_zip.replace(zip_path)
+    finally:
+        if tmp_zip.exists():
+            tmp_zip.unlink()
+    return zip_path

@@ -8,6 +8,7 @@ import numpy as np
 from internvl_priortr_scores import (
     METRICS,
     PriorTRShard,
+    bundle_exports,
     bundle_figures,
     compute_priortr_batch,
     plot_all_summaries,
@@ -65,6 +66,9 @@ def test_compute_priortr_batch_and_shard_finalize_and_plot(tmp_path: Path):
 
     zip_path = bundle_figures(tmp_path)
     assert zip_path.is_file() and zip_path.stat().st_size > 0
+    exports_zip = bundle_exports(tmp_path, cleanup_shards=True)
+    assert exports_zip.is_file() and exports_zip.stat().st_size > 0
+    assert not (tmp_path / 'shards').exists()
 
 
 def test_full_test_notebook_json_and_syntax():
