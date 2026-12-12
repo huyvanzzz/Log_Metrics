@@ -363,6 +363,53 @@ class PriorTRVisualizer:
                     break
         return picked
 
+    def suggest_localization_samples(
+        self,
+        per_camera: int = 2,
+        include_without_coords: int = 2,
+        localization_dir: str = '',
+    ) -> List[Tuple[int, str, str, str]]:
+        """Return focused localization sample indices (eval_id == SAMPLE_INDEX) balanced across all 6 cameras."""
+        root = Path(localization_dir) if localization_dir else (Path(__file__).resolve().parents[1] / 'data' / 'drivelm_attention_v1')
+        with_coords = root / 'localization_with_coordinates.jsonl'
+        without_coords = root / 'localization_without_coordinates.jsonl'
+        if not with_coords.is_file():
+            return [(idx, 'all', 'fallback', q) for idx, _sid, q in self.suggest_distinct_frames(per_camera * 6)]
+
+        rows_wc = [json.loads(line) for line in with_coords.read_text(encoding='utf-8').splitlines() if line.strip()]
+        by_cam: Dict[str, List[dict]] = {cam: [] for cam in CAMERA_KEYS}
+        for row in rows_wc:
+            targets = row.get('targets') or []
+            if len(targets) == 1 and targets[0].get('camera') in by_cam:
+                by_cam[targets[0]['camera']].append(row)
+
+        picked: List[Tuple[int, str, str, str]] = []
+        seen_frames = set()
+        for cam in CAMERA_KEYS:
+            added = 0
+            for row in by_cam[cam]:
+                fkey = tuple(row['camera_paths'][c] for c in CAMERA_KEYS)
+                if fkey in seen_frames:
+                    continue
+                seen_frames.add(fkey)
+                picked.append((int(row['eval_id']), cam, 'with_coords', row['question']))
+                added += 1
+                if added >= per_camera:
+                    break
+
+        if without_coords.is_file() and include_without_coords > 0:
+            rows_wo = [json.loads(line) for line in without_coords.read_text(encoding='utf-8').splitlines() if line.strip()]
+            added = 0
+            for row in rows_wo:
+                targets = row.get('targets') or []
+                if len(targets) == 1:
+                    cam = str(targets[0].get('camera', ''))
+                    picked.append((int(row['eval_id']), cam, 'no_coords', row['question']))
+                    added += 1
+                    if added >= include_without_coords:
+                        break
+        return picked
+
     def run_sample(self, sample_index: int, *, eps: float = PRIORTR_EPS) -> Dict[str, object]:
         """Run one DriveLM sample by index and extract 24-layer Q, P, S, S_pos maps."""
         import torch
