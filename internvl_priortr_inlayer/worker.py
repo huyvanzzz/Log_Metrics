@@ -189,8 +189,10 @@ def run_worker(root, rank, attempt):
                     raise RuntimeError('Preflight barrier timed out')
                 for peer in active_ranks:
                     rec = root / f'worker{peer}.json'
-                    if rec.exists() and not pid_alive(read_json(rec)['pid']):
-                        raise RuntimeError(f'GPU {peer} exited before barrier')
+                    if rec.exists():
+                        record = read_json(rec)
+                        if record.get('attempt') == attempt and not pid_alive(record['pid']):
+                            raise RuntimeError(f'GPU {peer} exited before barrier')
                 time.sleep(1)
 
             update(state='running')

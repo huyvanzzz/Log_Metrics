@@ -141,10 +141,21 @@ def test_dual_metric_end_to_end_with_resume_and_side_by_side_report(tmp_path, mo
 
     cache = {0: np.zeros((6, 256, 2048), dtype=np.float16)}
     calls = []
+    fail_once = True
 
     def fake_gen(model, tok, batch, feats):
+        nonlocal fail_once
+        if fail_once and batch[0]['eval_id'] == 2:
+            fail_once = False
+            raise RuntimeError('simulated interruption')
         calls.append([r['eval_id'] for r in batch])
         return [dict(prediction=f'a{r["eval_id"]}', generated_ids=[5], generated_length=1, stop_reason='eos') for r in batch]
+
+    # Interrupt layer 2 on GPU 0 after committing batch 0, then resume and verify batch 0 is skipped
+    with pytest.raises(RuntimeError, match='simulated interruption'):
+        worker.execute_layer(out, run, 'priortr_s', 2, rows, None, None, cache, 'att0', rank=0, generate_fn=fake_gen)
+    assert calls == [[0, 1]]
+    calls.clear()
 
     # Simulate GPU 0 (priortr_s) and GPU 1 (posterior_p) running both layers 2 and 10
     for rank, m in enumerate(('priortr_s', 'posterior_p')):
@@ -153,7 +164,18 @@ def test_dual_metric_end_to_end_with_resume_and_side_by_side_report(tmp_path, mo
             atomic_json(out / 'attempts' / 'att1' / f'timing{rank}_{m}_{l}.json',
                         dict(metric=m, layer=l, rank=rank, seconds=2.0 + rank, peak_vram_bytes=100))
 
+    assert calls[0] == [2, 3]
     assert runtime.resolve_mode(out, 'auto', [2, 10], 4, 2) == 'report'
+
+    # Stale active.json from an earlier failed attempt is overwritten on empty schedule; wait_workers is a clean no-op
+    atomic_json(out / 'active.json', dict(id='stale-att', mode='dual_metric_inlayer',
+                                          assignments=[{'rank': 0, 'metric': 'priortr_s', 'layers': [2]}],
+                                          layers=[2, 10]))
+    monkeypatch.setattr(runtime, 'assert_execution', lambda r: None)
+    empty = runtime.launch_workers(out / 'run.json')
+    assert empty == dict(id=None, mode='empty', assignments=[], layers=[2, 10])
+    assert read_json(out / 'active.json') == empty
+    assert runtime.wait_workers(out / 'run.json') is None
 
     def fake_scorer(preds, expected_count):
         assert len(preds) == expected_count

@@ -153,7 +153,9 @@ def launch_workers(path):
         pending_by_metric = {m: [l for l in layers if not _config_complete(root, run, m, l)] for m in METRICS}
         plan = build_dual_schedule(pending_by_metric)
         if not plan['assignments']:
-            return dict(id=None, mode='empty', assignments=[], layers=layers)
+            empty = dict(id=None, mode='empty', assignments=[], layers=layers)
+            atomic_json(active, empty)
+            return empty
         if not (root / 'execution.json').exists():
             raise ValueError('Prepare artifacts before launch')
         schedule = dict(id=uuid.uuid4().hex, created_at=time.time(), layers=layers,
