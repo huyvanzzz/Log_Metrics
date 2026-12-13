@@ -195,3 +195,31 @@ def test_dual_metric_end_to_end_with_resume_and_side_by_side_report(tmp_path, mo
     assert 'configs/priortr_s_layer_10_top_0004/predictions.jsonl' in names
     assert 'configs/posterior_p_layer_10_top_0004/predictions.jsonl' in names
     assert not any('/batches/' in n for n in names)
+
+
+import ast
+import json
+
+
+def test_inlayer_notebook_json_and_wiring():
+    nb = json.loads(Path('notebooks/kaggle_internvl_priortr_inlayer_benchmark.ipynb').read_text(encoding='utf-8'))
+    code_cells = [c for c in nb['cells'] if c['cell_type'] == 'code']
+    assert len(code_cells) == 8
+    for cell in code_cells:
+        ast.parse(''.join(cell['source']))
+    text = '\n'.join(''.join(c['source']) for c in code_cells)
+    for token in (
+        'internvl_priortr_inlayer',
+        'internvl_online_pruning',
+        'SCORE_INPUT',
+        'LAYER_IDS = []',
+        'TOP_K = 64',
+        'prepare_run',
+        'launch_workers',
+        'wait_workers',
+        'finalize_results',
+        'score_results',
+        'bundle_results',
+    ):
+        assert token in text
+
