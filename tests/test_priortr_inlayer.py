@@ -94,3 +94,30 @@ def test_open_dual_exports_and_metric_selections_from_folder_and_zip(tmp_path):
             zf.write(tmp_path / 'raw' / 'export' / fn, f'export/{fn}')
     zexports = inlayer_data.open_dual_exports(str(zpath), expected_count=6, extract_root=tmp_path / 'cache')
     assert set(zexports) == {'priortr_s', 'posterior_p'}
+
+
+from internvl_priortr_inlayer.state import BatchStore, initialize, read_run
+
+
+def test_batch_store_isolates_priortr_s_and_posterior_p(tmp_path):
+    exports = inlayer_data.open_dual_exports(str(_make_dual_export_dir(tmp_path, 4)), expected_count=4)
+    out = tmp_path / 'out'
+    rows = [dict(sample_id=f's-{i}', eval_id=i, question=f'q{i}', answer=f'a{i}', feature_index=0,
+                 input_ids=[1, 2, 3], image_positions=[0]) for i in range(4)]
+    run = initialize(out, dict(count=4, k=4, batch_size=2, execution={'v': 1}), rows, [10], 'measure')
+    assert read_run(out)['fingerprint'] == run['fingerprint']
+    for m in ('priortr_s', 'posterior_p'):
+        inlayer_data.save_metric_selection(out, exports[m], 10, 4)
+        st = BatchStore(out, run, m, 10)
+        for start in st.all_starts():
+            recs = [dict(sample_id=r['sample_id'], eval_id=r['eval_id'], question=r['question'],
+                         reference=r['answer'], prediction=f'{m}:{r["eval_id"]}', generated_ids=[5],
+                         generated_length=1, stop_reason='eos') for r in rows[start:start + 2]]
+            st.commit(start, recs, dict(attempt='a1', seconds=0.1))
+        assert [r['prediction'] for r in st.complete_rows()] == [f'{m}:{i}' for i in range(4)]
+
+
+def _make_dual_export_dir(tmp_path, count):
+    d = tmp_path / 'dual_exp'
+    _make_dual_export(d, count=count)
+    return d
