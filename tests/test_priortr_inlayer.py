@@ -121,3 +121,55 @@ def _make_dual_export_dir(tmp_path, count):
     d = tmp_path / 'dual_exp'
     _make_dual_export(d, count=count)
     return d
+
+
+from internvl_priortr_inlayer import reporting, runtime, worker
+
+
+def test_dual_metric_end_to_end_with_resume_and_side_by_side_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime, 'ensure_idle', lambda root: None)
+    exp_dir = _make_dual_export_dir(tmp_path, 4)
+    exports = inlayer_data.open_dual_exports(str(exp_dir), expected_count=4)
+    out = tmp_path / 'out'
+    rows = [dict(sample_id=f's-{i}', eval_id=i, question=f'q{i}', answer=f'a{i}', feature_index=0,
+                 input_ids=[1, 2, 3], image_positions=[0]) for i in range(4)]
+    run = initialize(out, dict(count=4, k=4, batch_size=2, execution={'v': 1}), rows, [2, 10], 'measure')
+    atomic_json(out / 'requested.json', dict(layers=[2, 10], metrics=['priortr_s', 'posterior_p'], mode='measure'))
+    for m in ('priortr_s', 'posterior_p'):
+        for l in (2, 10):
+            inlayer_data.save_metric_selection(out, exports[m], l, 4)
+
+    cache = {0: np.zeros((6, 256, 2048), dtype=np.float16)}
+    calls = []
+
+    def fake_gen(model, tok, batch, feats):
+        calls.append([r['eval_id'] for r in batch])
+        return [dict(prediction=f'a{r["eval_id"]}', generated_ids=[5], generated_length=1, stop_reason='eos') for r in batch]
+
+    # Simulate GPU 0 (priortr_s) and GPU 1 (posterior_p) running both layers 2 and 10
+    for rank, m in enumerate(('priortr_s', 'posterior_p')):
+        for l in (2, 10):
+            worker.execute_layer(out, run, m, l, rows, None, None, cache, 'att1', rank=rank, generate_fn=fake_gen)
+            atomic_json(out / 'attempts' / 'att1' / f'timing{rank}_{m}_{l}.json',
+                        dict(metric=m, layer=l, rank=rank, seconds=2.0 + rank, peak_vram_bytes=100))
+
+    assert runtime.resolve_mode(out, 'auto', [2, 10], 4, 2) == 'report'
+
+    def fake_scorer(preds, expected_count):
+        assert len(preds) == expected_count
+        return dict(metrics=dict(BLEU4=0.5, ROUGE_L=0.6, CIDEr=0.7, METEOR=0.4))
+
+    summary = reporting.score_results(out / 'run.json', layers=[2, 10], scorer=fake_scorer)
+    assert [(r['layer'], r['prune_before'], r['score_metric']) for r in summary['results']] == [
+        (2, 3, 'priortr_s'),
+        (2, 3, 'posterior_p'),
+        (10, 11, 'priortr_s'),
+        (10, 11, 'posterior_p'),
+    ]
+    archive = reporting.bundle_results(out / 'run.json')
+    assert archive.is_file()
+    with zipfile.ZipFile(archive) as zf:
+        names = set(zf.namelist())
+    assert 'configs/priortr_s_layer_10_top_0004/predictions.jsonl' in names
+    assert 'configs/posterior_p_layer_10_top_0004/predictions.jsonl' in names
+    assert not any('/batches/' in n for n in names)
