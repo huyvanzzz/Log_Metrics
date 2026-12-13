@@ -102,6 +102,9 @@ class InLayerPruningSession:
         self.model.prepare_inputs_for_generation = self.saved_prepare
         for layer, forward in zip(self.model.model.layers, self.saved_attention):
             layer.attention.forward = forward
+        self.cache.buffers.clear()
+        self.cache.reset()
+        self._groups.clear()
         self._context = None
         self._source = None
         self._selected = None
@@ -349,7 +352,7 @@ def numerical_preflight(model, tokenizer, rows, cache, selections, prune_after_l
     out = generate_batch(model, tokenizer, stress_rows, stress_feats,
                          prune_after_layer=prune_after_layer, keep=int(selections.shape[1]),
                          session=session, max_new_tokens=512, force_steps=True)
-    if any(r['generated_length'] != 512 and r['stop_reason'] != 'eos' for r in out):
+    if len(out) != len(stress_rows) or any(r['generated_length'] != 512 for r in out):
         raise RuntimeError('Stress batch did not complete 512 steps')
     report['peak_vram_bytes'] = int(torch.cuda.max_memory_allocated(weight.device))
     gc.collect()

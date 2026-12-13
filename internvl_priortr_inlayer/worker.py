@@ -1,5 +1,6 @@
 """One model per GPU: GPU 0 runs priortr_s across all requested layers; GPU 1 runs posterior_p."""
 import argparse
+import gc
 import os
 from pathlib import Path
 import threading
@@ -180,6 +181,9 @@ def run_worker(root, rank, attempt):
                     progress=lambda detail: update(stage='preflight', detail=detail))
             finally:
                 pre_session.close()
+                del pre_session
+                gc.collect()
+                torch.cuda.empty_cache()
             atomic_json(root / 'attempts' / attempt / f'preflight{rank}.json', report)
             update(state='ready', stage='preflight_passed')
 
@@ -215,6 +219,9 @@ def run_worker(root, rank, attempt):
                                         rank=rank, session=session, progress=progress, check=check)
                 finally:
                     session.close()
+                    del session
+                    gc.collect()
+                    torch.cuda.empty_cache()
                 done_before += res['processed']
                 atomic_json(root / 'attempts' / attempt / f'timing{rank}_{metric}_{layer}.json',
                             dict(metric=metric, layer=layer, rank=rank, seconds=res['seconds'],
