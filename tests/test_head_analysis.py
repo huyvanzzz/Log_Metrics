@@ -31,11 +31,12 @@ from internvl_head_analysis.metrics import (
     rank_heads,
 )
 from internvl_head_analysis.plotting import (
+    export_sample_visuals,
     generate_all_summary_figures,
     plot_layer_16_heads_grid,
     plot_top_vs_bias_heads,
 )
-from internvl_head_analysis.runtime import execute_head_analysis
+from internvl_head_analysis.runtime import execute_head_analysis, pack_samples_zip
 
 
 class _DummyTokenizer:
@@ -57,10 +58,11 @@ def test_default_config_validates_and_has_expected_constants():
 
     cfg = validate_config(dict(DEFAULT_CONFIG))
     assert cfg['layer_ids'] == list(range(24))
-    assert cfg['n_with_coords'] == 300
+    assert cfg['n_with_coords'] == 749
     assert cfg['n_without_coords'] == 210
-    assert cfg['n_random_test'] == 300
-    assert cfg['n_spatial_entropy'] == 20
+    assert cfg['n_random_test'] == 15858
+    assert cfg['n_spatial_entropy'] == 749
+    assert cfg['batch_size'] == 8
 
 
 def test_validate_config_rejects_invalid_layers_and_counts():
@@ -450,3 +452,46 @@ def test_execute_head_analysis_exports_json_npz_figures_and_zip(tmp_path: Path):
         assert 'figures/01_visual_mass.png' in names
         assert 'figures/09_cross_split_consistency.png' in names
     assert result['zip_path'] == str(out_dir / 'head_analysis_results.zip')
+
+
+def test_export_sample_visuals_and_pack_samples_zip(tmp_path: Path):
+    layer_ids = [15, 16, 17]
+    wc = _dummy_split_summary(num_layers=3, has_loc=True, has_sp=True)
+    rnd = _dummy_split_summary(num_layers=3, has_loc=False, has_sp=False)
+    ranking_p_last = rank_heads(
+        with_coords_summary=wc, random_test_summary=rnd, layer_ids=layer_ids, query='P_last', top_k=6
+    )
+    images = {cam: Image.new('RGB', (64, 64), color=(120, 140, 160)) for cam in CAMERA_KEYS}
+    sample_result = {
+        'sample_index': 7,
+        'sample_id': 'test-7',
+        'question': 'What is the visual description of <c5,CAM_FRONT_RIGHT,1218.3,476.7>?',
+        'answer': 'White sedan.',
+        'images': images,
+        'targets': [{'camera': 'Front-Right', 'bbox': [10.0, 10.0, 40.0, 40.0], 'image_size': [64, 64], 'description': 'White sedan.'}],
+        'layer_ids': layer_ids,
+        'P_last': np.full((3, 16, 1536), 0.3 / 1536.0, dtype=np.float32),
+        'P_mean': np.full((3, 16, 1536), 0.3 / 1536.0, dtype=np.float32),
+        'Q': np.full((3, 16, 1536), 0.3 / 1536.0, dtype=np.float32),
+    }
+
+    samples_dir = tmp_path / 'samples'
+    out_sample = export_sample_visuals(
+        sample_result,
+        ranking_p_last,
+        samples_dir,
+        inspect_layers=(15, 16, 17),
+        query='P_last',
+        top_k=4,
+        tile_size=40,
+    )
+    expected_files = ('raw_bbox.png', 'L15_16heads.png', 'L16_16heads.png', 'L17_16heads.png', 'top4_vs_bias4.png', 'metadata.json')
+    for fname in expected_files:
+        assert (out_sample / fname).is_file()
+
+    zip_path = pack_samples_zip(samples_dir, tmp_path / 'head_analysis_samples.zip')
+    assert zip_path.is_file()
+    with zipfile.ZipFile(zip_path, 'r') as zf:
+        names = set(zf.namelist())
+        for fname in expected_files:
+            assert f'sample_00007/{fname}' in names

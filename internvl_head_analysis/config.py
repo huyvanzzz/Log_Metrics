@@ -24,11 +24,11 @@ DEFAULT_SEED = 42
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     'layer_ids': list(range(NUM_LAYERS)),
-    'n_with_coords': 300,
+    'n_with_coords': 749,
     'n_without_coords': 210,
-    'n_random_test': 300,
-    'n_spatial_entropy': 20,
-    'batch_size': 4,
+    'n_random_test': 15858,
+    'n_spatial_entropy': 749,
+    'batch_size': 8,
     'query_chunk_size': 16,
     'seed': DEFAULT_SEED,
     'eps': EPS,

@@ -456,6 +456,68 @@ def plot_top_vs_bias_heads(
     return None
 
 
-def plot_sample_overview(sample_result: Dict[str, object], *, tile_size: int = 240, show: bool = True):
-    """Display the 2x3 raw camera grid with GT target bbox."""
-    return plot_raw_sample(sample_result, tile_size=tile_size, show=show)
+def plot_sample_overview(
+    sample_result: Dict[str, object],
+    *,
+    tile_size: int = 240,
+    save_path: Optional[Path] = None,
+    show: bool = True,
+):
+    """Display and/or save the 2x3 raw camera grid with GT target bbox."""
+    fig = plot_raw_sample(sample_result, tile_size=tile_size, show=False)
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=160, bbox_inches='tight', facecolor='white')
+    if show:
+        plt.show()
+    plt.close(fig)
+    return None
+
+
+def export_sample_visuals(
+    sample_result: Dict[str, object],
+    ranking_for_query: Dict[str, object],
+    output_dir: Path,
+    *,
+    inspect_layers: Sequence[int] = (15, 16, 17),
+    query: str = 'P_last',
+    top_k: int = 4,
+    tile_size: int = 120,
+) -> Path:
+    """Save 5 PNGs (raw_bbox + L15/L16/L17 16-head grids + top4_vs_bias4) and metadata for one sample."""
+    import json
+
+    sample_idx = int(sample_result['sample_index'])
+    sample_dir = Path(output_dir) / f'sample_{sample_idx:05d}'
+    sample_dir.mkdir(parents=True, exist_ok=True)
+
+    plot_sample_overview(sample_result, tile_size=240, save_path=sample_dir / 'raw_bbox.png', show=False)
+    for layer_id in inspect_layers:
+        plot_layer_16_heads_grid(
+            sample_result,
+            layer_id=int(layer_id),
+            query=query,
+            tile_size=tile_size,
+            save_path=sample_dir / f'L{int(layer_id):02d}_16heads.png',
+            show=False,
+        )
+    plot_top_vs_bias_heads(
+        sample_result,
+        ranking_for_query,
+        query=query,
+        top_k=top_k,
+        tile_size=160,
+        save_path=sample_dir / f'top{int(top_k)}_vs_bias{int(top_k)}.png',
+        show=False,
+    )
+    meta = {
+        'sample_index': sample_idx,
+        'sample_id': str(sample_result.get('sample_id', sample_idx)),
+        'question': str(sample_result.get('question', '')),
+        'answer': str(sample_result.get('answer', '')),
+        'query': query,
+        'inspect_layers': [int(l) for l in inspect_layers],
+        'targets': sample_result.get('targets') or [],
+    }
+    (sample_dir / 'metadata.json').write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding='utf-8')
+    return sample_dir

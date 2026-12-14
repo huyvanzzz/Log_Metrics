@@ -20,7 +20,7 @@ from .config import (
 )
 from .data import enrich_query_positions, select_analysis_splits
 from .metrics import SplitAccumulator, rank_heads
-from .plotting import generate_all_summary_figures
+from .plotting import export_sample_visuals, generate_all_summary_figures
 
 
 def _to_numpy(value) -> np.ndarray:
@@ -42,6 +42,18 @@ def _json_safe(obj):
     if isinstance(obj, (list, tuple)):
         return [_json_safe(v) for v in obj]
     return obj
+
+
+def pack_samples_zip(samples_dir: Path, zip_path: Path) -> Path:
+    """Package all exported per-sample folders (PNGs + metadata.json) into a standalone ZIP."""
+    root = Path(samples_dir).resolve()
+    out = Path(zip_path).resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+        for file_path in sorted(root.rglob('*')):
+            if file_path.is_file():
+                zf.write(file_path, arcname=file_path.relative_to(root).as_posix())
+    return out
 
 
 def _pack_zip(output_dir: Path, zip_path: Path) -> Path:
@@ -347,3 +359,32 @@ class HeadAnalysisSession:
             'P_last': _to_numpy(attn_out['P_last'])[0],
             'P_mean': _to_numpy(attn_out['P_mean'])[0],
         }
+
+    def export_samples_pack(
+        self,
+        sample_indices: Sequence[int],
+        *,
+        ranking: Optional[Dict[str, object]] = None,
+        inspect_layers: Sequence[int] = (15, 16, 17),
+        query: str = 'P_last',
+        top_k: int = 4,
+        zip_name: str = 'head_analysis_samples.zip',
+    ) -> Path:
+        """Export 5 visual PNGs + metadata for each requested sample_index and zip into head_analysis_samples.zip."""
+        rank_map = ranking if ranking is not None else (self.last_result['ranking'] if self.last_result else None)
+        if rank_map is None:
+            raise RuntimeError('Run session.run() first or pass ranking explicitly before export_samples_pack()')
+        ranking_for_query = rank_map[query] if query in rank_map else rank_map
+        samples_dir = self.output_dir / 'samples'
+        samples_dir.mkdir(parents=True, exist_ok=True)
+        for eid in tqdm(list(sample_indices), desc=f'Exporting {len(sample_indices)} visual samples', unit='sample'):
+            sample_res = self.inspect_sample(int(eid))
+            export_sample_visuals(
+                sample_res,
+                ranking_for_query,
+                samples_dir,
+                inspect_layers=inspect_layers,
+                query=query,
+                top_k=top_k,
+            )
+        return pack_samples_zip(samples_dir, self.output_dir / zip_name)
