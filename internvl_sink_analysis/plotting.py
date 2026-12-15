@@ -5,6 +5,7 @@ import matplotlib
 matplotlib.use("Agg")
 from matplotlib import pyplot as plt
 from matplotlib.patches import Rectangle
+from matplotlib.ticker import LogFormatterMathtext, LogLocator
 from .config import CAMERAS, GRID_SIZE, TOKENS_PER_CAMERA
 
 _STYLE = {
@@ -17,8 +18,17 @@ _STYLE = {
 }
 
 
-def plot_fig3a_scatter(sink_scores, attn_weights, *, tau=20.0, output_dir, name="fig3a_scatter", max_points=50000):
-    """Fig 3(a): Scatter of sink dimension values vs. visual token attention weights."""
+def plot_fig3a_scatter(
+    sink_scores,
+    attn_weights,
+    *,
+    tau=20.0,
+    output_dir,
+    name="fig3a_scatter",
+    max_points=50000,
+    y_lim=(1e-5, 1e-2),
+):
+    """Fig 3(a): Scatter of sink dimension values vs. visual token attention weights (log y-axis)."""
     scores = np.asarray(sink_scores, dtype=np.float64).reshape(-1)
     weights = np.asarray(attn_weights, dtype=np.float64).reshape(-1)
     if scores.shape != weights.shape or scores.size == 0:
@@ -29,14 +39,20 @@ def plot_fig3a_scatter(sink_scores, attn_weights, *, tau=20.0, output_dir, name=
         idx = rng.choice(scores.size, size=max_points, replace=False)
         scores, weights = scores[idx], weights[idx]
 
+    weights_plot = np.clip(weights, 1e-6, None)
     is_sink = scores >= tau
     with plt.rc_context(_STYLE):
         fig, ax = plt.subplots(figsize=(5.2, 4.0), dpi=200)
         if (~is_sink).any():
-            ax.scatter(scores[~is_sink], weights[~is_sink], s=6, alpha=0.35, color="#4C78A8", label="Non-sink tokens", rasterized=True)
+            ax.scatter(scores[~is_sink], weights_plot[~is_sink], s=6, alpha=0.35, color="#4C78A8", label="Non-sink tokens", rasterized=True)
         if is_sink.any():
-            ax.scatter(scores[is_sink], weights[is_sink], s=10, alpha=0.65, color="#E45756", label=f"Sink tokens (≥ τ={tau:g})", rasterized=True)
+            ax.scatter(scores[is_sink], weights_plot[is_sink], s=10, alpha=0.65, color="#E45756", label=f"Sink tokens (≥ τ={tau:g})", rasterized=True)
         ax.axvline(tau, color="#333333", linestyle="--", linewidth=1.1, label=f"τ = {tau:g}")
+        ax.set_yscale("log")
+        if y_lim is not None:
+            ax.set_ylim(y_lim[0], y_lim[1])
+        ax.yaxis.set_major_locator(LogLocator(base=10.0, numticks=8))
+        ax.yaxis.set_major_formatter(LogFormatterMathtext(base=10.0))
         ax.set_xlabel("Sink dimension value (max |h[D_sink]|)")
         ax.set_ylabel("Attention weight (last prompt token)")
         ax.set_title("(a) Sink Dimension Value vs. Attention Weight")

@@ -18,6 +18,10 @@ def make_notebook():
         "PACKAGES = ('internvl_benchmark', 'internvl_lora', 'internvl_analysis')",
         "PACKAGES = ('internvl_benchmark', 'internvl_lora', 'internvl_analysis', 'internvl_sink_analysis')",
     )
+    header = header.replace(
+        "SOURCE/'internvl_analysis/requirements.txt'",
+        "SOURCE/'internvl_topk_benchmark/requirements.txt'",
+    )
     header += (
         '\nimport shutil\n'
         'if shutil.which("java") is None:\n'
@@ -115,10 +119,21 @@ Edit `ADAPTER_REPO`, `ADAPTER_REVISION`, and `PROJECTED_CACHE_INPUT` in Cell 2, 
         print('Exported results ZIP:', zip_path)
     """
 
+    cell5 = """
+        # 5. Clickable download links for the results ZIP and individual figures
+        from IPython.display import FileLink, display
+
+        display(FileLink(str(zip_path.relative_to(Path.cwd())) if zip_path.is_relative_to(Path.cwd()) else str(zip_path)))
+        for f in sorted(fig_dir.glob('*')):
+            if f.suffix in ('.png', '.pdf'):
+                rel = f.relative_to(Path.cwd()) if f.is_relative_to(Path.cwd()) else f
+                display(FileLink(str(rel)))
+    """
+
     cells = [
         {"cell_type": "markdown", "metadata": {}, "source": intro.splitlines(keepends=True)},
     ]
-    for code in (header, cell2, cell3, cell4):
+    for code in (header, cell2, cell3, cell4, cell5):
         src = textwrap.dedent(code).strip()
         ast.parse(src)
         cells.append({"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": [line + "\n" for line in src.splitlines()]})

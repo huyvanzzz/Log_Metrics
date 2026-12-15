@@ -16,7 +16,8 @@ def ensure_no_workers(output_roots):
     runtime_names = ('internvl_benchmark.runtime', 'internvl_benchmark.workflow',
                      'internvl_lora.runtime', 'internvl_lora.cache',
                      'internvl_analysis.runtime', 'internvl_analysis.checkpoint',
-                     'internvl_topk_benchmark.runtime', 'internvl_sum24.runtime')
+                     'internvl_topk_benchmark.runtime', 'internvl_sum24.runtime',
+                     'internvl_cdpruner.runtime')
     for name in runtime_names:
         module = sys.modules.get(name)
         if module is not None and any(process.poll() is None for process in getattr(module, '_PROCESSES', {}).values()):
@@ -27,7 +28,8 @@ def ensure_no_workers(output_roots):
         Path('/kaggle/tmp/internvl_lora_cache'), Path('/content/internvl_lora_outputs'),
         Path(tempfile.gettempdir())/'internvl-analysis-processes',
         Path(tempfile.gettempdir())/'internvl-topk-processes',
-        Path(tempfile.gettempdir())/'internvl-sum24-processes'}
+        Path(tempfile.gettempdir())/'internvl-sum24-processes',
+        Path(tempfile.gettempdir())/'internvl-cdpruner-processes'}
     for root in list(roots):
         if root.parent.exists():
             roots.update(p.parent for p in root.parent.glob('*/worker[01].json'))
