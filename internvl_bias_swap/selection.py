@@ -1,0 +1,108 @@
+"""Exact paired positional-bias swap between Layer 17 (remove bias) and Layer 16 (inject bias)."""
+from __future__ import annotations
+
+import numpy as np
+
+GRID = 16
+TOKENS_PER_CAM = GRID * GRID  # 256
+CAMERAS = 6
+VISUAL = CAMERAS * TOKENS_PER_CAM  # 1536
+CONFIG_NAMES = ('L17_no_bias', 'L16_plus_bias')
+
+
+def build_bias_mask() -> np.ndarray:
+    """Boolean mask (1536,): True at (0, 15) and full bottom row (row == 15) for all 6 cameras (102 total)."""
+    cam = np.zeros((GRID, GRID), dtype=bool)
+    cam[0, 15] = True
+    cam[15, :] = True
+    return np.tile(cam.reshape(-1), CAMERAS)
+
+
+def compute_paired_swap_selections(
+    scores_l16: np.ndarray,
+    scores_l17: np.ndarray,
+    *,
+    k: int = 64,
+    bias_mask: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, dict]:
+    """Compute paired Top-K selections sorted ascending for original RoPE positions."""
+    s16 = np.asarray(scores_l16, dtype=np.float32)
+    s17 = np.asarray(scores_l17, dtype=np.float32)
+    if s16.ndim != 2 or s16.shape != s17.shape or s16.shape[1] != VISUAL:
+        raise ValueError(f'Expected matching (N, {VISUAL}) arrays, got {s16.shape} and {s17.shape}')
+    if not np.isfinite(s16).all() or not np.isfinite(s17).all():
+        raise ValueError('Non-finite attention scores')
+
+    bmask = build_bias_mask() if bias_mask is None else np.asarray(bias_mask, dtype=bool)
+    if bmask.shape != (VISUAL,):
+        raise ValueError(f'bias_mask must have shape ({VISUAL},)')
+    n_non_bias = int((~bmask).sum())
+    if not (1 <= k <= n_non_bias):
+        raise ValueError(f'k={k} out of valid range [1, {n_non_bias}]')
+
+    n = s16.shape[0]
+    out_l17 = np.empty((n, k), dtype=np.uint16)
+    out_l16 = np.empty((n, k), dtype=np.uint16)
+
+    m17_counts = np.zeros(n, dtype=np.int32)
+    b16_counts = np.zeros(n, dtype=np.int32)
+    added_counts = np.zeros(n, dtype=np.int32)
+
+    order17 = np.argsort(-s17, axis=1, kind='stable')
+    order16 = np.argsort(-s16, axis=1, kind='stable')
+
+    for i in range(n):
+        ord17 = order17[i]
+        ord16 = order16[i]
+
+        top17 = ord17[:k]
+        r_i = top17[bmask[top17]]  # L17 bias tokens in descending L17 score order
+        m17 = int(len(r_i))
+        m17_counts[i] = m17
+
+        # L17_no_bias: skip all bias tokens (including ranks 65, 66, ...) until k non-bias tokens filled
+        non_bias_17 = ord17[~bmask[ord17]][:k]
+        out_l17[i] = np.sort(non_bias_17).astype(np.uint16)
+
+        # L16_plus_bias
+        top16 = ord16[:k]
+        is_bias_16 = bmask[top16]
+        b16 = int(is_bias_16.sum())
+        b16_counts[i] = b16
+
+        if b16 >= m17:
+            out_l16[i] = np.sort(top16).astype(np.uint16)
+            continue
+
+        d = m17 - b16
+        top16_set = set(top16.tolist())
+        candidates = [int(tok) for tok in r_i.tolist() if int(tok) not in top16_set]
+        if len(candidates) < d:
+            raise RuntimeError(f'Unexpected candidate shortage at row {i}: {len(candidates)} < {d}')
+        to_add = candidates[:d]
+        added_counts[i] = d
+
+        keep_bias_16 = top16[is_bias_16].tolist()
+        non_bias_16 = top16[~is_bias_16].tolist()
+        if len(non_bias_16) < d:
+            raise RuntimeError(f'Not enough non-bias tokens in L16 Top-K at row {i}')
+        keep_non_bias_16 = non_bias_16[:-d]
+
+        merged = keep_bias_16 + keep_non_bias_16 + to_add
+        if len(merged) != k or len(set(merged)) != k:
+            raise RuntimeError(f'Invalid merged selection at row {i}')
+        out_l16[i] = np.sort(np.asarray(merged, dtype=np.uint16))
+
+    stats = {
+        'count': int(n),
+        'k': int(k),
+        'bias_positions_total': int(bmask.sum()),
+        'bias_positions_per_cam': int(bmask.sum() // CAMERAS),
+        'mean_l17_bias_removed': round(float(m17_counts.mean()), 3),
+        'mean_l16_bias_original': round(float(b16_counts.mean()), 3),
+        'mean_bias_injected_into_l16': round(float(added_counts.mean()), 3),
+        'pct_l17_modified': round(float((m17_counts > 0).mean() * 100.0), 2),
+        'pct_l16_modified': round(float((added_counts > 0).mean() * 100.0), 2),
+        'pct_l16_already_ge_l17': round(float((b16_counts >= m17_counts).mean() * 100.0), 2),
+    }
+    return out_l17, out_l16, stats
