@@ -188,11 +188,10 @@ def prepare(output, *, router_nll, prompt_attention_input, projected_cache_input
     prepared_index, duplicates = label_io.attach_prepared(records, train_rows)
     del train_rows
     from internvl_topk_benchmark.runtime import _model_for_export
-    from internvl_topk_benchmark.data import align_rows
     from internvl_analysis.inputs import prepare_test_inputs
     artifact, artifacts = _model_for_export(reader, root, merged_model_input, base_input, prepared_input)
     test_rows = prepare_test_inputs(artifacts, cache)
-    align_rows(test_rows, reader.samples)
+    align_export_rows(test_rows, reader.samples, same_cache=cache_note['mounted'] == cache_note['export'])
     model_dir = artifact['path']
 
     # 5. Split + gap report against the official test.
@@ -289,6 +288,26 @@ def prepare(output, *, router_nll, prompt_attention_input, projected_cache_input
     atomic_json(root / 'execution.json', execution)
     atomic_json(root / 'provenance.json', dict(source=source_identity or {}, prompt_manifest=reader.manifest, created=time.time()))
     return root / 'run.json'
+
+
+def align_export_rows(test_rows, samples, *, same_cache):
+    """Check our official-test rows against the export's samples with the existing `align_rows` (every field).
+
+    The export stores `feature_index` as a position in the cache it was measured on. When the mounted cache is another artifact
+    (the all-splits cache) that position legitimately differs while `feature_key` (hash of the six camera paths) must still be
+    equal, so only `feature_index` is taken from the export for the comparison; our rows keep the mounted cache's index."""
+    from internvl_topk_benchmark.data import align_rows
+    if len(test_rows) != len(samples):
+        raise ValueError('Export sample count differs')
+    expected = list(test_rows) if same_cache else [dict(row, feature_index=saved.get('feature_index')) for row, saved in zip(test_rows, samples)]
+    try:
+        return align_rows(expected, samples)
+    except ValueError as error:
+        for row, saved in zip(expected, samples):
+            differing = sorted(k for k in set(row) | set(saved) if row.get(k) != saved.get(k))
+            if differing:
+                raise ValueError(f'{error}; differing fields: {differing}') from error
+        raise
 
 
 def _checked_caches(root, projected_cache_input, test_cache_input, measurement, accept_cache_difference):

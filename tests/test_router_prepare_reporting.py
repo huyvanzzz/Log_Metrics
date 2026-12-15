@@ -138,3 +138,34 @@ def test_reports_are_written_for_both_losses_end_to_end(tmp_path):
     baseline.write_text(json.dumps(dict(results=[dict(configuration='top_k_64', **{'BLEU-1': .5})])))
     table = reporting.attach_baselines(tmp_path, baseline)
     assert [r['source'] for r in table] == ['baseline'] + ['router'] * 2
+
+
+def _export_and_rows():
+    fields = dict(question='q', answer='a', camera_paths={'Front': 'f'}, input_ids=[1, 2], image_positions=[0], feature_key='k', prompt_length=2,
+                  query_position=1, query_id=2, query_token='x', image_token_id=9)
+    samples = [dict(fields, sample_id=f'test-{i}', eval_id=i, row_index=i, feature_index=i) for i in range(3)]
+    rows = [dict(s, feature_index=100 + i) for i, s in enumerate(samples)]          # the mounted all-splits cache indexes differently
+    return rows, samples
+
+
+def test_export_alignment_ignores_only_the_cache_position():
+    rows, samples = _export_and_rows()
+    prepare.align_export_rows(rows, samples, same_cache=False)
+    assert [r['feature_index'] for r in rows] == [100, 101, 102]                      # our rows keep the mounted cache's index
+    with pytest.raises(ValueError, match='mapping differs'):
+        prepare.align_export_rows(rows, samples, same_cache=True)                     # identical cache: positions must match too
+    prepare.align_export_rows(samples, samples, same_cache=True)
+    for field, value in (('feature_key', 'other'), ('question', 'x'), ('input_ids', [1, 3]), ('sample_id', 'zzz')):
+        bad = [dict(r) for r in rows]
+        bad[1][field] = value
+        with pytest.raises(ValueError, match='mapping differs'):
+            prepare.align_export_rows(bad, samples, same_cache=False)
+    with pytest.raises(ValueError, match='count'):
+        prepare.align_export_rows(rows[:2], samples, same_cache=False)
+
+
+def test_export_alignment_error_names_the_differing_fields():
+    rows, samples = _export_and_rows()
+    rows[1]['question'] = 'changed'
+    with pytest.raises(ValueError, match=r"differing fields: \['question'\]"):
+        prepare.align_export_rows(rows, samples, same_cache=False)
