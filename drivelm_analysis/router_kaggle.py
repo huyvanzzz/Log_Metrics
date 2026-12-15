@@ -26,8 +26,10 @@ TOKENS = 1536
 LEVELS = (None, 8, 16, 32, 64, 128, 256, 512)
 COLUMNS = ("nll_ref", *(f"nll_{k}" for k in LEVELS[1:]))
 CACHE_SCHEMA = "internvl-router-projected-v1"
-TARGET_POLICY = dict(schema="internvl-router-last-sum24-v1", query="last-valid-native-prompt",
-                     layers=list(range(24)), reduction="mean-heads-then-sum-layers")
+TARGET_LAYER = 17
+TARGET_DIRECTORY = f"target_last_layer{TARGET_LAYER}"
+TARGET_POLICY = dict(schema="internvl-router-last-single-layer-v1", query="last-valid-native-prompt",
+                     layers=[TARGET_LAYER], reduction="mean-heads")
 
 
 def read_subset(path, revision):
@@ -266,7 +268,6 @@ def find_target(explicit, count, subset_id):
 
 
 def open_target(root, rows, policy):
-    from internvl_sum24.data import validate_sum
     root = Path(root)
     manifest = read_target_meta(root, len(rows), policy["subset_id"])
     if (any(manifest["policy"].get(k) != v for k, v in policy.items())
@@ -278,7 +279,10 @@ def open_target(root, rows, policy):
     if array.shape != (len(rows), TOKENS) or array.dtype != np.float32:
         raise ValueError("Target has the wrong shape or dtype")
     for i in range(0, len(array), 256):
-        validate_sum(array[i:i + 256])
+        scores = array[i:i + 256]
+        if (not np.isfinite(scores).all() or (scores < 0).any()
+                or (scores.sum(axis=-1, dtype=np.float64) > 1.0001).any()):
+            raise ValueError("Target must contain valid single-layer attention probabilities")
     return array
 
 
@@ -294,7 +298,6 @@ def tail_hash(array, order, end):
 def run_target(model, rows, prepared, reader, root, policy, *, batch_size, on_progress=lambda done: None):
     import torch
     from internvl_analysis.collector import collect_prompt_attention
-    from internvl_sum24.data import sum_layers
     if batch_size < 1:
         raise ValueError("Target batch size must be positive")
     root = Path(root)
@@ -321,15 +324,15 @@ def run_target(model, rows, prepared, reader, root, policy, *, batch_size, on_pr
             start = 0
             atomic_json(progress, dict(policy=state_policy, done=0, tail=tail_hash(array, order, 0)))
         on_progress(start)
-        for left in tqdm(range(start, len(rows), batch_size), desc="Last-prompt Sum24"):
+        for left in tqdm(range(start, len(rows), batch_size), desc=f"Last-prompt layer {TARGET_LAYER}"):
             right = min(left + batch_size, len(rows))
             indices = order[left:right]
             batch = [prepared[i] for i in indices]
             inputs = fuse(model, batch, features_for(indices, rows, reader))
             width = inputs["input_ids"].shape[1]
             inputs["image_positions"] = [(r["image_positions"] + width - len(r["input_ids"])).tolist() for r in batch]
-            values = collect_prompt_attention(model, inputs, layer_ids=list(range(24)))
-            array[indices] = sum_layers(values)
+            values = collect_prompt_attention(model, inputs, layer_ids=[TARGET_LAYER])
+            array[indices] = values[:, 0].numpy()
             array.flush()
             fsync(payload)
             atomic_json(progress, dict(policy=state_policy, done=right, tail=tail_hash(array, order, right)))
@@ -584,7 +587,7 @@ def run_parallel(kind, rows, receipt, base, merged, output, policy, devices, *, 
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     if kind == "target":
-        final = output / "target_last_sum24"
+        final = output / TARGET_DIRECTORY
     else:
         final = output / "nll"
     if (final / "manifest.json").exists():
@@ -613,7 +616,8 @@ def run_parallel(kind, rows, receipt, base, merged, output, policy, devices, *, 
             already_done = count if (part / "manifest.json").exists() else 0
             jobs.append((["-m", "router_kaggle", "--worker", str(request_path), "--rank", str(rank)],
                          root / f"rank_{rank}.status.json", root / f"rank_{rank}.log", count, already_done))
-        launch_workers(jobs, devices, "Last-prompt Sum24 QA" if kind == "target" else "Teacher-forced NLL QA")
+        launch_workers(jobs, devices,
+                       f"Last-prompt layer {TARGET_LAYER} QA" if kind == "target" else "Teacher-forced NLL QA")
         if sorted(i for shard in shards for i in shard) != list(range(len(rows))):
             raise ValueError("Shard membership must partition all QAs")
         return (finish_targets(final, parts, shards, rows, policy) if kind == "target"

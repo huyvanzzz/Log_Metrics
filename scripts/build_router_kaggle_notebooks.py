@@ -82,7 +82,7 @@ policy = dict(subset_id=subset_id, cache_id=cache_id(receipt), model=model_id,
               dependency_revision=SOURCE_REVISION)
 targets = run_parallel('target', rows, receipt, base, merged, OUTPUT, policy, devices,
                        options=dict(batch_size=TARGET_BATCH))
-print('Target complete:', OUTPUT / 'target_last_sum24', targets.shape, targets.dtype)
+print('Target complete:', OUTPUT / TARGET_DIRECTORY, targets.shape, targets.dtype)
 print('Attach the target directory and exactly the same projected cache to Notebook 2.')
 """
 
@@ -105,7 +105,9 @@ policy = dict(subset_id=subset_id, cache_id=cache_id(receipt), model=model_id,
 targets = open_target(target_dir, rows, policy)
 del targets
 nll_path = run_parallel('nll', rows, receipt, base, merged, OUTPUT,
-                        dict(policy, targets_sha256=target_manifest['targets_sha256']), devices,
+                        dict(policy, targets_sha256=target_manifest['targets_sha256'],
+                             target_schema=target_manifest['policy']['schema'],
+                             target_layers=target_manifest['policy']['layers']), devices,
                         options=dict(chunk_rows=CHUNK_ROWS, batch_sizes=BATCH_SIZES), target_dir=target_dir)
 print('Router NLL complete:', nll_path)
 """
@@ -139,38 +141,38 @@ def main():
         if 'router_kaggle' in sys.modules and Path(sys.modules['router_kaggle'].__file__) != WORKER_MODULE:
             raise RuntimeError('Restart the kernel to load the changed embedded worker implementation')
         sys.path.insert(0, str(WORKER_CODE))
-        from router_kaggle import (read_subset, get_base, gpu_devices, find_cache, build_cache, cache_id,
+        from router_kaggle import (TARGET_DIRECTORY, read_subset, get_base, gpu_devices, find_cache, build_cache, cache_id,
                                    prepare_llm, run_parallel, find_target, open_target)
     """
     target_config = COMMON + """
-OUTPUT = Path('/kaggle/working/router_target_alpha07')
+OUTPUT = Path('/kaggle/working/router_target_alpha07_layer17')
 IMAGE_INPUT = ''  # optional local image root; otherwise download pinned DriveLM images
 TARGET_BATCH = 8  # per GPU
 """
     nll_config = COMMON + """
-OUTPUT = Path('/kaggle/working/router_nll_alpha07')
-TARGET_INPUT = ''  # blank finds the target_last_sum24 directory in attached inputs
+OUTPUT = Path('/kaggle/working/router_nll_alpha07_layer17')
+TARGET_INPUT = ''  # blank finds the layer 17 target directory in attached inputs
 CHUNK_ROWS = 128
 BATCH_SIZES = dict(nll_ref=4, nll_8=16, nll_16=16, nll_32=16, nll_64=12,
                    nll_128=8, nll_256=8, nll_512=6)
 """
     notebooks = {
         "kaggle_router_alpha07_cache_target.ipynb": notebook(
-            "Router α = 0.7 · Visual cache and last-prompt Sum24",
+            "Router α = 0.7 · Visual cache and last-prompt layer 17",
             "Enable **Internet and GPU T4 ×2**. Auto uses both devices when available. Upload the native subset JSON to the Hugging Face path in "
-            "configuration, or attach the file and set SUBSET_INPUT. The optional cache appears as "
-            "[internvl_lora_cache](https://www.kaggle.com/datasets/huynguyn12123/internvl-cache-connector) "
-            "by huynguyn12123 on Kaggle. The notebook verifies index coverage, shape and checksums. "
+            "configuration, or attach the file and set SUBSET_INPUT. You can reuse a compatible projected cache. "
+            "The notebook verifies index coverage, shape and checksums. "
             "If you cannot attach a compatible cache, leave PROJECTED_CACHE_INPUT empty; the notebook downloads "
             "the pinned source images and projects the required subset keyframes.\n\n"
-            "**Handoff:** persist target_last_sum24/ (targets.npy, samples.jsonl and manifest.json) and attach "
+            "The target uses the final valid native prompt token and averages the attention heads in layer index 17.\n\n"
+            "Persist target_last_layer17/ (targets.npy, samples.jsonl and manifest.json) and attach "
             "it to Notebook 2. Attach the same all-splits cache to both notebooks. If fallback projection ran, "
             "also persist projected_cache/ (projected.npy, index.json and manifest.json) as a Kaggle input. "
             "The notebook does not publish data. A partial run can resume from a surviving output directory.",
             target_config, TARGET_PREPARE, TARGET_MEASURE, implementation),
         "kaggle_router_alpha07_nll.ipynb": notebook(
-            "Router α = 0.7 · Teacher-forced NLL",
-            "Enable **Internet and GPU T4 ×2**. Auto uses both devices when available. Attach Notebook 1's target, the exact projected cache used by "
+            "Router α = 0.7 · Teacher-forced NLL with layer 17 targets",
+            "Enable **Internet and GPU T4 ×2**. Auto uses both devices when available. Attach Notebook 1's layer 17 target, the exact projected cache used by "
             "Notebook 1, and use the same subset JSON/revision. This notebook verifies input identity, "
             "runs an NLL parity probe, then writes router_nll.jsonl with ID, full NLL and seven Top-K NLLs. "
             "Each feature chunk is held in RAM across the eight settings. Resume uses committed chunks "
