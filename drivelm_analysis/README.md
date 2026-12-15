@@ -53,3 +53,23 @@ InternVL làm dependency ở commit `21b0740edef0247b8725f5209791ebaddb87bdee`
 của nhánh benchmark. Không cần đẩy mã Router lên GitHub để import notebook.
 Sau khi sửa mã Router, tạo lại notebook bằng
 `python scripts/build_router_kaggle_notebooks.py`.
+
+## Kiểm định Confidence Ratio trên validation
+
+[Notebook validation](../notebooks/kaggle_router_validation_confidence.ipynb)
+nhận cache InternVL all-splits qua Add Input, và lấy split validation đã
+ghim từ Hugging Face. Chạy đủ **19.784 QA có đáp án** trên 210 keyframe
+(`val-10049` có GT rỗng). Notebook đo target và NLL riêng cho validation,
+sinh câu trả lời bằng greedy native EOS với cùng checkpoint và giới hạn
+generation cho full và các ngưỡng **0,950 / 0,980 / 0,988 / 0,995**.
+
+Thực nghiệm ghi `validation_report.json` với BLEU‑1–4, METEOR, ROUGE‑L,
+CIDEr, chi phí token, số fallback, và thay đổi metric so với full. Một
+probe 2.048 QA theo task kiểm tra tương quan ở từng mức cố định 64/128/256.
+`worse_given_pass_rate` là tỷ lệ QA có metric thấp hơn full trong nhóm
+đạt ngưỡng Ratio. SPICE bật bằng `INCLUDE_SPICE` nếu runtime có bộ scorer
+và dependency tương ứng.
+
+Dùng `VALIDATION_LIMIT=64`, `PROBE_COUNT=16` và thư mục output riêng để
+smoke test. Để tính lại metric từ một lần chạy đã lưu, gắn run đó, đặt
+`RUN_GPU_STAGES=False` và trỏ `SAVED_RUN_INPUT` vào thư mục gốc của run.
