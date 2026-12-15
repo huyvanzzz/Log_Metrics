@@ -205,6 +205,7 @@ def finalize_and_report(output, *, score_fn=None) -> dict:
     atomic_jsonl(preds_path, all_rows)
 
     scores = score_fn(all_rows, count)
+    metrics = scores['metrics'] if isinstance(scores, dict) and isinstance(scores.get('metrics'), dict) else scores
     flops_path = root / 'prefill_flops_offline.json'
     flops = read_json(flops_path) if flops_path.exists() else compute_offline_flops(root, top_k=k)
 
@@ -218,9 +219,9 @@ def finalize_and_report(output, *, score_fn=None) -> dict:
         prefill_gflops=round(float(flops['llm_prefill_gflops']), 2),
         base_prefill_gflops=round(float(flops['base_llm_prefill_gflops']), 2),
         prefill_pct_base=round(float(flops['ratio_to_base']) * 100.0, 2),
-        **{mk: float(mv) for mk, mv in scores.items()},
+        **{mk: float(mv) for mk, mv in metrics.items() if isinstance(mv, (int, float))},
     )
-    summary = dict(result=result_row, flops=flops, per_rank_elapsed_s=per_rank_elapsed)
+    summary = dict(result=result_row, flops=flops, scoring=scores, per_rank_elapsed_s=per_rank_elapsed)
     summary_json = root / 'sum24_last_topk_summary.json'
     atomic_json(summary_json, summary)
 

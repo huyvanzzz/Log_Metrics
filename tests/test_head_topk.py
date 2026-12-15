@@ -171,10 +171,14 @@ def test_end_to_end_two_stage_mock_pipeline_and_zip_report(tmp_path: Path):
     def fake_score(preds, expected_count):
         assert len(preds) == expected_count
         assert all('sample_id' in p and 'eval_id' in p and 'reference' in p and 'prediction' in p for p in preds)
-        return {'Bleu_1': 0.8, 'Bleu_4': 0.5, 'METEOR': 0.4, 'ROUGE_L': 0.75, 'CIDEr': 3.45}
+        return {
+            'metrics': {'BLEU-1': 0.8, 'BLEU-4': 0.5, 'METEOR': 0.4, 'ROUGE-L': 0.75, 'CIDEr': 3.45},
+            'diagnostics': {'prediction_count': expected_count},
+        }
 
     rep = build_report(root, score_fn=fake_score)
     assert len(rep['summary']['results']) == 3
+    assert all(r['CIDEr'] == 3.45 and r['BLEU-4'] == 0.5 for r in rep['summary']['results'])
     zip_path = Path(rep['zip_path'])
     assert zip_path.is_file()
     with zipfile.ZipFile(zip_path, 'r') as zf:

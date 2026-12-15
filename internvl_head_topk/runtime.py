@@ -312,6 +312,7 @@ def build_report(output, *, score_fn=None) -> dict:
         store = BatchStore(root, run, name)
         preds = store.finalized_rows()
         scores = score_fn(preds, count)
+        metrics = scores['metrics'] if isinstance(scores, dict) and isinstance(scores.get('metrics'), dict) else scores
         complete_meta = read_json(store.folder / 'complete.json')
         row = dict(
             name=name,
@@ -321,7 +322,7 @@ def build_report(output, *, score_fn=None) -> dict:
             k=k,
             count=len(preds),
             elapsed_s=round(float(complete_meta.get('elapsed_s', 0.0)), 2),
-            **{mk: float(mv) for mk, mv in scores.items()},
+            **{mk: float(mv) for mk, mv in metrics.items() if isinstance(mv, (int, float))},
         )
         summary_rows.append(row)
 

@@ -81,13 +81,20 @@ def test_offline_flops_and_two_gpu_sharded_topk_pipeline(tmp_path):
         assert len(preds) == expected_count
         assert [p['eval_id'] for p in preds] == list(range(count))
         assert all(p['prediction'] == f"pred-{p['eval_id']}-k{k}" for p in preds)
-        return {'Bleu_1': 0.8, 'Bleu_4': 0.5, 'METEOR': 0.4, 'ROUGE_L': 0.75, 'CIDEr': 3.5}
+        return {
+            'metrics': {'BLEU-1': 0.8, 'BLEU-2': 0.7, 'BLEU-3': 0.6, 'BLEU-4': 0.5, 'METEOR': 0.4, 'ROUGE-L': 0.75, 'CIDEr': 3.5},
+            'metrics_display': {'BLEU-1': 80.0},
+            'diagnostics': {'prediction_count': expected_count},
+            'scoring_identity': {'pycocoevalcap_version': '1.2'},
+        }
 
     rep = finalize_and_report(root, score_fn=fake_score)
     res = rep['summary']['result']
     assert res['name'] == 'sum24_last_top64'
     assert res['count'] == count
     assert res['prefill_gflops'] > 0
+    assert res['CIDEr'] == 3.5
+    assert res['BLEU-4'] == 0.5
     assert Path(rep['zip_path']).is_file()
     with zipfile.ZipFile(rep['zip_path'], 'r') as zf:
         names = set(zf.namelist())
