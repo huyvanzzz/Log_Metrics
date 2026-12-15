@@ -183,63 +183,64 @@ def _launch_stage_workers(root: Path, stage: str, ranks: list, attempt: str, *, 
         procs[rank] = (proc, handle, log_path)
         _PROCESSES[proc.pid] = proc
 
-    pbar = None
+    bars = {}
+    total_bar = None
     try:
-        print(f'[{stage}] Loading model on {len(ranks)} GPU(s)...', flush=True)
-        # Wait for all ranks to report ready (or fail)
+        total_samples = sum(int((totals or {}).get(r, 0)) for r in ranks) or None
+        for idx, rank in enumerate(ranks):
+            r_tot = int((totals or {}).get(rank, 0)) or None
+            bars[rank] = tqdm(total=r_tot, desc=f'[{stage}] GPU {rank}', unit='sample', position=idx)
+            bars[rank].set_postfix(stage='loading_model')
+        total_bar = tqdm(total=total_samples, desc=f'[{stage}] Total', unit='sample', position=len(ranks))
+
+        go_sent = False
         while True:
             states = {}
-            for rank, (proc, _h, log_path) in procs.items():
-                sp = root / f'status_{stage}_rank{rank}.json'
-                st = read_json(sp) if sp.exists() else {}
-                states[rank] = st.get('state')
-                if st.get('state') == 'failed' or (proc.poll() is not None and st.get('state') != 'done'):
-                    raise RuntimeError(f'Worker {stage} rank {rank} failed (see {log_path}): {st.get("error")}')
-            if all(s in ('ready', 'done') for s in states.values()):
-                break
-            time.sleep(1.0)
-
-        atomic_json(root / f'go_{stage}.json', dict(stage=stage, attempt=attempt, started=time.time()))
-
-        total_samples = sum(int((totals or {}).get(r, 0)) for r in ranks) or None
-        pbar = tqdm(total=total_samples, desc=f'Stage {stage}', unit='sample', mininterval=2.0)
-        last_total_done = 0
-
-        while True:
             all_done = True
             total_done = 0
-            postfix = {}
             for rank, (proc, _h, log_path) in procs.items():
                 sp = root / f'status_{stage}_rank{rank}.json'
                 st = read_json(sp) if sp.exists() else {}
                 rc = proc.poll()
-                if st.get('state') == 'failed' or (rc is not None and rc != 0):
+                state_val = st.get('state', 'starting')
+                states[rank] = state_val
+                if state_val == 'failed' or (rc is not None and (rc != 0 or state_val != 'done')):
                     raise RuntimeError(f'Worker {stage} rank {rank} failed rc={rc} (see {log_path}): {st.get("error")}')
+
                 done_r = int(st.get('rank_processed', st.get('processed', 0)))
-                if st.get('state') == 'done' and totals and rank in totals:
+                if state_val == 'done' and totals and rank in totals:
                     done_r = max(done_r, int(totals[rank]))
                 total_done += done_r
-                cfg_label = st.get('config') or st.get('stage') or 'run'
-                if totals and rank in totals:
-                    postfix[f'GPU{rank}'] = f'{cfg_label}:{done_r}/{totals[rank]}'
-                else:
-                    postfix[f'GPU{rank}'] = f'{cfg_label}:{done_r}'
-                if rc is None or st.get('state') != 'done':
+
+                delta_r = done_r - bars[rank].n
+                if delta_r > 0:
+                    bars[rank].update(delta_r)
+                postfix = {'stage': st.get('stage', state_val)}
+                if st.get('config'):
+                    postfix['cfg'] = st['config']
+                bars[rank].set_postfix(postfix)
+
+                if rc is None or state_val != 'done':
                     all_done = False
 
-            delta = total_done - last_total_done
-            if delta > 0:
-                pbar.update(delta)
-                last_total_done = total_done
-            pbar.set_postfix(postfix, refresh=False)
+            delta_total = total_done - total_bar.n
+            if delta_total > 0:
+                total_bar.update(delta_total)
+
+            if not go_sent and all(s in ('ready', 'running', 'done') for s in states.values()):
+                atomic_json(root / f'go_{stage}.json', dict(stage=stage, attempt=attempt, started=time.time()))
+                go_sent = True
+
             if all_done:
-                if total_samples and last_total_done < total_samples:
-                    pbar.update(total_samples - last_total_done)
+                if total_samples and total_bar.n < total_samples:
+                    total_bar.update(total_samples - total_bar.n)
                 break
-            time.sleep(2.0)
+            time.sleep(1.0)
     finally:
-        if pbar is not None:
-            pbar.close()
+        for bar in bars.values():
+            bar.close()
+        if total_bar is not None:
+            total_bar.close()
         for rank, (proc, handle, _lp) in procs.items():
             if proc.poll() is None:
                 proc.terminate()

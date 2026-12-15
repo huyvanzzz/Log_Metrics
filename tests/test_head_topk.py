@@ -147,10 +147,15 @@ def test_end_to_end_two_stage_mock_pipeline_and_zip_report(tmp_path: Path):
     # Stage 2: run balanced schedule across 2 simulated ranks
     sched = build_benchmark_schedule([c['name'] for c in configs], count, bsz)
 
-    def fake_gen(model, tokenizer, batch_rows, projected, batch_sel):
+    def fake_gen(model, tokenizer, batch_rows, projected):
         return [
-            {'eval_id': r['eval_id'], 'sample_id': r['sample_id'], 'prediction': f"pred-{r['eval_id']}-k{len(s)}", 'answer': r['answer']}
-            for r, s in zip(batch_rows, batch_sel)
+            {
+                'prediction': f"pred-{r['eval_id']}-k{len(r['selection'])}",
+                'generated_ids': [1, 2],
+                'generated_length': 2,
+                'stop_reason': 'eos',
+            }
+            for r in batch_rows
         ]
 
     for rank, my_tasks in enumerate(sched['tasks']):
@@ -165,6 +170,7 @@ def test_end_to_end_two_stage_mock_pipeline_and_zip_report(tmp_path: Path):
 
     def fake_score(preds, expected_count):
         assert len(preds) == expected_count
+        assert all('sample_id' in p and 'eval_id' in p and 'reference' in p and 'prediction' in p for p in preds)
         return {'Bleu_1': 0.8, 'Bleu_4': 0.5, 'METEOR': 0.4, 'ROUGE_L': 0.75, 'CIDEr': 3.45}
 
     rep = build_report(root, score_fn=fake_score)

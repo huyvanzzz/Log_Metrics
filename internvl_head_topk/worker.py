@@ -220,17 +220,27 @@ def execute_bench_task(
                 continue
 
             batch_rows = rows[start:start + int(exp['batch_size'])]
-            batch_sel = [selection[start + i].tolist() for i in range(len(batch_rows))]
-            projected = [cache[r['feature_index']] for r in batch_rows]
+            batch = [dict(r, selection=selection[start + i].tolist()) for i, r in enumerate(batch_rows)]
+            projected = [cache[r['feature_index']] for r in batch]
 
             sync()
             t0 = time.monotonic()
-            gen_rows = generate_fn(model, tokenizer, batch_rows, projected, batch_sel)
+            generated = generate_fn(model, tokenizer, batch, projected)
             sync()
             elapsed = time.monotonic() - t0
 
-            if len(gen_rows) != len(batch_rows):
+            if len(generated) != len(batch):
                 raise ValueError('generate_fn returned unexpected batch length')
+            gen_rows = [
+                dict(
+                    value,
+                    sample_id=r.get('sample_id', f"eval-{r['eval_id']}"),
+                    eval_id=r['eval_id'],
+                    question=r.get('question', ''),
+                    reference=r.get('answer', r.get('reference', '')),
+                )
+                for r, value in zip(batch, generated)
+            ]
             timing = dict(
                 start=int(start),
                 count=len(gen_rows),
