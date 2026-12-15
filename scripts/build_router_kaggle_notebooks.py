@@ -87,7 +87,7 @@ print('Attach the target directory and exactly the same projected cache to Noteb
 """
 
 NLL_PREPARE = """
-rows, frames, subset_id = read_subset(SUBSET_INPUT, SUBSET_REVISION)
+rows, frames, subset_id, source = read_subset(SUBSET_INPUT, SUBSET_REVISION, include_source=True)
 target_dir, target_manifest = find_target(TARGET_INPUT, len(rows), subset_id)
 base, base_id = get_base(BASE_INPUT)
 devices = gpu_devices(GPU_COUNT)
@@ -109,7 +109,9 @@ nll_path = run_parallel('nll', rows, receipt, base, merged, OUTPUT,
                              target_schema=target_manifest['policy']['schema'],
                              target_layers=target_manifest['policy']['layers']), devices,
                         options=dict(chunk_rows=CHUNK_ROWS, batch_sizes=BATCH_SIZES), target_dir=target_dir)
-print('Router NLL complete:', nll_path)
+train_nll_path = export_train_nll(nll_path, rows, source)
+print('Train-format Router NLL:', train_nll_path)
+print('Raw Router scores:', nll_path)
 """
 
 
@@ -142,7 +144,7 @@ def main():
             raise RuntimeError('Restart the kernel to load the changed embedded worker implementation')
         sys.path.insert(0, str(WORKER_CODE))
         from router_kaggle import (TARGET_DIRECTORY, read_subset, get_base, gpu_devices, find_cache, build_cache, cache_id,
-                                   prepare_llm, run_parallel, find_target, open_target)
+                                   prepare_llm, run_parallel, find_target, open_target, export_train_nll)
     """
     target_config = COMMON + """
 OUTPUT = Path('/kaggle/working/router_target_alpha07_layer17')
@@ -174,7 +176,9 @@ BATCH_SIZES = dict(nll_ref=4, nll_8=16, nll_16=16, nll_32=16, nll_64=12,
             "Router α = 0.7 · Teacher-forced NLL with layer 17 targets",
             "Enable **Internet and GPU T4 ×2**. Auto uses both devices when available. Attach Notebook 1's layer 17 target, the exact projected cache used by "
             "Notebook 1, and use the same subset JSON/revision. This notebook verifies input identity, "
-            "runs an NLL parity probe, then writes router_nll.jsonl with ID, full NLL and seven Top-K NLLs. "
+            "runs an NLL parity probe, then writes router_nll.json in train format. The first object contains the original QA fields "
+            "and all eight NLL scores. The second contains the six original camera paths. "
+            "The raw router_nll.jsonl also keeps the sample IDs and NLL scores. "
             "Each feature chunk is held in RAM across the eight settings. Resume uses committed chunks "
             "in the same output directory and with the same configuration.",
             nll_config, NLL_PREPARE, NLL_MEASURE, implementation),

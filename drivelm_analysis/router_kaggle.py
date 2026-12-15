@@ -3,10 +3,12 @@
 from collections import Counter, defaultdict
 import gc
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import NamedTemporaryFile
 import time
 
 import numpy as np
@@ -32,7 +34,7 @@ TARGET_POLICY = dict(schema="internvl-router-last-single-layer-v1", query="last-
                      layers=[TARGET_LAYER], reduction="mean-heads")
 
 
-def read_subset(path, revision):
+def read_subset(path, revision, *, include_source=False):
     from huggingface_hub import hf_hub_download
     from huggingface_hub.utils import EntryNotFoundError
     if not path:
@@ -42,7 +44,8 @@ def read_subset(path, revision):
             raise FileNotFoundError(f"Upload {SUBSET_FILE} to {IMAGE_ID}, or set SUBSET_INPUT.") from exc
     rows, frames, occurrences = [], {}, Counter()
     fields = [f"CAM_{cam.upper().replace('-', '_')}" for cam in CAMERAS]
-    for qa, cameras in read_json(path):
+    source = read_json(path)
+    for qa, cameras in source:
         question, answer, task = qa["Q"], qa["A"], qa["question_type"]
         if set(cameras) != set(fields) or not all(isinstance(v, str) and v.strip()
                                                  for v in (question, answer, task)):
@@ -57,7 +60,8 @@ def read_subset(path, revision):
                          question=question, answer=answer, task=task))
     if len(rows) != 34138 or len(frames) != 3673 or Counter(r["task"] for r in rows) != TASKS:
         raise ValueError("Expected the alpha=0.7 export: 34,138 QA, 3,673 keyframes and the original task quotas")
-    return rows, frames, identity(rows)
+    indexed = rows, frames, identity(rows)
+    return (*indexed, source) if include_source else indexed
 
 
 def get_base(local=""):
@@ -579,6 +583,32 @@ def finish_nll(output, parts, shards, rows, policy, options):
     artifact = atomic_jsonl(output / "router_nll.jsonl", records)
     atomic_json(output / "manifest.json", dict(policy=spec, count=len(rows), sha256=digest(artifact)))
     return artifact
+
+
+def export_train_nll(nll_path, rows, source):
+    """Write train-format QA and camera records with the finished NLL scores."""
+    root = Path(nll_path).parent
+    spec = read_json(root / "manifest.json")["policy"]
+    records = read_nll(root, rows, spec)
+    output = root / "router_nll.json"
+    enriched = [({**qa, **{name: record[name] for name in COLUMNS}}, cameras)
+                for (qa, cameras), record in zip(source, records, strict=True)]
+    for qa, _ in enriched:
+        qa.pop("id", None)
+    pending = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=root,
+                                prefix="router_nll.", suffix=".tmp", delete=False) as stream:
+            pending = Path(stream.name)
+            json.dump(enriched, stream, ensure_ascii=False, allow_nan=False, indent=6)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        pending.replace(output)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+    return output
 
 
 def run_parallel(kind, rows, receipt, base, merged, output, policy, devices, *, options, target_dir=None):
