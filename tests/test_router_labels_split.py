@@ -151,3 +151,22 @@ def test_ragged_padding_roundtrip():
     assert ids.tolist() == [[9, 10, 0], [5, 6, 7]] and mask.tolist() == [[True, True, False], [True, True, True]]
     ids, mask = padded_batch(offsets, values, np.array([1]))
     assert ids.tolist() == [[8]] and mask.tolist() == [[True]]
+
+
+def test_table_hash_ignores_only_line_endings(tmp_path):
+    lf, crlf, changed = tmp_path / 'lf.json', tmp_path / 'crlf.json', tmp_path / 'changed.json'
+    lf.write_bytes(b'[\n [1]\n]\n')
+    crlf.write_bytes(b'[\r\n [1]\r\n]\r\n')
+    changed.write_bytes(b'[\n [2]\n]\n')
+    assert labels.canonical_sha256(lf) == labels.canonical_sha256(crlf) != labels.canonical_sha256(changed)
+    import hashlib
+    assert labels.canonical_sha256(lf) == hashlib.sha256(lf.read_bytes()).hexdigest()
+
+
+def test_the_real_router_table_matches_the_pin_with_either_line_ending():
+    from pathlib import Path
+    from internvl_router.config import ROUTER_NLL_SHA256
+    path = Path('router/router_nll.json')
+    if not path.exists():
+        pytest.skip('router table not present')
+    assert labels.canonical_sha256(path) == ROUTER_NLL_SHA256

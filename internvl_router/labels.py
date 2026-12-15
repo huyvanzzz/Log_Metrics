@@ -15,6 +15,12 @@ def sha256_file(path):
     return value.hexdigest()
 
 
+def canonical_sha256(path):
+    """sha256 of the file with CRLF read as LF: git normalises line endings, so a Windows checkout and the Kaggle clone
+    hold the same JSON with different bytes. Only line endings are ignored; every other byte must match."""
+    return hashlib.sha256(Path(path).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+
+
 def _frame_key(paths):
     # Same bytes as internvl_benchmark.cache.frame_key; kept local so labels stay torch/tqdm-free.
     values = []
@@ -43,7 +49,7 @@ def _front_info(path):
 def read_table(path, *, expected_sha=ROUTER_NLL_SHA256, expected_count=ROUTER_NLL_COUNT):
     """Read router_nll.json -> list of records. Hash and count are pinned; tests pass None."""
     path = Path(path)
-    digest = sha256_file(path)
+    digest = canonical_sha256(path)
     if expected_sha is not None and digest != expected_sha:
         raise ValueError('router_nll.json differs from the pinned file')
     data = json.loads(path.read_text(encoding='utf-8'))
