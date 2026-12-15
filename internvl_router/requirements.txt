@@ -1,0 +1,3 @@
+# Keep Kaggle CUDA Torch/torchvision. Router training, selection and benchmark scoring only.
+-r ../internvl_analysis/requirements.txt
+pycocoevalcap==1.2
