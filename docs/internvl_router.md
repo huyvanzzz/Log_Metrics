@@ -16,8 +16,11 @@ Sum24 Top-K benchmark does. Two routers are trained with the same recipe and com
 1. Commit and push the branch **including `router/`** (`router_nll.json` is 59 MB: GitHub warns above 50 MB but accepts it).
 2. Kaggle: Internet + T4 x2. Attach (a) the **all-splits projected cache** (4,072 frames: 3,673 train + 210 val + 189 test, so
    it also serves the official test; no second cache) and (b) the last-prompt-query attention export used by Sum24.
-3. Run the notebook cells in order. Cell 3 first checks that the export was measured on the mounted cache and **stops with a
-   clear message otherwise** (no check is relaxed). Cell 9 writes `internvl_router_results.zip` (+ `.sha256.json`) and may be
+3. Run the notebook cells in order. Cell 3 first checks the Sum24 export against the cache. If the export was measured on the
+   test-only cache (the usual case), also attach it and set `TEST_CACHE_INPUT` **and** `PROJECTED_CACHE_INPUT` explicitly (auto-find
+   cannot choose between two caches). Cell 3 then proves the mounted test cache is the exported one and compares the 189 test
+   frames with the all-splits cache hash by hash (byte-identical = proven equal; otherwise it prints the numeric error and stops
+   unless `ACCEPT_CACHE_DIFFERENCE = True`). Without `TEST_CACHE_INPUT` and with a mismatching export it stops with a clear message. Cell 9 writes `internvl_router_results.zip` (+ `.sha256.json`) and may be
    run at any time. Rerunning a wait cell reconnects to live workers. One session (<= 12 h) is assumed; there is no
    cross-session resume.
 

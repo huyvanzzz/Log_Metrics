@@ -21,12 +21,12 @@ def test_router_notebook_is_reproducible_single_and_output_free():
     code = '\n'.join(cells)
     for token in ('prepare(', 'launch_train', 'wait_train', 'finalize_train', 'offline_report', 'launch_benchmark', 'wait_benchmark',
                   'benchmark_report', 'make_bundle', 'PROJECTED_CACHE_INPUT', 'PROMPT_ATTENTION_INPUT', 'ROUTER_NLL', 'TAU = 0.95',
-                  'EPOCHS, TRAIN_BATCH, LR, WEIGHT_DECAY, GAMMA, SEED = 5, 64, 1e-4, 0.05, 0.9, 42', 'BENCH_BATCH = 8'):
+                  'EPOCHS, TRAIN_BATCH, LR, WEIGHT_DECAY, GAMMA, SEED = 5, 64, 1e-4, 0.05, 0.9, 42', 'BENCH_BATCH = 8', 'ACCEPT_CACHE_DIFFERENCE = False', 'accept_cache_difference=ACCEPT_CACHE_DIFFERENCE', 'test_cache_input=TEST_CACHE_INPUT'):
         assert token in code, token
     assert code.count('make_bundle(OUTPUT)') == 1                     # one ZIP cell, last
     assert 'make_bundle' in cells[-1] and 'make_bundle' not in '\n'.join(cells[:-1])
-    # Only one projected cache is requested: the all-splits one; there is no separate test-cache variable.
-    assert code.count('PROJECTED_CACHE_INPUT =') == 1 and 'TEST_CACHE' not in code
+    # Train and benchmark use the all-splits cache only; the test-only cache is read just to compare its 189 frames.
+    assert code.count('PROJECTED_CACHE_INPUT =') == 1 and code.count('TEST_CACHE_INPUT =') == 1
 
 
 def test_router_setup_patches_the_analysis_template_in_memory_only():

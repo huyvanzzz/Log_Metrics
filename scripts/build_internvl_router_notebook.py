@@ -53,7 +53,8 @@ def make_notebook():
         # 2. Configuration. Artifact paths must point to unpacked directories.
         ROUTER_NLL = SOURCE/'router'/'router_nll.json'   # from the pulled branch
         PROMPT_ATTENTION_INPUT = ''   # last-prompt-query attention export (Sum24 input)
-        PROJECTED_CACHE_INPUT = ''    # all-splits projected cache (empty = auto-find under /kaggle/input)
+        PROJECTED_CACHE_INPUT = ''    # all-splits projected cache. Set explicitly when TEST_CACHE_INPUT is also mounted
+        TEST_CACHE_INPUT = ''         # test-only cache the Sum24 export was measured on (its 189 frames are compared with the all-splits cache)
         MERGED_MODEL_INPUT = ''       # merged post-LoRA model (empty = reuse/create under OUTPUT)
         BASE_INPUT = ''
         PREPARED_INPUT = ''           # folder with train/val/test.jsonl (empty = pinned HF download)
@@ -64,6 +65,9 @@ def make_notebook():
         EPOCHS, TRAIN_BATCH, LR, WEIGHT_DECAY, GAMMA, SEED = 5, 64, 1e-4, 0.05, 0.9, 42
         CHUNK_FRAMES = 8              # contiguous time chunk used by the frame-group split
         BENCH_BATCH = 8
+        # The export was measured on the test-only cache. With TEST_CACHE_INPUT the 189 test frames are compared hash by hash
+        # (byte-identical -> proven equal). True would also accept frames that differ (recorded in the run); keep False.
+        ACCEPT_CACHE_DIFFERENCE = False
         RUN_MODE = 'auto'             # auto / measure / resume / report
         OUTPUT = OUTPUT_ROOT
         if not os.environ.get('HF_TOKEN'):
@@ -85,7 +89,8 @@ def make_notebook():
             projected_cache_input=PROJECTED_CACHE_INPUT, merged_model_input=MERGED_MODEL_INPUT, base_input=BASE_INPUT,
             prepared_input=PREPARED_INPUT, tau=TAU, pool=POOL, decode_threshold=DECODE_THRESHOLD,
             recipe=dict(epochs=EPOCHS, batch_size=TRAIN_BATCH, lr=LR, weight_decay=WEIGHT_DECAY, gamma=GAMMA, seed=SEED),
-            split=dict(chunk_frames=CHUNK_FRAMES), bench_batch=BENCH_BATCH, mode=RUN_MODE, source_identity=SOURCE_IDENTITY)
+            split=dict(chunk_frames=CHUNK_FRAMES), bench_batch=BENCH_BATCH, mode=RUN_MODE, source_identity=SOURCE_IDENTITY,
+            accept_cache_difference=ACCEPT_CACHE_DIFFERENCE, test_cache_input=TEST_CACHE_INPUT)
         import json
         print(json.dumps(json.loads((OUTPUT/'prepare_report.json').read_text()), indent=1)[:6000])
     """, """

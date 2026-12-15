@@ -133,7 +133,8 @@ def localize(arrays, vocab):
 
 def prepare(output, *, router_nll, prompt_attention_input, projected_cache_input='', merged_model_input='', base_input='',
             prepared_input='', tau=DEFAULTS['tau'], pool=DEFAULTS['pool'], decode_threshold=DEFAULTS['decode_threshold'],
-            recipe=None, split=None, bench_batch=DEFAULTS['bench_batch'], mode='auto', source_identity=None):
+            recipe=None, split=None, bench_batch=DEFAULTS['bench_batch'], mode='auto', source_identity=None,
+            accept_cache_difference=False, test_cache_input=''):
     """Validate every artifact once, then write dataset/pooled/run receipts. Order: cache fail-fast before any heavy work."""
     from tqdm.auto import tqdm
     tau, pool, decode_threshold = validate_tau(tau), validate_pool(pool), validate_threshold(decode_threshold)
@@ -147,7 +148,7 @@ def prepare(output, *, router_nll, prompt_attention_input, projected_cache_input
     ensure_idle(root)
     policy = dict(tau=tau, pool=pool, cells=cells_per_camera(pool), decode_threshold=decode_threshold, recipe=recipe,
                   split=dict(split_policy, fractions=list(split_policy['fractions'])), bench_batch=bench_batch,
-                  test_count=TEST_COUNT, arch=ARCH, k_values=list(K_VALUES))
+                  test_count=TEST_COUNT, arch=ARCH, k_values=list(K_VALUES), accept_cache_difference=bool(accept_cache_difference))
     old = None
     if resolved == 'resume':
         old = read_run(root)
@@ -158,7 +159,7 @@ def prepare(output, *, router_nll, prompt_attention_input, projected_cache_input
         execution = read_json(root / 'execution.json')
         requests = dict(router_nll=str(router_nll), prompt_attention_input=str(prompt_attention_input),
                         projected_cache_input=str(projected_cache_input), merged_model_input=str(merged_model_input),
-                        base_input=str(base_input), prepared_input=str(prepared_input))
+                        base_input=str(base_input), prepared_input=str(prepared_input), test_cache_input=str(test_cache_input))
         if execution.get('requests') == requests and execution.get('signatures') == _signatures(execution):
             return root / 'run.json'
 
@@ -174,9 +175,22 @@ def prepare(output, *, router_nll, prompt_attention_input, projected_cache_input
     cache = validate_analysis_cache(find_cache(projected_cache_input), model_identity=measurement['model']['base'])
     if cache['manifest'].get('schema') != 'internvl-lora-all-splits-v1':
         raise ValueError('The all-splits projected cache is required (it also holds the 189 test frames)')
-    if cache_identity(cache) != measurement['cache']:
+    cache_note = dict(export=measurement['cache'], mounted=cache_identity(cache), byte_compared=cache_identity(cache) == measurement['cache'],
+                      model_checked=True)
+    if not cache_note['byte_compared'] and test_cache_input:
+        # The export was measured on the test-only cache: prove that cache is the exported one, then compare its frames with ours.
+        from .cachecheck import compare_test_frames
+        test_cache = validate_analysis_cache(find_cache(test_cache_input), model_identity=measurement['model']['base'])
+        if cache_identity(test_cache) != measurement['cache']:
+            raise ValueError('TEST_CACHE_INPUT is not the cache the Sum24 export was measured on (' + str(measurement['cache']) + ')')
+        comparison = compare_test_frames(test_cache, cache)
+        cache_note.update(test_cache_compared=comparison, byte_compared=comparison['differing'] == 0)
+        if comparison['differing']:
+            print('Test frames differ between the caches:', comparison)
+    if not cache_note['byte_compared'] and not accept_cache_difference:
         raise ValueError('The Sum24 export was measured on another projected cache (' + str(measurement['cache']) +
-                         ') than the one mounted (' + str(cache_identity(cache)) + '). Mount the matching cache; no check was relaxed.')
+                         ') than the one mounted (' + str(cache_identity(cache)) + '). Mount the matching cache (TEST_CACHE_INPUT compares '
+                         'the frames), or pass accept_cache_difference=True to accept the same-model all-splits cache (recorded in the run); no check was relaxed.')
 
     # 3. Labels.
     router_path = Path(router_nll)
@@ -265,14 +279,15 @@ def prepare(output, *, router_nll, prompt_attention_input, projected_cache_input
                   questions=dict(unique_train=len(unique_train), unique_test=len(test_info), max_tokens=max_question,
                                  train_p50_p99=np.percentile(q_lengths, [50, 99]).tolist(),
                                  test_p50_p99=np.percentile(t_lengths, [50, 99]).tolist(), vocab=len(vocab)),
-                  cells=meta['cells'], parameters_note='see training logs')
+                  cells=meta['cells'], cache_identity_check=cache_note, parameters_note='see training logs')
     atomic_json(root / 'prepare_report.json', report)
     atomic_jsonl(root / 'inputs.jsonl', test_rows)
     execution_ids = {s: execution_identity(s) for s in ('train', 'benchmark')}
     dataset_id = identity(dataset_manifest)
     shared = dict(dataset=dataset_id, policy=policy)
     run = dict(schema=SCHEMA, policy=policy, source=dict(measurement=measurement, prompt=reader.manifest['fingerprint'],
-                                                          router_nll=table['sha256'], cache=cache_identity(cache)),
+                                                          router_nll=table['sha256'], cache=cache_identity(cache), export_cache=measurement['cache'],
+                                                          cache_byte_compared=cache_note['byte_compared']),
                execution=execution_ids,
                identities=dict(dataset=dataset_id,
                                train={l: identity(dict(shared, loss=l, execution=execution_ids['train'])) for l in LOSSES},
@@ -286,7 +301,7 @@ def prepare(output, *, router_nll, prompt_attention_input, projected_cache_input
     atomic_json(root / 'run.json', run)
     requests = dict(router_nll=str(router_nll), prompt_attention_input=str(prompt_attention_input),
                     projected_cache_input=str(projected_cache_input), merged_model_input=str(merged_model_input),
-                    base_input=str(base_input), prepared_input=str(prepared_input))
+                    base_input=str(base_input), prepared_input=str(prepared_input), test_cache_input=str(test_cache_input))
     execution = dict(model_dir=model_dir, cache_receipt=cache, requests=requests, dataset_identity=dataset_id,
                      train_file=str(train_file), test_file=artifacts['prepared_file'])
     execution['signatures'] = _signatures(execution)
