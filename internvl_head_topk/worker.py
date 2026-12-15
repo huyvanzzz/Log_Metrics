@@ -302,7 +302,11 @@ def run_worker(root_dir: str, stage: str, rank: int, attempt: str):
         if stage == 'scores':
             execute_score_batches(
                 root, run, rank, rows, model, reader,
-                progress=lambda **kw: write_status(state='running', **kw),
+                progress=lambda **kw: write_status(
+                    state='running',
+                    rank_processed=int(kw.get('processed', 0)),
+                    **kw,
+                ),
             )
         elif stage == 'bench':
             tokenizer = AutoTokenizer.from_pretrained(
@@ -310,12 +314,21 @@ def run_worker(root_dir: str, stage: str, rank: int, attempt: str):
             )
             schedule = read_json(root / 'bench_schedule.json')
             my_tasks = schedule['tasks'][rank] if rank < len(schedule['tasks']) else []
+            completed_before = 0
+            batch_size = int(run['experiment']['batch_size'])
+            total_rows = len(rows)
             for task in my_tasks:
+                task_total = sum(min(batch_size, total_rows - int(s)) for s in task['batch_starts'])
                 execute_bench_task(
                     root, run, task, rows, model, tokenizer, reader, attempt,
                     rank=rank,
-                    progress=lambda **kw: write_status(state='running', **kw),
+                    progress=lambda _off=completed_before, **kw: write_status(
+                        state='running',
+                        rank_processed=_off + int(kw.get('processed', 0)),
+                        **kw,
+                    ),
                 )
+                completed_before += task_total
         else:
             raise ValueError(f'Unknown stage: {stage}')
         write_status(state='done', stage='done')

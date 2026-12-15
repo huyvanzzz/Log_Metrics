@@ -162,7 +162,9 @@ def prepare_run(
     return root / 'run.json'
 
 
-def _launch_stage_workers(root: Path, stage: str, ranks: list, attempt: str):
+def _launch_stage_workers(root: Path, stage: str, ranks: list, attempt: str, *, totals: dict | None = None):
+    from tqdm.auto import tqdm
+
     source_root = str(Path(__file__).resolve().parent.parent)
     procs = {}
     for rank in ranks:
@@ -181,7 +183,9 @@ def _launch_stage_workers(root: Path, stage: str, ranks: list, attempt: str):
         procs[rank] = (proc, handle, log_path)
         _PROCESSES[proc.pid] = proc
 
+    pbar = None
     try:
+        print(f'[{stage}] Loading model on {len(ranks)} GPU(s)...', flush=True)
         # Wait for all ranks to report ready (or fail)
         while True:
             states = {}
@@ -197,20 +201,45 @@ def _launch_stage_workers(root: Path, stage: str, ranks: list, attempt: str):
 
         atomic_json(root / f'go_{stage}.json', dict(stage=stage, attempt=attempt, started=time.time()))
 
+        total_samples = sum(int((totals or {}).get(r, 0)) for r in ranks) or None
+        pbar = tqdm(total=total_samples, desc=f'Stage {stage}', unit='sample', mininterval=2.0)
+        last_total_done = 0
+
         while True:
             all_done = True
+            total_done = 0
+            postfix = {}
             for rank, (proc, _h, log_path) in procs.items():
                 sp = root / f'status_{stage}_rank{rank}.json'
                 st = read_json(sp) if sp.exists() else {}
                 rc = proc.poll()
                 if st.get('state') == 'failed' or (rc is not None and rc != 0):
                     raise RuntimeError(f'Worker {stage} rank {rank} failed rc={rc} (see {log_path}): {st.get("error")}')
+                done_r = int(st.get('rank_processed', st.get('processed', 0)))
+                if st.get('state') == 'done' and totals and rank in totals:
+                    done_r = max(done_r, int(totals[rank]))
+                total_done += done_r
+                cfg_label = st.get('config') or st.get('stage') or 'run'
+                if totals and rank in totals:
+                    postfix[f'GPU{rank}'] = f'{cfg_label}:{done_r}/{totals[rank]}'
+                else:
+                    postfix[f'GPU{rank}'] = f'{cfg_label}:{done_r}'
                 if rc is None or st.get('state') != 'done':
                     all_done = False
+
+            delta = total_done - last_total_done
+            if delta > 0:
+                pbar.update(delta)
+                last_total_done = total_done
+            pbar.set_postfix(postfix, refresh=False)
             if all_done:
+                if total_samples and last_total_done < total_samples:
+                    pbar.update(total_samples - last_total_done)
                 break
             time.sleep(2.0)
     finally:
+        if pbar is not None:
+            pbar.close()
         for rank, (proc, handle, _lp) in procs.items():
             if proc.poll() is None:
                 proc.terminate()
@@ -228,28 +257,40 @@ def run_benchmark(output) -> dict:
     root = Path(output).resolve()
     run = read_run(root)
     exp = run['experiment']
+    count = int(exp['count'])
+    batch_size = int(exp['batch_size'])
     attempt = uuid.uuid4().hex[:8]
 
     # Stage 1: Score extraction on 2 GPUs
     if not _scores_complete(root, run):
         (root / 'go_scores.json').unlink(missing_ok=True)
-        _launch_stage_workers(root, 'scores', [0, 1], attempt)
+        score_totals = {r: len(shard_indices(count, r, 2)) for r in (0, 1)}
+        _launch_stage_workers(root, 'scores', [0, 1], attempt, totals=score_totals)
     finalize_scores_and_selections(root, run)
 
     # Stage 2: Top-K before-block-0 benchmark across 2 GPUs (balanced 1.5 configs/GPU for 3 configs)
     pending = [c['name'] for c in exp['head_configs'] if not _config_complete(root, run, c['name'])]
     if pending:
-        schedule = build_benchmark_schedule(pending, int(exp['count']), int(exp['batch_size']))
+        schedule = build_benchmark_schedule(pending, count, batch_size)
         atomic_json(root / 'bench_schedule.json', schedule)
         (root / 'go_bench.json').unlink(missing_ok=True)
         ranks = list(range(len(schedule['tasks'])))
-        _launch_stage_workers(root, 'bench', ranks, attempt)
+        bench_totals = {
+            r: sum(
+                min(batch_size, count - int(s))
+                for task in schedule['tasks'][r]
+                for s in task['batch_starts']
+            )
+            for r in ranks
+        }
+        _launch_stage_workers(root, 'bench', ranks, attempt, totals=bench_totals)
         # Finalize any sharded tail config
         for name in pending:
             store = BatchStore(root, run, name)
             if not (store.folder / 'complete.json').exists():
                 store.complete_rows()
 
+    print('[report] Scoring COCO metrics & building ZIP...', flush=True)
     return build_report(root)
 
 
