@@ -1,0 +1,3 @@
+# Keep Kaggle CUDA Torch/torchvision. Isolated dependencies for internvl_head_topk.
+-r ../internvl_analysis/requirements.txt
+pycocoevalcap==1.2
