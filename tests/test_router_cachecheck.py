@@ -50,3 +50,41 @@ def test_missing_frames_and_different_models_are_rejected(tmp_path):
         compare_test_frames(receipt, make_cache(tmp_path / 'a', test[:3].copy(), keys[:3]))
     with pytest.raises(ValueError, match='model_identity'):
         compare_test_frames(receipt, make_cache(tmp_path / 'b', test, keys, model='other'))
+
+
+def test_cache_check_is_stored_reused_and_invalidated(tmp_path, monkeypatch):
+    import internvl_analysis.cache as analysis_cache
+    import internvl_analysis.runtime as analysis_runtime
+    from internvl_router import prepare
+    keys = [f'k{i}' for i in range(4)]
+    test = frames()
+    receipts = {'test': make_cache(tmp_path / 'test', test, keys), 'all': make_cache(tmp_path / 'all', test, keys, extra_keys=['t'], extra_frames=frames(1, 1))}
+    receipts['all']['manifest']['schema'] = 'internvl-lora-all-splits-v1'
+    calls = []
+
+    def fake_validate(path, *, model_identity):
+        calls.append(str(path))
+        return receipts[str(path)]
+
+    monkeypatch.setattr(analysis_cache, 'validate_analysis_cache', fake_validate)
+    monkeypatch.setattr(analysis_cache, 'cache_identity', lambda r: 'ALL' if r is receipts['all'] else 'EXPORT')
+    monkeypatch.setattr(analysis_runtime, 'find_cache', lambda p: p)
+    measurement = dict(cache='EXPORT', model=dict(base='b'))
+    root = tmp_path / 'out'
+    root.mkdir()
+    cache, note = prepare._checked_caches(root, 'all', 'test', measurement, False)
+    assert cache is receipts['all'] and note['byte_compared'] and note['test_cache_compared']['differing'] == 0 and calls == ['all', 'test']
+    again = prepare._checked_caches(root, 'all', 'test', measurement, False)           # reused: nothing is read again
+    assert calls == ['all', 'test'] and again == (cache, note)
+    # touching a cache file invalidates the stored result
+    (tmp_path / 'all' / 'manifest.json').write_text('{"changed": true}')
+    prepare._checked_caches(root, 'all', 'test', measurement, False)
+    assert calls == ['all', 'test', 'all', 'test']
+    # a different request is never served from the store, and a failing check is not stored
+    root2 = tmp_path / 'out2'
+    root2.mkdir()
+    with pytest.raises(ValueError, match='another projected cache'):
+        prepare._checked_caches(root2, 'all', '', measurement, False)
+    assert not (root2 / 'cache_check.json').exists()
+    _, accepted = prepare._checked_caches(root2, 'all', '', measurement, True)
+    assert not accepted['byte_compared'] and (root2 / 'cache_check.json').exists()

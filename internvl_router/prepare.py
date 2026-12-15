@@ -169,28 +169,9 @@ def prepare(output, *, router_nll, prompt_attention_input, projected_cache_input
     reader = SumReader(root / 'prompt')
     measurement = reader.metadata['measurement']
 
-    # 2. Fail fast: the all-splits cache must be the cache that produced the export.
-    from internvl_analysis.runtime import find_cache
-    from internvl_analysis.cache import cache_identity, validate_analysis_cache
-    cache = validate_analysis_cache(find_cache(projected_cache_input), model_identity=measurement['model']['base'])
-    if cache['manifest'].get('schema') != 'internvl-lora-all-splits-v1':
-        raise ValueError('The all-splits projected cache is required (it also holds the 189 test frames)')
-    cache_note = dict(export=measurement['cache'], mounted=cache_identity(cache), byte_compared=cache_identity(cache) == measurement['cache'],
-                      model_checked=True)
-    if not cache_note['byte_compared'] and test_cache_input:
-        # The export was measured on the test-only cache: prove that cache is the exported one, then compare its frames with ours.
-        from .cachecheck import compare_test_frames
-        test_cache = validate_analysis_cache(find_cache(test_cache_input), model_identity=measurement['model']['base'])
-        if cache_identity(test_cache) != measurement['cache']:
-            raise ValueError('TEST_CACHE_INPUT is not the cache the Sum24 export was measured on (' + str(measurement['cache']) + ')')
-        comparison = compare_test_frames(test_cache, cache)
-        cache_note.update(test_cache_compared=comparison, byte_compared=comparison['differing'] == 0)
-        if comparison['differing']:
-            print('Test frames differ between the caches:', comparison)
-    if not cache_note['byte_compared'] and not accept_cache_difference:
-        raise ValueError('The Sum24 export was measured on another projected cache (' + str(measurement['cache']) +
-                         ') than the one mounted (' + str(cache_identity(cache)) + '). Mount the matching cache (TEST_CACHE_INPUT compares '
-                         'the frames), or pass accept_cache_difference=True to accept the same-model all-splits cache (recorded in the run); no check was relaxed.')
+    # 2. Fail fast: the all-splits cache must be the cache that produced the export (receipt-backed so retries do not re-read ~48 GB).
+    cache, cache_note = _checked_caches(root, projected_cache_input, test_cache_input, measurement, accept_cache_difference)
+    from internvl_analysis.cache import cache_identity
 
     # 3. Labels.
     router_path = Path(router_nll)
@@ -308,6 +289,47 @@ def prepare(output, *, router_nll, prompt_attention_input, projected_cache_input
     atomic_json(root / 'execution.json', execution)
     atomic_json(root / 'provenance.json', dict(source=source_identity or {}, prompt_manifest=reader.manifest, created=time.time()))
     return root / 'run.json'
+
+
+def _checked_caches(root, projected_cache_input, test_cache_input, measurement, accept_cache_difference):
+    """Validate the all-splits cache once and compare it with the exported test-only cache. Passed results are stored in
+    OUTPUT/cache_check.json and reused while the request and every cache file's size/mtime are unchanged."""
+    from internvl_analysis.cache import cache_identity, validate_analysis_cache
+    from internvl_analysis.runtime import find_cache
+    from internvl_benchmark.cache import _signature
+    request = dict(projected=str(projected_cache_input), test=str(test_cache_input), export=measurement['cache'],
+                   model=measurement['model']['base'], accept=bool(accept_cache_difference))
+    saved = Path(root) / 'cache_check.json'
+
+    def unchanged(receipt):
+        return all(_signature(Path(receipt['path']) / name) == sig for name, sig in receipt['signatures'].items())
+
+    if saved.exists():
+        old = read_json(saved)
+        if old['request'] == request and unchanged(old['cache']) and (old['test'] is None or unchanged(old['test'])):
+            return old['cache'], old['note']
+    cache = validate_analysis_cache(find_cache(projected_cache_input), model_identity=measurement['model']['base'])
+    if cache['manifest'].get('schema') != 'internvl-lora-all-splits-v1':
+        raise ValueError('The all-splits projected cache is required (it also holds the 189 test frames)')
+    test_cache = None
+    cache_note = dict(export=measurement['cache'], mounted=cache_identity(cache), byte_compared=cache_identity(cache) == measurement['cache'],
+                      model_checked=True)
+    if not cache_note['byte_compared'] and test_cache_input:
+        # The export was measured on the test-only cache: prove that cache is the exported one, then compare its frames with ours.
+        from .cachecheck import compare_test_frames
+        test_cache = validate_analysis_cache(find_cache(test_cache_input), model_identity=measurement['model']['base'])
+        if cache_identity(test_cache) != measurement['cache']:
+            raise ValueError('TEST_CACHE_INPUT is not the cache the Sum24 export was measured on (' + str(measurement['cache']) + ')')
+        comparison = compare_test_frames(test_cache, cache)
+        cache_note.update(test_cache_compared=comparison, byte_compared=comparison['differing'] == 0)
+        if comparison['differing']:
+            print('Test frames differ between the caches:', comparison)
+    if not cache_note['byte_compared'] and not accept_cache_difference:
+        raise ValueError('The Sum24 export was measured on another projected cache (' + str(measurement['cache']) +
+                         ') than the one mounted (' + str(cache_identity(cache)) + '). Mount the matching cache (TEST_CACHE_INPUT compares '
+                         'the frames), or pass accept_cache_difference=True to accept the same-model all-splits cache (recorded in the run); no check was relaxed.')
+    atomic_json(saved, dict(request=request, cache=cache, test=test_cache, note=cache_note))
+    return cache, cache_note
 
 
 def _signatures(execution):

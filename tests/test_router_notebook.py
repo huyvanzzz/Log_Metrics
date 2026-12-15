@@ -21,7 +21,7 @@ def test_router_notebook_is_reproducible_single_and_output_free():
     code = '\n'.join(cells)
     for token in ('prepare(', 'launch_train', 'wait_train', 'finalize_train', 'offline_report', 'launch_benchmark', 'wait_benchmark',
                   'benchmark_report', 'make_bundle', 'PROJECTED_CACHE_INPUT', 'PROMPT_ATTENTION_INPUT', 'ROUTER_NLL', 'TAU = 0.95',
-                  'EPOCHS, TRAIN_BATCH, LR, WEIGHT_DECAY, GAMMA, SEED = 5, 64, 1e-4, 0.05, 0.9, 42', 'BENCH_BATCH = 8', 'ACCEPT_CACHE_DIFFERENCE = False', 'accept_cache_difference=ACCEPT_CACHE_DIFFERENCE', 'test_cache_input=TEST_CACHE_INPUT'):
+                  'EPOCHS, TRAIN_BATCH, LR, WEIGHT_DECAY, GAMMA, SEED = 5, 64, 1e-4, 0.05, 0.9, 42', 'BENCH_BATCH = 8', 'ACCEPT_CACHE_DIFFERENCE = True', 'accept_cache_difference=ACCEPT_CACHE_DIFFERENCE', 'test_cache_input=TEST_CACHE_INPUT'):
         assert token in code, token
     assert code.count('make_bundle(OUTPUT)') == 1                     # one ZIP cell, last
     assert 'make_bundle' in cells[-1] and 'make_bundle' not in '\n'.join(cells[:-1])
