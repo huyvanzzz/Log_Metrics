@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from .config import PRE_LLM, normalize_layer
+from .config import DEFAULT_RELEVANCE_SIGN, PRE_LLM, normalize_layer
 
 # InternVL2.5-2B special token IDs excluded from instruction mean pooling when content tokens exist.
 SPECIAL_TOKEN_IDS = frozenset({1, 2, 92542, 92543, 92544, 92545, 92546})
@@ -75,7 +75,7 @@ def fast_greedy_dpp(kernel, k):
 
 
 @torch.inference_mode()
-def cdpruner_select_sample(visual_embeds, text_embeds, k):
+def cdpruner_select_sample(visual_embeds, text_embeds, k, relevance_sign=DEFAULT_RELEVANCE_SIGN):
     """Select top-k visual token indices for one sample using CDPruner."""
     h_v = F.normalize(visual_embeds.float(), p=2, dim=-1)
     if text_embeds.ndim == 2:
@@ -87,7 +87,7 @@ def cdpruner_select_sample(visual_embeds, text_embeds, k):
         raise ValueError(f'Unexpected text_embeds shape: {tuple(text_embeds.shape)}')
     h_q = F.normalize(h_q, p=2, dim=-1)
 
-    r = torch.matmul(h_v, h_q)
+    r = float(relevance_sign) * torch.matmul(h_v, h_q)
     r_min = r.min()
     r_max = r.max()
     r_tilde = (r - r_min + 1e-6) / (r_max - r_min + 1e-6)
@@ -134,7 +134,7 @@ def extract_layer_hidden_states(model, fused, layer):
 
 
 @torch.inference_mode()
-def select_batch(model, rows, projected, layer, k):
+def select_batch(model, rows, projected, layer, k, relevance_sign=DEFAULT_RELEVANCE_SIGN):
     """Compute CDPruner top-k visual indices for a batch of samples."""
     from internvl_benchmark.adapter import fuse_and_compact
 
@@ -149,5 +149,5 @@ def select_batch(model, rows, projected, layer, k):
         txt_pos = torch.as_tensor([offset + p for p in instruction_positions(row)], dtype=torch.long, device=device)
         vis_embeds = hidden[i, vis_pos]
         txt_embeds = hidden[i, txt_pos]
-        selections[i] = cdpruner_select_sample(vis_embeds, txt_embeds, k)
+        selections[i] = cdpruner_select_sample(vis_embeds, txt_embeds, k, relevance_sign=relevance_sign)
     return selections

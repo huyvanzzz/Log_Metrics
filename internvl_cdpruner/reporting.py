@@ -6,7 +6,7 @@ import time
 import zipfile
 from tqdm.auto import tqdm
 from internvl_benchmark.store import atomic_json, atomic_jsonl, digest, identity, read_json, read_jsonl
-from .config import config_name, layer_tag, validate_options
+from .config import DEFAULT_RELEVANCE_SIGN, config_name, layer_tag, validate_options
 from .data import read_selection
 from .state import BatchStore, read_run, safe_path
 
@@ -18,8 +18,11 @@ def _context(path, layers):
 
     ensure_idle(root)
     chosen = list(layers) if layers else read_json(root / 'requested.json')['layers']
-    chosen, _, _ = validate_options(
-        chosen, run['experiment']['k'], run['experiment']['batch_size']
+    chosen, _, _, _ = validate_options(
+        chosen,
+        run['experiment']['k'],
+        run['experiment']['batch_size'],
+        run['experiment'].get('relevance_sign', DEFAULT_RELEVANCE_SIGN),
     )
     return root, run, chosen
 
@@ -111,6 +114,7 @@ def score_results(path, *, layers=None, scorer=None):
         item = dict(
             layer=layer,
             k=run['experiment']['k'],
+            relevance_sign=run['experiment'].get('relevance_sign', DEFAULT_RELEVANCE_SIGN),
             batch_size=run['experiment']['batch_size'],
             questions=len(predictions),
             selection_seconds=selection_seconds,

@@ -5,6 +5,7 @@ VISUAL = 1536
 LAYERS = 24
 PRE_LLM = 'pre_llm'
 DEFAULT_LAYERS = [PRE_LLM, 8, 15, 16, 17]
+DEFAULT_RELEVANCE_SIGN = -1
 SCHEMA = 'internvl-cdpruner-topk-v1'
 GENERATION = dict(
     do_sample=False,
@@ -34,7 +35,7 @@ def normalize_layer(value):
     raise ValueError("LAYER_IDS elements must be 'pre_llm' (or -1) or integer 0-23")
 
 
-def validate_options(layers, k, batch_size):
+def validate_options(layers, k, batch_size, relevance_sign=DEFAULT_RELEVANCE_SIGN):
     if not isinstance(layers, (list, tuple)) or not layers:
         raise ValueError("LAYER_IDS must be a non-empty list of 'pre_llm' and/or integers 0-23")
     normalized = [normalize_layer(x) for x in layers]
@@ -44,7 +45,9 @@ def validate_options(layers, k, batch_size):
         raise ValueError('TOP_K must be an integer 1-1536')
     if type(batch_size) is not int or batch_size < 1:
         raise ValueError('BATCH_SIZE must be a positive integer')
-    return normalized, k, batch_size
+    if relevance_sign not in (1, -1) or isinstance(relevance_sign, bool):
+        raise ValueError('RELEVANCE_SIGN must be 1 or -1')
+    return normalized, k, batch_size, int(relevance_sign)
 
 
 def assignments(layers):

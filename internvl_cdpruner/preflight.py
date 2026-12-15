@@ -7,7 +7,7 @@ from internvl_benchmark.adapter import fuse_and_compact
 from internvl_benchmark.preflight import eager_oracle
 from internvl_analysis.parity import compare_logits
 from .cdpruner import select_batch
-from .config import GENERATION, VISUAL
+from .config import DEFAULT_RELEVANCE_SIGN, GENERATION, VISUAL
 
 
 def _args(fused):
@@ -27,7 +27,7 @@ def batch_single_parity(batch_logits, singles, probes):
 
 
 @torch.inference_mode()
-def numerical_preflight(model, tokenizer, rows, cache, k, batch_size, layer, progress=lambda x: None):
+def numerical_preflight(model, tokenizer, rows, cache, k, batch_size, layer, relevance_sign=DEFAULT_RELEVANCE_SIGN, progress=lambda x: None):
     device = model.get_input_embeddings().weight.device
     if device.type != 'cuda':
         raise RuntimeError('Production numerical preflight requires CUDA')
@@ -38,7 +38,7 @@ def numerical_preflight(model, tokenizer, rows, cache, k, batch_size, layer, pro
 
     ordered = sorted(range(len(rows)), key=lambda i: (len(rows[i]['input_ids']), rows[i]['sample_id']))
     probes = list(dict.fromkeys([ordered[0], ordered[-1]]))[:min(2, batch_size)]
-    report = dict(atol=0.1, rtol=0.01, checks={}, batch_size=batch_size, top_k=k, layer=layer)
+    report = dict(atol=0.1, rtol=0.01, checks={}, batch_size=batch_size, top_k=k, layer=layer, relevance_sign=relevance_sign)
 
     def mark(name, value):
         report['checks'][name] = value
@@ -53,7 +53,7 @@ def numerical_preflight(model, tokenizer, rows, cache, k, batch_size, layer, pro
 
     probe_rows = [rows[i] for i in probes]
     probe_features = [cache[r['feature_index']] for r in probe_rows]
-    probe_sel = select_batch(model, probe_rows, probe_features, layer, k)
+    probe_sel = select_batch(model, probe_rows, probe_features, layer, k, relevance_sign=relevance_sign)
     if probe_sel.shape != (len(probe_rows), k) or (probe_sel >= VISUAL).any():
         raise ValueError('CDPruner preflight selection invalid')
 

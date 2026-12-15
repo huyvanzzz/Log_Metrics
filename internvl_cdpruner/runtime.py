@@ -12,6 +12,7 @@ from internvl_benchmark.store import atomic_json, digest, identity, read_json
 from .config import (
     COUNT,
     DEFAULT_LAYERS,
+    DEFAULT_RELEVANCE_SIGN,
     GENERATION,
     assignments,
     config_name,
@@ -78,18 +79,23 @@ def _complete(root, run, layer):
     return True
 
 
-def resolve_mode(output, mode, layers, k, batch_size):
+def resolve_mode(output, mode, layers, k, batch_size, relevance_sign=DEFAULT_RELEVANCE_SIGN):
     if mode not in ('auto', 'measure', 'resume', 'report'):
         raise ValueError('Unknown RUN_MODE')
     root = Path(output)
     if mode == 'report':
         run = read_run(root)
         chosen = list(layers) if layers else read_json(root / 'requested.json')['layers']
-        validate_options(chosen, run['experiment']['k'], run['experiment']['batch_size'])
+        validate_options(
+            chosen,
+            run['experiment']['k'],
+            run['experiment']['batch_size'],
+            run['experiment'].get('relevance_sign', DEFAULT_RELEVANCE_SIGN),
+        )
         if not all(_complete(root, run, l) for l in chosen):
             raise ValueError('Report requires completed requested configs')
         return 'report'
-    layers, k, batch_size = validate_options(layers, k, batch_size)
+    layers, k, batch_size, relevance_sign = validate_options(layers, k, batch_size, relevance_sign)
     if not (root / 'run.json').exists():
         if mode == 'resume':
             raise FileNotFoundError('No run to resume')
@@ -97,8 +103,12 @@ def resolve_mode(output, mode, layers, k, batch_size):
     run = read_run(root)
     if mode == 'measure':
         raise FileExistsError('Run exists; use auto/resume or new OUTPUT')
-    if run['experiment']['k'] != k or run['experiment']['batch_size'] != batch_size:
-        raise ValueError('K/batch changed; choose a new OUTPUT')
+    if (
+        run['experiment']['k'] != k
+        or run['experiment']['batch_size'] != batch_size
+        or run['experiment'].get('relevance_sign', 1) != relevance_sign
+    ):
+        raise ValueError('K/batch/relevance_sign changed; choose a new OUTPUT')
     return 'report' if all(_complete(root, run, l) for l in layers) else 'resume'
 
 
@@ -183,6 +193,7 @@ def prepare_run(
     layer_ids=DEFAULT_LAYERS,
     top_k=64,
     batch_size=8,
+    relevance_sign=DEFAULT_RELEVANCE_SIGN,
     projected_cache_input='',
     merged_model_input='',
     adapter_repo='',
@@ -192,9 +203,9 @@ def prepare_run(
     mode='auto',
     source_identity=None,
 ):
-    layers, k, batch = validate_options(layer_ids, top_k, batch_size)
+    layers, k, batch, relevance_sign = validate_options(layer_ids, top_k, batch_size, relevance_sign)
     root = Path(output).resolve()
-    resolved = resolve_mode(root, mode, layers, k, batch)
+    resolved = resolve_mode(root, mode, layers, k, batch, relevance_sign)
     if resolved == 'report':
         ensure_idle(root)
         atomic_json(root / 'requested.json', dict(layers=layers, mode='report'))
@@ -223,6 +234,7 @@ def prepare_run(
         count=COUNT,
         k=k,
         batch_size=batch,
+        relevance_sign=relevance_sign,
         generation=GENERATION,
         model=artifact['identity'],
         merged_files=artifact['files'],

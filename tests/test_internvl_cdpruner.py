@@ -40,14 +40,16 @@ def test_config_and_validation():
     assert normalize_layer(8) == 8
     assert config_name('pre_llm', 64) == 'pre_llm_top_0064'
     assert config_name(8, 64) == 'layer_08_top_0064'
-    layers, k, batch = validate_options([-1, 8, 15, 16, 17], 64, 8)
+    layers, k, batch, sign = validate_options([-1, 8, 15, 16, 17], 64, 8)
     assert layers == ['pre_llm', 8, 15, 16, 17]
-    assert k == 64 and batch == 8
+    assert k == 64 and batch == 8 and sign == -1
     assert assignments(DEFAULT_LAYERS) == [['pre_llm', 8, 15], [16, 17]]
     with pytest.raises(ValueError):
         validate_options(['pre_llm', -1], 64, 8)
     with pytest.raises(ValueError):
         validate_options([24], 64, 8)
+    with pytest.raises(ValueError):
+        validate_options([8], 64, 8, 0)
 
 
 def test_fast_greedy_dpp_matches_bruteforce_and_handles_duplicates():
@@ -80,24 +82,27 @@ def test_fast_greedy_dpp_matches_bruteforce_and_handles_duplicates():
     assert len(set(sel.tolist())) == 3
 
 
-def test_cdpruner_relevance_and_text_normalization():
-    # Tokens 0,1 are identical and aligned with query; tokens 2,3 are orthogonal to query and each other.
+def test_cdpruner_relevance_sign_and_text_normalization():
+    # Token 0 aligned (+1) with query, token 1 opposite (-1) to query.
     vis = torch.tensor(
         [
             [1.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0],
+            [-1.0, 0.0, 0.0],
             [0.0, 1.0, 0.0],
-            [0.0, 0.0, 1.0],
         ],
         dtype=torch.float32,
     )
+    txt = torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32)
+    sel_pos = cdpruner_select_sample(vis, txt, 1, relevance_sign=1)
+    sel_neg = cdpruner_select_sample(vis, txt, 1, relevance_sign=-1)
+    assert sel_pos.tolist() == [0]
+    assert sel_neg.tolist() == [1]
+
     # Text token 1 has huge magnitude in [0, 1, 0], token 0 is [1, 0, 0]:
     # normalizing each text token first gives equal weight to [1,0,0] and [0,1,0].
-    txt = torch.tensor([[1.0, 0.0, 0.0], [0.0, 100.0, 0.0]], dtype=torch.float32)
-    sel = cdpruner_select_sample(vis, txt, 2)
-    # Must include one from {0,1} and token 2 (or 3), never duplicate [0, 1].
+    txt2 = torch.tensor([[1.0, 0.0, 0.0], [0.0, 100.0, 0.0]], dtype=torch.float32)
+    sel = cdpruner_select_sample(vis, txt2, 2)
     assert len(set(sel.tolist())) == 2
-    assert not (0 in sel.tolist() and 1 in sel.tolist())
 
 
 class _TinyLayer(nn.Module):
@@ -174,6 +179,7 @@ def test_end_to_end_selection_execution_and_reporting(tmp_path):
         count=4,
         k=8,
         batch_size=2,
+        relevance_sign=-1,
         generation=GENERATION,
         mapping=identity(rows),
         execution=execution_identity(),
@@ -182,7 +188,7 @@ def test_end_to_end_selection_execution_and_reporting(tmp_path):
     atomic_json(root / 'requested.json', dict(layers=['pre_llm', 1], mode='measure'))
     cache = [np.ones((6, 256, 2048), dtype=np.float16) * (i + 1) for i in range(4)]
 
-    def fake_select(model, batch, features, layer, k):
+    def fake_select(model, batch, features, layer, k, relevance_sign=-1):
         return np.tile(np.arange(k, dtype=np.uint16), (len(batch), 1))
 
     def fake_gen(model, tokenizer, batch, features):
@@ -221,3 +227,4 @@ def test_notebook_matches_builder():
     assert nb == make_notebook()
     cell2 = ''.join(nb['cells'][2]['source'])
     assert "['pre_llm', 8, 15, 16, 17]" in cell2
+    assert 'RELEVANCE_SIGN = -1' in cell2

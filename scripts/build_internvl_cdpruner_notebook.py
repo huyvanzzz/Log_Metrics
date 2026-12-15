@@ -54,6 +54,7 @@ Report from completed results: Cells 1, 2 (`RUN_MODE='report'`), 6, 7, 8.
         PREPARED_INPUT = ''
         LAYER_IDS = ['pre_llm', 8, 15, 16, 17]  # 'pre_llm' (or -1) and/or 0-23
         TOP_K = 64
+        RELEVANCE_SIGN = -1  # -1 for -cos(h_v, h_q), 1 for +cos(h_v, h_q)
         BATCH_SIZE = 8
         RUN_MODE = 'auto'  # auto / measure / resume / report
         OUTPUT = OUTPUT_ROOT
@@ -68,9 +69,9 @@ Report from completed results: Cells 1, 2 (`RUN_MODE='report'`), 6, 7, 8.
             except Exception:
                 pass
         from internvl_cdpruner.runtime import resolve_mode
-        MODE = resolve_mode(OUTPUT, RUN_MODE, LAYER_IDS, TOP_K, BATCH_SIZE)
+        MODE = resolve_mode(OUTPUT, RUN_MODE, LAYER_IDS, TOP_K, BATCH_SIZE, RELEVANCE_SIGN)
         RUN_CONFIG = OUTPUT / 'run.json'
-        print(dict(mode=MODE, layers=LAYER_IDS, top_k=TOP_K, batch_per_gpu=BATCH_SIZE, output=str(OUTPUT)))
+        print(dict(mode=MODE, layers=LAYER_IDS, top_k=TOP_K, relevance_sign=RELEVANCE_SIGN, batch_per_gpu=BATCH_SIZE, output=str(OUTPUT)))
         ''',
         '''
         # 3. Validate cache, resolve merged model, prepare native prompts.
@@ -81,6 +82,7 @@ Report from completed results: Cells 1, 2 (`RUN_MODE='report'`), 6, 7, 8.
                 layer_ids=LAYER_IDS,
                 top_k=TOP_K,
                 batch_size=BATCH_SIZE,
+                relevance_sign=RELEVANCE_SIGN,
                 projected_cache_input=PROJECTED_CACHE_INPUT,
                 merged_model_input=MERGED_MODEL_INPUT,
                 adapter_repo=ADAPTER_REPO,

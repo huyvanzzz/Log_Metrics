@@ -6,7 +6,7 @@ import time
 import numpy as np
 from internvl_benchmark.store import atomic_json, digest, identity, read_json
 from .cdpruner import select_batch
-from .config import VISUAL, config_name, normalize_layer
+from .config import DEFAULT_RELEVANCE_SIGN, VISUAL, config_name, normalize_layer
 
 
 def save_cdpruner_selection(root, run, layer, rows, model, cache, *, select_fn=None, progress=lambda **k: None):
@@ -15,6 +15,7 @@ def save_cdpruner_selection(root, run, layer, rows, model, cache, *, select_fn=N
     exp = run['experiment']
     k = exp['k']
     batch_size = exp['batch_size']
+    relevance_sign = exp.get('relevance_sign', DEFAULT_RELEVANCE_SIGN)
     folder = Path(root) / 'configs' / config_name(layer, k)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / 'selection.npy'
@@ -22,6 +23,7 @@ def save_cdpruner_selection(root, run, layer, rows, model, cache, *, select_fn=N
     policy = dict(
         layer=layer,
         k=k,
+        relevance_sign=relevance_sign,
         mapping=exp['mapping'],
         method='cdpruner_conditional_diversity_dpp_v1',
     )
@@ -45,7 +47,7 @@ def save_cdpruner_selection(root, run, layer, rows, model, cache, *, select_fn=N
                 for a in features
             ):
                 raise ValueError('Invalid projected cache batch')
-            selected = select_fn(model, batch, features, layer, k)
+            selected = select_fn(model, batch, features, layer, k, relevance_sign=relevance_sign)
             if selected.shape != (len(batch), k):
                 raise ValueError(f'Unexpected selection shape: {selected.shape}')
             out[start:start + len(batch)] = selected

@@ -190,6 +190,7 @@ def run_worker(root, rank, attempt):
                 exp['k'],
                 exp['batch_size'],
                 assigned[0],
+                relevance_sign=exp.get('relevance_sign', -1),
                 progress=lambda detail: update(stage='preflight', detail=detail),
             )
             atomic_json(root / 'attempts' / attempt / f'preflight{rank}.json', report)
