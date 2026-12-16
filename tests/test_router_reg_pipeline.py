@@ -193,6 +193,10 @@ def test_notebook_is_reproducible_single_and_output_free():
                   'accept_cache_difference=ACCEPT_CACHE_DIFFERENCE', 'test_cache_input=TEST_CACHE_INPUT', 'internvl_router_reg_outputs'):
         assert token in code, token
     assert 'internvl_router.runtime' not in code and 'confusion' not in code            # nothing of the classification controller
+    intro = ''.join(notebook['cells'][0]['source'])
+    assert 'layer-17' in intro and 'index 17' in intro and 'layer-17' in code.lower().replace('layer 17', 'layer-17')
+    names = code.lower().replace('internvl_sum24', '').replace('internvl-sum24-processes', '')
+    assert 'sum24' not in names and 'Sum24' not in intro      # only the benchmark-tool package and the shared process registry keep the name
     assert 'make_bundle' in cells[-1] and 'make_bundle' not in '\n'.join(cells[:-1])
     assert code.count('PROJECTED_CACHE_INPUT =') == 1 and code.count('TEST_CACHE_INPUT =') == 1 and code.count('TARGET_MEAN_K =') == 1
 

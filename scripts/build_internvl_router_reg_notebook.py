@@ -27,12 +27,14 @@ def setup():
 INTRO = """# InternVL after LoRA: regression token-budget router (soft-BCE vs MSE), mean K = 64
 
 One notebook: prepare -> train both regressors (GPU0 soft-BCE, GPU1 MSE, in parallel) -> offline evaluation
--> one K per official test question -> Top-K by the Sum24 ranking -> benchmark of all 16,817 questions
+-> one K per official test question -> Top-K by the layer-17 last-query ranking -> benchmark of all 16,817 questions
 (GPU0 soft-BCE config, GPU1 MSE config) -> report with FLOPs -> one ZIP with results and checkpoints.
 
 Enable **Internet + T4 x2** and push `internvl2-5-2b-benchmark` **with the `router/` and `internvl_router_reg/` folders committed** before Cell 1.
-Attach the same inputs as the classification router notebook: the **all-splits projected cache** and the last-prompt-query
-attention export used by Sum24. The export must have been measured on that cache; if not, Cell 3 stops.
+Attach the **all-splits projected cache** and the complete 24-layer last-prompt-query attention export. The export must have
+been measured on that cache; if not, Cell 3 stops. The labels in `router/router_nll.json` were measured with the visual tokens
+ranked by the **layer-17 last-query attention** (index 17 of 0..23), so the benchmark keeps exactly those tokens: Cell 3 stores
+that slice of the export (no 24-layer sum anywhere) and stops if the label manifest is not a layer-17 label set.
 
 The router predicts the 7-point degradation curve d_k = 1 - min(exp(-dNLL_k), 1) for K = 8..512 (sigmoid output). The K of each
 question is argmax_k [(1 - d_k) - lambda * TFLOPs_i(K)], with the real prefill FLOPs of that question. lambda is calibrated by
@@ -47,9 +49,9 @@ def make_notebook():
     codes = [setup(), """
         # 2. Configuration. Artifact paths must point to unpacked directories.
         ROUTER_NLL = SOURCE/'router'/'router_nll.json'   # from the pulled branch
-        PROMPT_ATTENTION_INPUT = ''   # last-prompt-query attention export (Sum24 input)
+        PROMPT_ATTENTION_INPUT = ''   # complete 24-layer last-prompt-query attention export (layer 17 is used)
         PROJECTED_CACHE_INPUT = ''    # all-splits projected cache. Set explicitly when TEST_CACHE_INPUT is also mounted
-        TEST_CACHE_INPUT = ''         # test-only cache the Sum24 export was measured on (compared with the all-splits cache when set)
+        TEST_CACHE_INPUT = ''         # test-only cache the attention export was measured on (compared with the all-splits cache when set)
         MERGED_MODEL_INPUT = ''       # merged post-LoRA model (empty = reuse/create under OUTPUT)
         BASE_INPUT = ''
         PREPARED_INPUT = ''           # folder with train/val/test.jsonl (empty = pinned HF download)
@@ -81,6 +83,7 @@ def make_notebook():
                    bench_batch=BENCH_BATCH, mode=RUN_MODE))
     """, """
         # 3. Prepare. The cache/export identity check runs first and stops with a clear message on mismatch.
+        # It also stores the layer-17 ranking (OUTPUT/prompt) and checks that router/manifest.json is a layer-17 label set.
         from internvl_router_reg.runtime import prepare
         RUN_CONFIG = prepare(OUTPUT, target_mean_k=TARGET_MEAN_K, router_nll=ROUTER_NLL, prompt_attention_input=PROMPT_ATTENTION_INPUT,
             projected_cache_input=PROJECTED_CACHE_INPUT, merged_model_input=MERGED_MODEL_INPUT, base_input=BASE_INPUT,
@@ -95,7 +98,7 @@ def make_notebook():
         from internvl_router_reg.runtime import launch_train, wait_train, finalize_train, offline_report
         print(launch_train(RUN_CONFIG))
     """, """
-        # 5. Train wait (rerun to reconnect), build the ragged Sum24 selection, offline report.
+        # 5. Train wait (rerun to reconnect), build the ragged layer-17 selection, offline report.
         wait_train(RUN_CONFIG)
         print(finalize_train(RUN_CONFIG))
         import pandas as pd

@@ -1,11 +1,12 @@
 """Notebook-facing controller API: prepare, train (2 GPUs), build selection, benchmark (2 GPUs), report, bundle."""
 from pathlib import Path
 from internvl_benchmark.store import atomic_json, identity, read_json
-from internvl_router import prepare as base_prepare
 from internvl_router import stage
 from internvl_router.config import TEST_COUNT
 from internvl_router.state import read_run
 from .config import LOSSES, OUTPUTS, RANK, SCHEMA, TARGET_MEAN_K, validate_target_mean_k
+from .layer import LAYER, QUERY, SELECTION, LayerReader
+from . import prepare as reg_prepare
 from .state import execution_identity, read_reg_run
 
 TRAIN_MODULE = 'internvl_router_reg.train_worker'
@@ -18,14 +19,15 @@ def _root(path):
 
 
 def prepare(output, *, target_mean_k=TARGET_MEAN_K, **options):
-    """Shared preparation (`internvl_router.prepare.prepare`, every option passes through), then the regression run identity."""
+    """Preparation (`internvl_router_reg.prepare.prepare`, every option passes through), then the regression run identity."""
     target = validate_target_mean_k(target_mean_k)
-    base_path = base_prepare.prepare(output, **options)
+    base_path = reg_prepare.prepare(output, **options)
     root = Path(base_path).resolve().parent
     base = read_run(root)
     policy = dict(recipe=base['policy']['recipe'], target_mean_k=target, losses=list(LOSSES), outputs=OUTPUTS,
                   bench_batch=base['policy']['bench_batch'], test_count=base['policy']['test_count'], cells=base['policy']['cells'],
                   target='d_k = 1 - min(exp(-dNLL_k), 1) for K = 8..512', selection='argmax_k (1 - d_hat_k) - lambda * llm_prefill_tflops_k',
+                  ranking=dict(layer=LAYER, query=QUERY, method=SELECTION),
                   lambda_calibration='bisection on the official-test predictions (no labels) to reach the target mean K',
                   checkpoint='lowest (val_mse, val_loss)')
     execution = {s: execution_identity(s) for s in ('train', 'benchmark')}
@@ -35,7 +37,7 @@ def prepare(output, *, target_mean_k=TARGET_MEAN_K, **options):
                identities=dict(dataset=dataset,
                                train={l: identity(dict(shared, loss=l, execution=execution['train'])) for l in LOSSES},
                                benchmark={l: identity(dict(shared, config=l, prompt=base['source']['prompt'], source=base['source']['measurement'],
-                                                           execution=execution['benchmark'], selection='stable_global_prefix_v1')) for l in LOSSES}),
+                                                           execution=execution['benchmark'], selection=SELECTION)) for l in LOSSES}),
                files=dict(base['files']))
     run['fingerprint'] = identity(run)
     target_file = root / 'reg_run.json'
@@ -77,16 +79,15 @@ def wait_train(path):
 
 
 def finalize_train(path):
-    """Once both losses finished: write the ragged selection (stable Sum24 order + K per row) once."""
+    """Once both losses finished: write the ragged selection (stable layer-17 last-query order + K per row) once."""
     import numpy as np
-    from internvl_sum24.data import SumReader
     from internvl_router.selection import build_selection
     root = _root(path)
     run = read_reg_run(root)
     if _pending_train(root, run):
         raise ValueError('Training is incomplete for at least one loss')
     classes = {l: np.load(root / 'train' / l / 'official_classes.npy') for l in LOSSES}
-    return build_selection(root, SumReader(root / 'prompt'), classes, loss_names=LOSSES, fingerprint=run['fingerprint'])
+    return build_selection(root, LayerReader(root / 'prompt'), classes, loss_names=LOSSES, fingerprint=run['fingerprint'])
 
 
 def _pending_benchmark(root, run):
