@@ -4,7 +4,8 @@ from internvl_benchmark.store import atomic_json, identity, read_json
 from internvl_router import stage
 from internvl_router.config import TEST_COUNT
 from internvl_router.state import read_run
-from .config import LOSSES, OUTPUTS, RANK, SCHEMA, TARGET_MEAN_K, validate_target_mean_k
+from .config import (LOSSES, OUTPUTS, RANK, ROUTER_POOLS, SCHEMA, TARGET_MEAN_K, WEIGHT_ALPHA, eval_batch, micro_batch, validate_router_pools,
+                     validate_target_mean_k, validate_weight_alpha, variant)
 from .layer import LAYER, QUERY, SELECTION, LayerReader
 from . import prepare as reg_prepare
 from .state import execution_identity, read_reg_run
@@ -18,24 +19,37 @@ def _root(path):
     return (path.parent if path.name in ('run.json', 'reg_run.json') else path).resolve()
 
 
-def prepare(output, *, target_mean_k=TARGET_MEAN_K, **options):
-    """Preparation (`internvl_router_reg.prepare.prepare`, every option passes through), then the regression run identity."""
+def prepare(output, *, target_mean_k=TARGET_MEAN_K, weight_alpha=WEIGHT_ALPHA, router_pools=ROUTER_POOLS, **options):
+    """Preparation (`internvl_router_reg.prepare.prepare`, every option passes through), then the regression run identity.
+
+    `weight_alpha`: loss weights w = 1 + alpha*d (0 = unweighted). `router_pools`: router input pools to train per loss, the
+    prepared POOL first, optionally 1 (read from the cache); each loss benchmarks the pool with the lowest weighted val MSE."""
     target = validate_target_mean_k(target_mean_k)
+    alpha = validate_weight_alpha(weight_alpha)
+    prepared_pool = options.get('pool', reg_prepare.DEFAULTS['pool'])
+    pools = validate_router_pools(router_pools, prepared_pool)
     base_path = reg_prepare.prepare(output, **options)
     root = Path(base_path).resolve().parent
     base = read_run(root)
+    if base['policy']['pool'] != prepared_pool:
+        raise ValueError('Prepared POOL differs from the requested one')
     policy = dict(recipe=base['policy']['recipe'], target_mean_k=target, losses=list(LOSSES), outputs=OUTPUTS,
                   bench_batch=base['policy']['bench_batch'], test_count=base['policy']['test_count'], cells=base['policy']['cells'],
                   target='d_k = 1 - min(exp(-dNLL_k), 1) for K = 8..512', selection='argmax_k (1 - d_hat_k) - lambda * llm_prefill_tflops_k',
                   ranking=dict(layer=LAYER, query=QUERY, method=SELECTION),
                   lambda_calibration='bisection on the official-test predictions (no labels) to reach the target mean K',
-                  checkpoint='lowest (val_mse, val_loss)')
+                  pool=base['policy']['pool'], pools=list(pools), weight_alpha=alpha, weight='w = 1 + alpha * d per (row, K); loss = mean(w * l)',
+                  micro_batch={str(p): micro_batch(p, base['policy']['recipe']['batch_size']) for p in pools},
+                  eval_batch={str(p): eval_batch(p) for p in pools},
+                  checkpoint='lowest (val_wmse, val_wloss), weighted by w (alpha 0: (val_mse, val_loss))',
+                  pool_selection='per loss: lowest val_wmse of the best checkpoint; ties keep the earlier pool in pools')
     execution = {s: execution_identity(s) for s in ('train', 'benchmark')}
     dataset = base['identities']['dataset']
     shared = dict(dataset=dataset, policy=policy)
     run = dict(schema=SCHEMA, policy=policy, base_fingerprint=base['fingerprint'], execution=execution,
                identities=dict(dataset=dataset,
-                               train={l: identity(dict(shared, loss=l, execution=execution['train'])) for l in LOSSES},
+                               train={variant(l, p): identity(dict(shared, loss=l, pool=p, execution=execution['train']))
+                                      for l in LOSSES for p in pools},
                                benchmark={l: identity(dict(shared, config=l, prompt=base['source']['prompt'], source=base['source']['measurement'],
                                                            execution=execution['benchmark'], selection=SELECTION)) for l in LOSSES}),
                files=dict(base['files']))
@@ -69,7 +83,7 @@ def wait_train(path):
     recipe = run['policy']['recipe']
     from internvl_router.data import load_dataset
     rows = int((load_dataset(root / 'prepared', verify=False)['arrays']['split'] == 0).sum())
-    steps = -(-rows // recipe['batch_size']) * recipe['epochs']
+    steps = -(-rows // recipe['batch_size']) * recipe['epochs'] * len(run['policy']['pools'])
     active = root / 'stages' / 'train' / 'active.json'
     if not active.exists():
         return
@@ -79,15 +93,38 @@ def wait_train(path):
 
 
 def finalize_train(path):
-    """Once both losses finished: write the ragged selection (stable layer-17 last-query order + K per row) once."""
+    """Once every variant finished: pick each loss's pool winner (selection/winners.json), then write the ragged selection
+    (stable layer-17 last-query order + the winner's K per row) once."""
     import numpy as np
     from internvl_router.selection import build_selection
+    from .reporting import variant_folder
     root = _root(path)
     run = read_reg_run(root)
     if _pending_train(root, run):
         raise ValueError('Training is incomplete for at least one loss')
-    classes = {l: np.load(root / 'train' / l / 'official_classes.npy') for l in LOSSES}
+    winners = write_winners(root, run)
+    classes = {l: np.load(variant_folder(root, l, winners[l]['pool']) / 'official_classes.npy') for l in LOSSES}
     return build_selection(root, LayerReader(root / 'prompt'), classes, loss_names=LOSSES, fingerprint=run['fingerprint'])
+
+
+def write_winners(root, run):
+    """selection/winners.json: each loss's pool winner with both candidates' val numbers and the winner's classes checksum.
+    Written once; a later different result stops the run."""
+    from internvl_benchmark.store import digest
+    from .reporting import choose_winners, read_winners, variant_folder
+    root = Path(root)
+    winners = choose_winners(root, run)
+    for loss, w in winners.items():
+        w['classes_sha256'] = digest(variant_folder(root, loss, w['pool']) / 'official_classes.npy')
+    record = dict(fingerprint=run['fingerprint'], rule=run['policy']['pool_selection'], winners=winners)
+    target = root / 'selection' / 'winners.json'
+    if target.exists():
+        if read_json(target) != record:
+            raise ValueError('Pool winners changed after selection; choose a new OUTPUT')
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        atomic_json(target, record)
+    return read_winners(root, run)
 
 
 def _pending_benchmark(root, run):

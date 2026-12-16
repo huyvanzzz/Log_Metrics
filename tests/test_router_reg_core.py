@@ -201,8 +201,8 @@ def mse_evaluate(fn, val, target, loss_name):
         with torch.no_grad():
             logits = model(*fn(val))
         d = torch.from_numpy(target[val])
-        return dict(loss=float(losses.loss_fn(loss_name)(logits, d)), mse=float(((torch.sigmoid(logits) - d) ** 2).mean()),
-                    deg_pct=1.0, gain_pct=0.0, mean_k=64.0)
+        loss, mse = float(losses.loss_fn(loss_name)(logits, d)), float(((torch.sigmoid(logits) - d) ** 2).mean())
+        return dict(loss=loss, mse=mse, wloss=loss, wmse=mse, deg_pct=1.0, gain_pct=0.0, mean_k=64.0)
     return evaluate
 
 
@@ -225,7 +225,7 @@ def test_training_learns_and_writes_checkpoints(tmp_path, loss):
         assert (tmp_path / 'checkpoints' / name).exists()
     lines = (tmp_path / 'training.jsonl').read_text().splitlines()
     assert len(lines) == 8 and json.loads(lines[0])['epoch'] == 1 and {'val_mse', 'val_gain_pct'} <= set(json.loads(lines[0]))
-    assert result['best']['epoch'] == min(result['history'], key=lambda r: (r['val_mse'], r['val_loss']))['epoch']
+    assert result['best']['epoch'] == min(result['history'], key=lambda r: (r['val_wmse'], r['val_wloss']))['epoch']
     assert (tmp_path / 'training_complete.json').exists()
     assert [r['lr'] for r in result['history']][:3] == pytest.approx([3e-3 * .9 ** k for k in (1, 2, 3)])
 
@@ -244,15 +244,17 @@ def test_resume_after_cooperative_stop_is_bit_exact(tmp_path):
     assert full['best'] == resumed['best']
 
 
-def test_best_checkpoint_is_selected_by_validation_mse_then_loss(tmp_path):
-    script = iter([(.5, 1.0), (.3, 2.0), (.3, 1.5), (.4, .1)])
+def test_best_checkpoint_is_selected_by_weighted_validation_mse_then_weighted_loss(tmp_path):
+    # (wmse, wloss, mse, loss): the plain MSE would pick epoch 1; the weighted MSE picks epoch 3 (tie on wmse -> lower wloss)
+    script = iter([(.5, 1.0, .1, .1), (.3, 2.0, .2, .2), (.3, 1.5, .3, .3), (.4, .1, .05, .05)])
 
     def evaluate(model):
-        mse, loss = next(script)
-        return dict(loss=loss, mse=mse, deg_pct=1., gain_pct=0., mean_k=64.)
+        wmse, wloss, mse, loss = next(script)
+        return dict(loss=loss, mse=mse, wloss=wloss, wmse=wmse, deg_pct=1., gain_pct=0., mean_k=64.)
 
     _, result = run_training(tmp_path, recipe=dict(RECIPE, epochs=4), evaluate=evaluate)
-    assert result['best'] == dict(epoch=3, mse=.3, loss=1.5)       # equal MSE -> lower loss wins; later worse epochs ignored
+    assert result['best'] == dict(epoch=3, wmse=.3, wloss=1.5, mse=.3, loss=.3)    # later worse epochs ignored
+    assert store.load(tmp_path / 'checkpoints' / 'best.pt')['metrics'] == dict(wmse=.3, wloss=1.5, mse=.3, loss=.3)
     assert store.load(tmp_path / 'checkpoints' / 'best.pt')['epoch'] == 3
     assert store.load(tmp_path / 'checkpoints' / 'latest.pt')['epochs_done'] == 4
 

@@ -24,11 +24,12 @@ def setup():
     return header
 
 
-INTRO = """# InternVL after LoRA: regression token-budget router (soft-BCE vs MSE), mean K = 64
+INTRO = """# InternVL after LoRA: weighted regression token-budget router (soft-BCE vs MSE, POOL=2 vs POOL=1), mean K = 64
 
-One notebook: prepare -> train both regressors (GPU0 soft-BCE, GPU1 MSE, in parallel) -> offline evaluation
--> one K per official test question -> Top-K by the layer-17 last-query ranking -> benchmark of all 16,817 questions
-(GPU0 soft-BCE config, GPU1 MSE config) -> report with FLOPs -> one ZIP with results and checkpoints.
+One notebook: prepare -> train 4 regressors (GPU0 soft-BCE POOL=2 then POOL=1, GPU1 MSE POOL=2 then POOL=1, in parallel)
+-> offline evaluation -> per loss, the pool with the lowest weighted validation MSE wins -> one K per official test question
+from each winner -> Top-K by the layer-17 last-query ranking -> benchmark of all 16,817 questions (GPU0 soft-BCE winner,
+GPU1 MSE winner) -> report with FLOPs -> one ZIP with results and checkpoints.
 
 Enable **Internet + T4 x2** and push `internvl2-5-2b-benchmark` **with the `router/` and `internvl_router_reg/` folders committed** before Cell 1.
 Attach the **all-splits projected cache** and the complete 24-layer last-prompt-query attention export. The export must have
@@ -40,7 +41,10 @@ The router predicts the 7-point degradation curve d_k = 1 - min(exp(-dNLL_k), 1)
 question is argmax_k [(1 - d_k) - lambda * TFLOPs_i(K)], with the real prefill FLOPs of that question. lambda is calibrated by
 bisection on the 16,817 official-test **predictions only (no labels)** so that the mean K reaches `TARGET_MEAN_K` (64), the same
 token budget as the fixed Top-K 64 benchmark. K is discrete, so the mean K reached is reported (it may differ slightly).
-Recipe: FP32, AdamW 1e-4, wd 0.05, x0.9 per epoch, clip 1, batch 64, 5 epochs, seed 42; best epoch by validation MSE of d.
+Losses are weighted toward heavy degradation: w = 1 + alpha*d per (question, K), alpha = `WEIGHT_ALPHA` (5; 0 = unweighted).
+Recipe: FP32, AdamW 1e-4, wd 0.05, x0.9 per epoch, clip 1, batch 64, 5 epochs, seed 42; best epoch by weighted validation MSE.
+POOL=1 (256 tokens per camera) is read directly from the mounted projected cache (no extra copy in /kaggle/working); it trains
+with micro-batches of 32 accumulated to the same batch of 64. GPU memory and epoch times are printed in the worker logs.
 FLOPs are prefill only, from the router onwards, 2 FLOPs per multiply-add. Rerun a wait cell to reconnect; Cell 9 can be run at any time.
 """
 
@@ -58,7 +62,9 @@ def make_notebook():
         BASELINE_RESULTS_INPUT = ''   # optional: scores.json of earlier base/fixed-K benchmarks
         TARGET_MEAN_K = 64            # lambda is calibrated on the official-test predictions so the mean K reaches this
         TAU = 0.95
-        POOL = 2                      # 16x16 -> 8x8 tokens per camera
+        POOL = 2                      # 16x16 -> 8x8 tokens per camera (prepared pooled features)
+        ROUTER_POOLS = (2, 1)         # router inputs trained per loss: POOL first, then 1 = full 16x16 grid read from the cache
+        WEIGHT_ALPHA = 5              # loss weight w = 1 + alpha * d (0 = unweighted)
         DECODE_THRESHOLD = 0.5
         EPOCHS, TRAIN_BATCH, LR, WEIGHT_DECAY, GAMMA, SEED = 5, 64, 1e-4, 0.05, 0.9, 42
         CHUNK_FRAMES = 8              # contiguous time chunk used by the frame-group split
@@ -79,13 +85,14 @@ def make_notebook():
         import torch
         if torch.cuda.device_count() < 2:
             raise RuntimeError('Two GPUs are required (GPU0 soft-BCE, GPU1 MSE); nothing was reduced.')
-        print(dict(output=str(OUTPUT), target_mean_k=TARGET_MEAN_K, tau=TAU, pool=POOL, epochs=EPOCHS, batch=TRAIN_BATCH,
+        print(dict(output=str(OUTPUT), target_mean_k=TARGET_MEAN_K, tau=TAU, pool=POOL, router_pools=ROUTER_POOLS,
+                   weight_alpha=WEIGHT_ALPHA, epochs=EPOCHS, batch=TRAIN_BATCH,
                    bench_batch=BENCH_BATCH, mode=RUN_MODE))
     """, """
         # 3. Prepare. The cache/export identity check runs first and stops with a clear message on mismatch.
         # It also stores the layer-17 ranking (OUTPUT/prompt) and checks that router/manifest.json is a layer-17 label set.
         from internvl_router_reg.runtime import prepare
-        RUN_CONFIG = prepare(OUTPUT, target_mean_k=TARGET_MEAN_K, router_nll=ROUTER_NLL, prompt_attention_input=PROMPT_ATTENTION_INPUT,
+        RUN_CONFIG = prepare(OUTPUT, target_mean_k=TARGET_MEAN_K, weight_alpha=WEIGHT_ALPHA, router_pools=ROUTER_POOLS, router_nll=ROUTER_NLL, prompt_attention_input=PROMPT_ATTENTION_INPUT,
             projected_cache_input=PROJECTED_CACHE_INPUT, merged_model_input=MERGED_MODEL_INPUT, base_input=BASE_INPUT,
             prepared_input=PREPARED_INPUT, tau=TAU, pool=POOL, decode_threshold=DECODE_THRESHOLD,
             recipe=dict(epochs=EPOCHS, batch_size=TRAIN_BATCH, lr=LR, weight_decay=WEIGHT_DECAY, gamma=GAMMA, seed=SEED),
@@ -94,20 +101,24 @@ def make_notebook():
         import json
         print(json.dumps(json.loads((OUTPUT/'prepare_report.json').read_text()), indent=1)[:6000])
     """, """
-        # 4. Train launch: GPU0 soft-BCE, GPU1 MSE (same recipe, 1 seed each).
+        # 4. Train launch: GPU0 soft-BCE, GPU1 MSE; each GPU trains every pool of ROUTER_POOLS in turn (same recipe, 1 seed).
         from internvl_router_reg.runtime import launch_train, wait_train, finalize_train, offline_report
         print(launch_train(RUN_CONFIG))
     """, """
-        # 5. Train wait (rerun to reconnect), build the ragged layer-17 selection, offline report.
+        # 5. Train wait (rerun to reconnect), pick each loss's pool winner (lowest weighted val MSE), build the ragged layer-17
+        # selection from the winners, offline report of all variants.
         wait_train(RUN_CONFIG)
         print(finalize_train(RUN_CONFIG))
+        import json
         import pandas as pd
         from IPython.display import Image, display
+        winners = json.loads((OUTPUT/'selection'/'winners.json').read_text())['winners']
+        display(pd.DataFrame([dict(loss=l, **c, winner=c['pool'] == w['pool']) for l, w in winners.items() for c in w['candidates']]))
         display(pd.DataFrame(offline_report(RUN_CONFIG)))
         for name in ('curves', 'pareto'):
             display(Image(str(OUTPUT/'report'/(name+'.png'))))
     """, """
-        # 6. Benchmark launch: GPU0 soft-BCE config, GPU1 MSE config; each runs all 16,817 official test questions.
+        # 6. Benchmark launch: GPU0 soft-BCE winner, GPU1 MSE winner; each runs all 16,817 official test questions.
         from internvl_router_reg.runtime import launch_benchmark, wait_benchmark, benchmark_report
         print(launch_benchmark(RUN_CONFIG))
     """, """
@@ -122,7 +133,7 @@ def make_notebook():
         display(pd.DataFrame([{k: v for k, v in r.items() if not isinstance(v, (dict, list))} for r in scores]))
         display(Image(str(OUTPUT/'report'/'k_histogram.png')))
     """, """
-        # 9. ZIP results and checkpoints (best/latest of both losses). Safe to run at any time.
+        # 9. ZIP results and checkpoints (best/latest of every variant). Safe to run at any time.
         from internvl_router.bundle import make_bundle
         from IPython.display import FileLink, display
         archive = make_bundle(OUTPUT)

@@ -150,7 +150,7 @@ def test_finalize_train_writes_the_layer_17_selection_for_both_regressors(tmp_pa
     assert order.shape == (N_TEST, 1536) and np.array_equal(order[2], np.argsort(-small.array[2, 17, :], kind='stable'))
     assert receipt['policy']['fingerprint'] == run['fingerprint'] and receipt['policy']['losses'] == list(LOSSES)
     for loss in LOSSES:
-        classes = np.load(tmp_path / 'train' / loss / 'official_classes.npy')
+        classes = np.load(tmp_path / 'train' / f'{loss}_pool2' / 'official_classes.npy')
         assert np.array_equal(np.load(tmp_path / 'selection' / f'k_{loss}.npy'), np.asarray(K_VALUES)[classes])
     assert runtime.finalize_train(tmp_path) == receipt                            # idempotent
 
@@ -227,7 +227,8 @@ def stub_base_prepare(calls):
         root = Path(output)
         root.mkdir(parents=True, exist_ok=True)
         atomic_jsonl(root / 'inputs.jsonl', [dict(sample_id='test-0')])
-        run = dict(schema=base_config.SCHEMA, policy=dict(recipe=dict(epochs=5), bench_batch=8, test_count=16817, cells=64),
+        run = dict(schema=base_config.SCHEMA, policy=dict(recipe=dict(epochs=5, batch_size=64), bench_batch=8, test_count=16817, cells=64,
+                                                          pool=2),
                    source=dict(measurement=dict(cache='c'), prompt='layer-fp'), identities=dict(dataset='ds'),
                    files={'inputs.jsonl': digest(root / 'inputs.jsonl')})
         run['fingerprint'] = identity(run)
@@ -247,7 +248,8 @@ def test_runtime_prepare_writes_a_layer_17_regression_run(tmp_path, monkeypatch)
     run = read_reg_run(tmp_path)
     assert run['policy']['target_mean_k'] == 64.0 and run['policy']['losses'] == ['soft_bce', 'mse']
     assert run['policy']['ranking'] == dict(layer=17, query=layer.QUERY, method=layer.SELECTION)
-    assert set(run['identities']['train']) == set(run['identities']['benchmark']) == {'soft_bce', 'mse'}
+    assert set(run['identities']['benchmark']) == {'soft_bce', 'mse'} and set(run['identities']['train']) == {'soft_bce_pool2', 'mse_pool2'}
+    assert run['policy']['weight_alpha'] == 0.0 and run['policy']['pools'] == [2] and run['policy']['micro_batch'] == {'2': 64}
     assert not any(name in json.dumps(run) for name in ('corn', 'ordinal'))
     assert runtime.prepare(tmp_path, target_mean_k=64) == path                    # same inputs: identical run, nothing rewritten
     with pytest.raises(ValueError, match='identity changed'):
