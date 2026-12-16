@@ -9,6 +9,7 @@ CAMERAS = 6
 VISUAL = CAMERAS * TOKENS_PER_CAM  # 1536
 PRIORTR_EPS = 1e-10
 CONFIG_NAMES = ('L17_no_bias', 'L16_plus_bias')
+CORE_REGISTER_CELLS = ((0, 15), (15, 0), (15, 1), (15, 6), (15, 15))
 
 
 def compute_priortr_s_last(
@@ -38,6 +39,14 @@ def build_bias_mask() -> np.ndarray:
     cam = np.zeros((GRID, GRID), dtype=bool)
     cam[0, 15] = True
     cam[15, :] = True
+    return np.tile(cam.reshape(-1), CAMERAS)
+
+
+def build_core_register_mask() -> np.ndarray:
+    """Boolean mask (1536,): True at the 5 core register cells per camera (30 total)."""
+    cam = np.zeros((GRID, GRID), dtype=bool)
+    for r, c in CORE_REGISTER_CELLS:
+        cam[r, c] = True
     return np.tile(cam.reshape(-1), CAMERAS)
 
 

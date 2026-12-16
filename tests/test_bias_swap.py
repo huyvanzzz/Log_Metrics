@@ -219,5 +219,33 @@ def test_compute_priortr_s_last_and_sharded_single_config_pipeline(tmp_path):
     assert 'prepare_priortr_l15_bias_run' in src
     assert 'PRIORTR_EXPORT_INPUT' in src
     assert 'RUN_PREFLIGHT = True' in src
+    assert 'core_register_30' in src
+
+
+def test_core_register_mask_has_exact_30_positions_and_swap_behavior():
+    from internvl_bias_swap.selection import CORE_REGISTER_CELLS, build_core_register_mask
+
+    mask = build_core_register_mask()
+    assert mask.shape == (1536,) and mask.dtype == bool
+    assert int(mask.sum()) == 30
+    expected_local = {r * 16 + c for r, c in CORE_REGISTER_CELLS}
+    assert expected_local == {15, 240, 241, 246, 255}
+    for cam in range(6):
+        base = cam * 256
+        cam_idx = {i for i in range(256) if mask[base + i]}
+        assert cam_idx == expected_local
+
+    # Non-core row-15 token (e.g. 242 = (15, 2)) must NOT be treated as bias
+    s15 = np.full((1, 1536), 1e-4, dtype=np.float32)
+    s17 = np.full((1, 1536), 1e-4, dtype=np.float32)
+    s17[0, [15, 246, 242, 1, 2, 3, 4, 5]] = [0.9, 0.8, 0.75, 0.7, 0.6, 0.5, 0.4, 0.3]
+    s15[0, [20, 21, 22, 23, 24, 25, 26, 27]] = [0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1]
+    _, sel_plus, stats = compute_paired_swap_selections(s15, s17, k=8, bias_mask=mask)
+    assert stats['bias_positions_total'] == 30
+    assert stats['bias_positions_per_cam'] == 5
+    # Only 2 core tokens (15 and 246) should be injected, NOT 242
+    assert sel_plus[0].tolist() == [15, 20, 21, 22, 23, 24, 25, 246]
+    assert 242 not in sel_plus[0].tolist()
+
 
 
