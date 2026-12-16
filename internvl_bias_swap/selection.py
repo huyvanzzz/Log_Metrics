@@ -138,3 +138,72 @@ def compute_paired_swap_selections(
         'pct_l16_already_ge_l17': round(float((b16_counts >= m17_counts).mean() * 100.0), 2),
     }
     return out_l17, out_l16, stats
+
+
+def compute_self_ranked_bias_quota_selection(
+    scores_target: np.ndarray,
+    scores_quota_ref: np.ndarray,
+    *,
+    k: int = 64,
+    bias_mask: np.ndarray | None = None,
+) -> tuple[np.ndarray, dict]:
+    """Use scores_quota_ref (L17) ONLY for per-sample bias quota m_ref; rank BOTH bias & non-bias tokens by scores_target (L15)."""
+    s_tgt = np.asarray(scores_target, dtype=np.float32)
+    s_ref = np.asarray(scores_quota_ref, dtype=np.float32)
+    if s_tgt.ndim != 2 or s_tgt.shape != s_ref.shape or s_tgt.shape[1] != VISUAL:
+        raise ValueError(f'Expected matching (N, {VISUAL}) arrays, got {s_tgt.shape} and {s_ref.shape}')
+    if not np.isfinite(s_tgt).all() or not np.isfinite(s_ref).all():
+        raise ValueError('Non-finite attention scores')
+
+    bmask = build_bias_mask() if bias_mask is None else np.asarray(bias_mask, dtype=bool)
+    if bmask.shape != (VISUAL,):
+        raise ValueError(f'bias_mask must have shape ({VISUAL},)')
+    n_non_bias = int((~bmask).sum())
+    if not (1 <= k <= n_non_bias):
+        raise ValueError(f'k={k} out of valid range [1, {n_non_bias}]')
+
+    n = s_tgt.shape[0]
+    out = np.empty((n, k), dtype=np.uint16)
+    m_ref_counts = np.zeros(n, dtype=np.int32)
+    b_tgt_counts = np.zeros(n, dtype=np.int32)
+    added_counts = np.zeros(n, dtype=np.int32)
+
+    order_ref = np.argsort(-s_ref, axis=1, kind='stable')
+    order_tgt = np.argsort(-s_tgt, axis=1, kind='stable')
+
+    for i in range(n):
+        m_ref = int(bmask[order_ref[i, :k]].sum())
+        m_ref_counts[i] = m_ref
+
+        ord_tgt = order_tgt[i]
+        top_tgt = ord_tgt[:k]
+        b_tgt = int(bmask[top_tgt].sum())
+        b_tgt_counts[i] = b_tgt
+
+        if b_tgt >= m_ref:
+            out[i] = np.sort(top_tgt).astype(np.uint16)
+            continue
+
+        added_counts[i] = m_ref - b_tgt
+        is_bias_ord = bmask[ord_tgt]
+        top_bias_tgt = ord_tgt[is_bias_ord][:m_ref]
+        top_non_bias_tgt = ord_tgt[~is_bias_ord][:k - m_ref]
+        merged = np.concatenate([top_bias_tgt, top_non_bias_tgt])
+        if len(merged) != k or len(np.unique(merged)) != k:
+            raise RuntimeError(f'Invalid merged selection at row {i}')
+        out[i] = np.sort(merged).astype(np.uint16)
+
+    stats = {
+        'count': int(n),
+        'k': int(k),
+        'bias_positions_total': int(bmask.sum()),
+        'bias_positions_per_cam': int(bmask.sum() // CAMERAS),
+        'bias_ranker': 'self (L15_priortr_s_last)',
+        'quota_source': 'L17_last count m_17 only',
+        'mean_l17_bias_quota': round(float(m_ref_counts.mean()), 3),
+        'mean_l15_bias_original': round(float(b_tgt_counts.mean()), 3),
+        'mean_bias_added_from_l15': round(float(added_counts.mean()), 3),
+        'pct_l15_modified': round(float((added_counts > 0).mean() * 100.0), 2),
+        'pct_l15_already_ge_l17': round(float((b_tgt_counts >= m_ref_counts).mean() * 100.0), 2),
+    }
+    return out, stats

@@ -219,7 +219,7 @@ def test_compute_priortr_s_last_and_sharded_single_config_pipeline(tmp_path):
     assert 'prepare_priortr_l15_bias_run' in src
     assert 'PRIORTR_EXPORT_INPUT' in src
     assert 'RUN_PREFLIGHT = True' in src
-    assert 'core_register_30' in src
+    assert 'row15_102_self_l15_ranked' in src
 
 
 def test_core_register_mask_has_exact_30_positions_and_swap_behavior():
@@ -246,6 +246,43 @@ def test_core_register_mask_has_exact_30_positions_and_swap_behavior():
     # Only 2 core tokens (15 and 246) should be injected, NOT 242
     assert sel_plus[0].tolist() == [15, 20, 21, 22, 23, 24, 25, 246]
     assert 242 not in sel_plus[0].tolist()
+
+
+def test_self_ranked_bias_quota_uses_l17_only_for_count_and_ranks_by_l15():
+    from internvl_bias_swap.selection import compute_self_ranked_bias_quota_selection
+
+    mask = build_bias_mask()
+    k = 8
+    s15 = np.full((2, 1536), -1.0, dtype=np.float32)
+    s17 = np.full((2, 1536), 1e-4, dtype=np.float32)
+
+    # Row 0: L17 Top-8 has 3 bias tokens (15, 255, 240) -> m_17 = 3.
+    # L15 Top-8 has only 1 bias token (241=0.85) + 7 non-bias (20..26, where 25, 26 are lowest).
+    # Outside L15 Top-8, L15 ranks bias tokens 242 (0.05) and 243 (0.04) HIGHER than L17's (15, 255, 240).
+    # Must pick L15's top-3 bias [241, 242, 243] + L15's top-5 non-bias [20..24], NOT L17's [15, 255, 240]!
+    s17[0, [15, 255, 240]] = [0.9, 0.8, 0.7]
+    s17[0, [1, 2, 3, 4, 5]] = [0.6, 0.5, 0.4, 0.3, 0.2]
+
+    s15[0, 241] = 0.85
+    s15[0, [20, 21, 22, 23, 24, 25, 26]] = [0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2]
+    s15[0, [242, 243]] = [0.05, 0.04]
+    s15[0, [15, 255, 240]] = [-0.5, -0.6, -0.7]
+
+    # Row 1: L15 already has b_15=2 >= m_17=1 -> must stay unchanged
+    s17[1, 15] = 0.9
+    s17[1, [1, 2, 3, 4, 5, 6, 7]] = [0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2]
+    s15[1, [244, 245]] = [0.9, 0.8]
+    s15[1, [30, 31, 32, 33, 34, 35]] = [0.7, 0.6, 0.5, 0.4, 0.3, 0.2]
+
+    sel, stats = compute_self_ranked_bias_quota_selection(s15, s17, k=k, bias_mask=mask)
+    assert sel[0].tolist() == [20, 21, 22, 23, 24, 241, 242, 243]
+    assert int(mask[sel[0]].sum()) == 3
+    assert 15 not in sel[0].tolist() and 255 not in sel[0].tolist() and 240 not in sel[0].tolist()
+    assert sel[1].tolist() == [30, 31, 32, 33, 34, 35, 244, 245]
+    assert stats['bias_positions_total'] == 102
+    assert stats['mean_l17_bias_quota'] == 2.0
+    assert stats['mean_bias_added_from_l15'] == 1.0
+    assert stats['pct_l15_already_ge_l17'] == 50.0
 
 
 
