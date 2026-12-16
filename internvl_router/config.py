@@ -21,7 +21,7 @@ TEST_COUNT = 16817
 
 # router/router_nll.json: the targets table measured on the pinned LoRA model.
 # sha256 of router/router_nll.json with line endings normalised to LF (identical for the Windows CRLF file and the git blob)
-ROUTER_NLL_SHA256 = 'a02febe4026f9e5cc67c2b6af4b3efffdd579c3315e40d8eddc8319073d8ab45'
+ROUTER_NLL_SHA256 = 'f42fe1da02971f0d5ddd873c39914ca200c8a8721a35a56b27f0ed869cf14d0a'
 ROUTER_NLL_COUNT = 34138
 CAMERA_KEYS = (('Front', 'CAM_FRONT'), ('Front-Left', 'CAM_FRONT_LEFT'), ('Front-Right', 'CAM_FRONT_RIGHT'),
                ('Back', 'CAM_BACK'), ('Back-Left', 'CAM_BACK_LEFT'), ('Back-Right', 'CAM_BACK_RIGHT'))
