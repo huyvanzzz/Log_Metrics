@@ -154,3 +154,70 @@ def test_bias_swap_notebook_ast_and_tokens():
     assert 'RUN_PREFLIGHT = True' in src
     assert 'openjdk-17-jre-headless' in src
 
+
+def test_compute_priortr_s_last_and_sharded_single_config_pipeline(tmp_path):
+    from internvl_benchmark.store import atomic_json
+    from internvl_bias_swap.runtime import _split_batch_starts, build_report
+    from internvl_bias_swap.selection import compute_priortr_s_last
+    from internvl_bias_swap.worker import execute_config
+
+    rng = np.random.default_rng(7)
+    q = rng.uniform(1e-4, 1e-2, size=(12, 1536)).astype(np.float32)
+    p = rng.uniform(1e-4, 1e-2, size=(12, 1536)).astype(np.float32)
+    # Token 42 has much higher P than Q -> must have positive S; token 15 has high Q and low P -> negative S
+    p[:, 42] = 0.5
+    q[:, 15] = 0.5
+    p[:, 15] = 1e-4
+    s = compute_priortr_s_last(q, p)
+    assert s.shape == (12, 1536) and s.dtype == np.float32
+    assert (s[:, 42] > 0).all()
+    assert (s[:, 15] < 0).all()
+
+    # Sharded 2-GPU execution for single config L15_priortr_s_plus_bias
+    count, bsz, k = 12, 4, 8
+    rows = [
+        {'eval_id': i, 'sample_id': f'test-{i}', 'feature_index': 0, 'question': f'Q{i}', 'answer': f'A{i}'}
+        for i in range(count)
+    ]
+    sel = np.tile(np.arange(k, dtype=np.uint16), (count, 1))
+    reader = [np.zeros((6, 256, 2048), dtype=np.float16)]
+    atomic_json(
+        tmp_path / 'run.json',
+        {'schema': 'internvl-bias-swap-v1', 'mode': 'sharded_single', 'configs': ['L15_priortr_s_plus_bias'], 'k': k, 'batch_size': bsz, 'count': count},
+    )
+    atomic_json(tmp_path / 'swap_stats.json', {'mean_bias_injected_into_l16': 10.0})
+
+    def fake_gen(model, tokenizer, batch, projected):
+        return [{'prediction': f"p-{r['eval_id']}", 'generated_ids': [1], 'generated_length': 1, 'stop_reason': 'eos'} for r in batch]
+
+    shards = _split_batch_starts(count, bsz, num_gpus=2)
+    assert len(shards) == 2 and set(shards[0]).isdisjoint(set(shards[1]))
+    for rank, starts in enumerate(shards):
+        execute_config(
+            tmp_path, config_name='L15_priortr_s_plus_bias', batch_size=bsz, k=k, rows=rows, selection=sel,
+            model=None, tokenizer=None, reader=reader, attempt='a1', rank=rank, batch_starts=starts, generate_fn=fake_gen,
+        )
+
+    def fake_score(preds, expected_count):
+        assert len(preds) == expected_count
+        assert [p['eval_id'] for p in preds] == list(range(count))
+        return {'metrics': {'BLEU-1': 0.63, 'BLEU-4': 0.50, 'METEOR': 0.36, 'ROUGE-L': 0.75, 'CIDEr': 3.45}}
+
+    rep = build_report(tmp_path, score_fn=fake_score)
+    assert len(rep['summary']['results']) == 1
+    assert rep['summary']['results'][0]['name'] == 'L15_priortr_s_plus_bias'
+    assert rep['summary']['results'][0]['CIDEr'] == 3.45
+
+    # Verify new notebook AST
+    nb_path = Path(__file__).resolve().parents[1] / 'notebooks' / 'kaggle_internvl_l15_priortr_bias_benchmark.ipynb'
+    nb = json.loads(nb_path.read_text(encoding='utf-8'))
+    codes = [c for c in nb['cells'] if c['cell_type'] == 'code']
+    assert len(codes) == 5
+    for cell in codes:
+        ast.parse(''.join(cell['source']))
+    src = '\n'.join(''.join(c['source']) for c in codes)
+    assert 'prepare_priortr_l15_bias_run' in src
+    assert 'PRIORTR_EXPORT_INPUT' in src
+    assert 'RUN_PREFLIGHT = True' in src
+
+

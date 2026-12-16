@@ -7,7 +7,30 @@ GRID = 16
 TOKENS_PER_CAM = GRID * GRID  # 256
 CAMERAS = 6
 VISUAL = CAMERAS * TOKENS_PER_CAM  # 1536
+PRIORTR_EPS = 1e-10
 CONFIG_NAMES = ('L17_no_bias', 'L16_plus_bias')
+
+
+def compute_priortr_s_last(
+    raw_prior_q: np.ndarray,
+    raw_posterior_p_last: np.ndarray,
+    *,
+    eps: float = PRIORTR_EPS,
+) -> np.ndarray:
+    """Compute FP32 PriorTR S_last = P_hat * log((P_hat + eps) / (Q_hat + eps)) on shape (N, 1536)."""
+    q = np.asarray(raw_prior_q, dtype=np.float32)
+    p = np.asarray(raw_posterior_p_last, dtype=np.float32)
+    if q.ndim != 2 or q.shape != p.shape or q.shape[1] != VISUAL:
+        raise ValueError(f'Expected matching (N, {VISUAL}) arrays, got {q.shape} and {p.shape}')
+    if not np.isfinite(q).all() or not np.isfinite(p).all():
+        raise ValueError('Non-finite prior_q or posterior_p_last values')
+    if (q < 0).any() or (p < 0).any():
+        raise ValueError('Negative prior_q or posterior_p_last values')
+    q_hat = q / (q.sum(axis=-1, keepdims=True) + eps)
+    p_hat = p / (p.sum(axis=-1, keepdims=True) + eps)
+    s = p_hat * np.log((p_hat + eps) / (q_hat + eps))
+    s = np.nan_to_num(s, nan=0.0, posinf=1e6, neginf=-1e6)
+    return np.clip(s, -65000.0, 65000.0).astype(np.float32)
 
 
 def build_bias_mask() -> np.ndarray:

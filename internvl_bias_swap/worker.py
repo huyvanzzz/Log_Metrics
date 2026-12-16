@@ -33,6 +33,7 @@ def execute_config(
     reader,
     attempt: str,
     rank: int = 0,
+    batch_starts: list[int] | None = None,
     generate_fn=None,
     progress=lambda **kw: None,
 ) -> int:
@@ -54,8 +55,9 @@ def execute_config(
         if on_cuda:
             torch.cuda.synchronize(device)
 
+    starts = list(range(0, len(rows), batch_size)) if batch_starts is None else [int(s) for s in batch_starts]
     processed = 0
-    for start in range(0, len(rows), batch_size):
+    for start in starts:
         bfile = _batch_file(batches_dir, start)
         tfile = _timing_file(batches_dir, start)
         if bfile.exists() and tfile.exists():
@@ -173,6 +175,12 @@ def run_worker(root_dir: str, rank: int, config_name: str, attempt: str):
             time.sleep(0.5)
 
         write_status(state='running', stage='generation')
+        shard_starts = None
+        sched_path = root / 'shard_schedule.json'
+        if sched_path.exists():
+            sched = read_json(sched_path)
+            if sched.get('config') == config_name and rank < len(sched.get('shards', [])):
+                shard_starts = [int(s) for s in sched['shards'][rank]]
         execute_config(
             root,
             config_name=config_name,
@@ -185,6 +193,7 @@ def run_worker(root_dir: str, rank: int, config_name: str, attempt: str):
             reader=reader,
             attempt=attempt,
             rank=rank,
+            batch_starts=shard_starts,
             progress=lambda **kw: write_status(state='running', **kw),
         )
         write_status(state='done', stage='done')
