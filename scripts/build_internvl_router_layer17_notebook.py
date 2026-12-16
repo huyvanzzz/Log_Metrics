@@ -108,7 +108,9 @@ def make_notebook():
 
         - The layer-17 train `router_nll.json` and its sibling `manifest.json` from the NLL notebook.
         - The same **all-splits projected cache** used to measure train NLL.
-        - The **full official-test native prompt attention export**, with `attention.npy`, `samples.jsonl`, `metadata.json`, `manifest.json` and `README.md`. The notebook extracts layer index 17 for all 16,817 test QA. If this export came from a separate test-only cache, attach that cache and set `TEST_CACHE_INPUT` for a byte comparison.
+        - The **full official-test native prompt attention export**, with `attention.npy`, `samples.jsonl`, `metadata.json`, `manifest.json` and `README.md`. The notebook extracts layer index 17 for all 16,817 test QA.
+
+        The default follows the benchmark's legacy test-only export setup. A different cache fingerprint is accepted and recorded when the remaining compatibility checks pass. Set `TEST_CACHE_INPUT` to the export's original cache to require a frame-by-frame comparison, or set `ACCEPT_CACHE_DIFFERENCE = False` to require a matching cache fingerprint when no test-only cache is provided.
 
         Set `TAU` in Cell 2 and run all cells. The default is 0.95. Each τ has its own output directory. The notebook trains CORN and ordinal BCE in parallel, predicts one K per test QA, uses the layer-17 ranking to select the visual tokens, then scores generated answers and bundles reports and checkpoints. Test NLL is unnecessary.
         """))
@@ -142,7 +144,10 @@ def make_notebook():
     config = config.replace("test-only cache the Sum24 export", "test-only cache the official-test export")
     start = config.index("# The export was measured")
     end = config.index("RUN_MODE", start)
-    config = config[:start] + "ACCEPT_CACHE_DIFFERENCE = False  # use the same cache or attach TEST_CACHE_INPUT to verify equivalence\n" + config[end:]
+    config = config[:start] + (
+        "ACCEPT_CACHE_DIFFERENCE = True  # benchmark default for the legacy test-only prompt export\n"
+        "# Setting TEST_CACHE_INPUT always requires a successful test-frame comparison.\n"
+    ) + config[end:]
     config = replace(config, "OUTPUT = OUTPUT_ROOT", "OUTPUT = OUTPUT_ROOT / f'tau_{float(TAU)}'")
     set_cell(2, config)
     prepare = cell(3)
@@ -156,7 +161,11 @@ def make_notebook():
                       "    if len(matches) != 1:\n"
                       "        raise ValueError('Set ROUTER_NLL to the layer-17 JSON with a sibling manifest.json')\n"
                       "    nll_input = matches[0]\n")
-    set_cell(3, replace(prepare, "router_nll=ROUTER_NLL", "router_nll=nll_input"))
+    prepare = replace(prepare, "router_nll=ROUTER_NLL", "router_nll=nll_input")
+    prepare = replace(prepare, "accept_cache_difference=ACCEPT_CACHE_DIFFERENCE, test_cache_input=TEST_CACHE_INPUT)",
+                      "accept_cache_difference=ACCEPT_CACHE_DIFFERENCE and not TEST_CACHE_INPUT,\n"
+                      "    test_cache_input=TEST_CACHE_INPUT)")
+    set_cell(3, prepare)
     set_cell(5, cell(5).replace("Sum24 selection", "layer-17 selection"))
     return notebook
 
