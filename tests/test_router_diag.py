@@ -1,5 +1,6 @@
 """CPU tests of the router diagnostics: tiny routers and data, no GPU, no downloads."""
 import json
+from pathlib import Path
 import numpy as np
 import pytest
 import torch
@@ -423,3 +424,44 @@ def test_detail_tables_and_bundle_after_a_run(world, monkeypatch):
     names = set(zipfile.ZipFile(runtime.make_bundle(root)).namelist())
     assert 'diag/summary.json' in names and 'diag/soft_bce/emap.json' in names and 'run.json' in names
     assert not any(n.startswith('prepared') for n in names)
+
+
+def test_find_prepared_wants_exactly_one_complete_folder_and_run_diagnostics_can_read_it_in_place(world, monkeypatch, tmp_path):
+    mount = tmp_path / 'mount'
+    folder = mount / 'nested' / 'prepared'
+    folder.mkdir(parents=True)
+    with pytest.raises(ValueError, match='found 0'):
+        runtime.find_prepared(mount)
+    assert runtime.find_prepared(mount, required=False) is None
+    for name in runtime.PREPARED_FILES:
+        (folder / name).write_bytes(b'x')
+    assert runtime.find_prepared(mount) == folder and runtime.find_prepared(folder) == folder
+    other = mount / 'second'
+    other.mkdir()
+    for name in runtime.PREPARED_FILES:
+        (other / name).write_bytes(b'x')
+    with pytest.raises(ValueError, match='found 2'):
+        runtime.find_prepared(mount)
+    with pytest.raises(ValueError, match='found 2'):
+        runtime.find_prepared(mount, required=False)
+    (other / 'pooled.npy').unlink()
+    assert runtime.find_prepared(mount) == folder
+    # run_diagnostics reads `prepared` where it is and writes only under OUTPUT
+    np.save(folder / 'pooled.npy', np.load(world['path'] / 'pooled.npy'))
+    seen = []
+    monkeypatch.setattr(runtime, 'check_prepared', lambda f: seen.append(Path(f)) or dict(identity='run2', meta={}, bytes_equal={}))
+    monkeypatch.setattr(runtime, 'check_arrays', lambda a: dict(ok=True))
+    monkeypatch.setattr(runtime, 'verify_pooled_sample', lambda f: None)
+    monkeypatch.setattr(runtime, 'load_dataset', lambda f, verify=True: world['dataset'])
+    monkeypatch.setattr(diag_model, 'PARAMETERS', sum(p.numel() for p in world['model'].parameters()))
+    monkeypatch.setattr(runtime, 'EMAP_FRAME_CHUNK', 3)
+    checkpoints, rows = tmp_path / 'ck', np.flatnonzero(world['arrays']['split'] == 2)
+    for loss in config.LOSSES:
+        (checkpoints / loss).mkdir(parents=True)
+        save_checkpoint(checkpoints / loss / 'best.pt', world['model'], loss=loss)
+        logits = diag_model.predict_logits(world['model'], world['data'], rows)
+        np.savez(checkpoints / loss / 'offline_test.npz', rows=rows, logits=logits, d_hat=predict_numpy(logits))
+    out = tmp_path / 'fresh' / 'output'
+    runtime.run_diagnostics(out, checkpoints, prepared=folder, device='cpu', emap_questions=10, ig_rows=2, attention_rows=2, ig_steps=2,
+                            perceptual_seeds=1, log=lambda *a: None)
+    assert seen[0] == folder.resolve() and (out / 'diag' / 'summary.json').is_file() and not (out / 'prepared').exists()

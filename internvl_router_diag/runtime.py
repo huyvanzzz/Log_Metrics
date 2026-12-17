@@ -42,6 +42,23 @@ def prepare(output, **options):
     return root
 
 
+PREPARED_FILES = ('manifest.json', 'dataset.npz', 'embedding.npy', 'vocab.npy', 'pooled.npy', 'pooled.json')
+
+
+def find_prepared(path, *, required=True):
+    """The folder with the prepared run2 data in a mounted dataset (it may be the mount itself or one folder below it), read only.
+    Must contain exactly one folder with every file of `PREPARED_FILES`; the run2 identity is checked by `run_diagnostics`.
+    With `required=False` a mount without such a folder gives None (several are still an error)."""
+    path = Path(path)
+    found = sorted({p.parent for p in [path / 'manifest.json'] + list(path.rglob('manifest.json'))
+                    if p.is_file() and all((p.parent / n).is_file() for n in PREPARED_FILES)})
+    if not found and not required:
+        return None
+    if len(found) != 1:
+        raise ValueError(f'Expected one folder with {PREPARED_FILES} under {path}, found {len(found)}')
+    return found[0]
+
+
 def _paths(checkpoint_input, loss):
     folder = Path(checkpoint_input) / loss
     best, reference = folder / 'best.pt', folder / 'offline_test.npz'
@@ -65,15 +82,16 @@ def _step(folder, name, provenance, compute, log):
     return result
 
 
-def run_diagnostics(output, checkpoint_input, *, device='cuda', losses=LOSSES, emap_questions=EMAP_QUESTIONS, ig_rows=IG_ROWS,
+def run_diagnostics(output, checkpoint_input, *, prepared=None, device='cuda', losses=LOSSES, emap_questions=EMAP_QUESTIONS, ig_rows=IG_ROWS,
                     attention_rows=ATTENTION_ROWS, ig_steps=IG_STEPS, perceptual_seeds=PERCEPTUAL_SEEDS, log=print, progress=None):
     """Every measurement on every checkpoint. `checkpoint_input/<loss>/best.pt` and `.../offline_test.npz` (the run2 logits) are required.
-    Results: OUTPUT/diag/<loss>/<step>.json, OUTPUT/diag/<loss>/emap_grid.npz, OUTPUT/diag/summary.json."""
+    Results: OUTPUT/diag/<loss>/<step>.json, OUTPUT/diag/<loss>/emap_grid.npz, OUTPUT/diag/summary.json.
+    `prepared`: the folder with the prepared run2 data (default OUTPUT/prepared, made by `prepare`); it is only read."""
     validate_counts(emap_questions=emap_questions, ig_rows=ig_rows, attention_rows=attention_rows, ig_steps=ig_steps,
                     perceptual_seeds=perceptual_seeds)
     progress = progress or (lambda *a: None)
     root = Path(output).resolve()
-    prepared = root / 'prepared'
+    prepared = Path(prepared).resolve() if prepared else root / 'prepared'
     receipt = check_prepared(prepared)
     dataset = load_dataset(prepared, verify=True)
     arrays, meta = dataset['arrays'], dataset['meta']
@@ -94,7 +112,7 @@ def run_diagnostics(output, checkpoint_input, *, device='cuda', losses=LOSSES, e
                      emap_by_type={meta['qtypes'][t]: int((arrays['qtype'][emap_rows] == t).sum()) for t in np.unique(arrays['qtype'][emap_rows])},
                      test_by_type={meta['qtypes'][t]: int((arrays['qtype'][test_rows] == t).sum()) for t in np.unique(arrays['qtype'][test_rows])})
     out = root / 'diag'
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     atomic_json(out / 'selection.json', jsonable(dict(schema=SCHEMA, selection=selection, prepared=receipt, test_rows=test_rows,
                                                      emap_rows=emap_rows, ig_rows=ig_selected, attention_rows=attention_selected,
                                                      frames=frames)))

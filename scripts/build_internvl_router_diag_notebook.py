@@ -41,7 +41,7 @@ Enable **Internet + one GPU** and push `internvl2-5-2b-benchmark` **with `checkp
 complete 24-layer last-query attention export. `CHECKPOINT_INPUT` defaults to the pulled `checkpoint/` folder (run2 checkpoints and the logits run2
 saved on the test split); point it elsewhere to use a mounted dataset instead.
 
-Cell 3 prepares the data with the run2 options and stops unless its content identity is the run2 one. Cell 4 loads each checkpoint and
+Cell 3 prepares the data with the run2 options (or, when the run2 prepared folder is mounted as a dataset, reads that instead; `PREPARED_DATA_INPUT`) and stops unless its content identity is the run2 one. Cell 4 loads each checkpoint and
 **stops unless the logits it recomputes equal the saved run2 logits**; nothing is measured on a router that does not reproduce run2.
 Every step is saved as `diag/<loss>/<step>.json` and is reused when the cell is rerun.
 """
@@ -57,6 +57,9 @@ def make_notebook():
         MERGED_MODEL_INPUT = ''       # merged post-LoRA model (empty = reuse/create under OUTPUT)
         BASE_INPUT = ''
         PREPARED_INPUT = ''           # folder with train/val/test.jsonl (empty = pinned HF download)
+        PREPARED_DATA_INPUT = 'auto'  # the run2 prepared folder (manifest.json, dataset.npz, embedding.npy, vocab.npy, pooled.npy, pooled.json) in a mounted
+                                      # dataset: 'auto' = use the one mounted under /kaggle/input if there is one, else prepare; a path = that dataset;
+                                      # '' = always prepare. With a prepared folder Cell 3 only checks it (the cache/attention/model inputs are unused).
         CHECKPOINT_INPUT = SOURCE/'checkpoint'   # <loss>/best.pt and <loss>/offline_test.npz of run2, from the pulled branch
         ACCEPT_CACHE_DIFFERENCE = True   # as in run2
         EMAP_QUESTIONS, IG_ROWS, ATTENTION_ROWS, PERCEPTUAL_SEEDS, IG_STEPS = 1000, 500, 1000, 5, 32
@@ -78,13 +81,21 @@ def make_notebook():
         print(dict(output=str(OUTPUT), emap_questions=EMAP_QUESTIONS, ig_rows=IG_ROWS, attention_rows=ATTENTION_ROWS, seeds=PERCEPTUAL_SEEDS,
                    ig_steps=IG_STEPS))
     """, """
-        # 3. Prepare the run2 data (pooled features included) and check that it is the run2 data.
-        from internvl_router_diag.runtime import prepare
+        # 3. The run2 data (pooled features included), checked to be the run2 data: prepared here, or read from PREPARED_DATA_INPUT.
         import json
-        ROOT = prepare(OUTPUT, router_nll=ROUTER_NLL, prompt_attention_input=PROMPT_ATTENTION_INPUT, projected_cache_input=PROJECTED_CACHE_INPUT,
-                       merged_model_input=MERGED_MODEL_INPUT, base_input=BASE_INPUT, prepared_input=PREPARED_INPUT, test_cache_input=TEST_CACHE_INPUT,
-                       accept_cache_difference=ACCEPT_CACHE_DIFFERENCE, source_identity=SOURCE_IDENTITY)
-        print(json.dumps(json.loads((ROOT/'diag_prepared.json').read_text()), indent=1))
+        from internvl_router_diag.runtime import find_prepared
+        from internvl_router_diag.data import check_prepared
+        PREPARED = find_prepared('/kaggle/input' if PREPARED_DATA_INPUT == 'auto' else PREPARED_DATA_INPUT, required=PREPARED_DATA_INPUT != 'auto') if PREPARED_DATA_INPUT else None
+        if PREPARED is not None:
+            print('using the mounted prepared data:', PREPARED)
+            print(json.dumps(check_prepared(PREPARED), indent=1))
+        else:
+            from internvl_router_diag.runtime import prepare
+            ROOT = prepare(OUTPUT, router_nll=ROUTER_NLL, prompt_attention_input=PROMPT_ATTENTION_INPUT, projected_cache_input=PROJECTED_CACHE_INPUT,
+                           merged_model_input=MERGED_MODEL_INPUT, base_input=BASE_INPUT, prepared_input=PREPARED_INPUT, test_cache_input=TEST_CACHE_INPUT,
+                           accept_cache_difference=ACCEPT_CACHE_DIFFERENCE, source_identity=SOURCE_IDENTITY)
+            PREPARED = ROOT/'prepared'
+            print(json.dumps(json.loads((ROOT/'diag_prepared.json').read_text()), indent=1))
     """, """
         # 4. Diagnostics for both checkpoints. Each loss starts with the logits gate (must reproduce run2), then runs the five measurements.
         from tqdm.auto import tqdm
@@ -93,7 +104,7 @@ def make_notebook():
         def progress(loss, step, done, total):
             bar = bars.setdefault((loss, step), tqdm(total=total, desc=f'{loss} {step}', unit='row'))
             bar.update(done - bar.n)
-        DIAG = run_diagnostics(OUTPUT, CHECKPOINT_INPUT, device='cuda', emap_questions=EMAP_QUESTIONS, ig_rows=IG_ROWS, attention_rows=ATTENTION_ROWS,
+        DIAG = run_diagnostics(OUTPUT, CHECKPOINT_INPUT, prepared=PREPARED, device='cuda', emap_questions=EMAP_QUESTIONS, ig_rows=IG_ROWS, attention_rows=ATTENTION_ROWS,
                                ig_steps=IG_STEPS, perceptual_seeds=PERCEPTUAL_SEEDS, progress=progress)
         print(DIAG)
     """, """
