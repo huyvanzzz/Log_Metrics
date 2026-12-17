@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import os
 from pathlib import Path
 import tempfile
@@ -102,6 +103,7 @@ def extract_reference_attention(
         from internvl_benchmark.inputs import conversation_factory, render_prompt
 
         model = None
+        fused = None
         try:
             if not torch.cuda.is_available():
                 raise RuntimeError('CUDA required for default reference attention extraction')
@@ -152,9 +154,11 @@ def extract_reference_attention(
                     .astype(np.float32, copy=False)
                 )
                 out[start:start + len(b_frames)] = vals
+                fused = None
         finally:
-            if model is not None:
-                del model
+            fused = None
+            model = None
+            gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
 

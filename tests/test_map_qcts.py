@@ -427,3 +427,46 @@ def test_build_report_unpacks_nested_score_rows_and_builds_zip(tmp_path):
         'preflight_rank1_QCTS_div64.json',
     }.issubset(names)
 
+
+def test_map_qcts_notebook_ast_and_tokens():
+    import ast
+    import json
+    from pathlib import Path
+
+    nb_path = Path(__file__).resolve().parent.parent / 'notebooks' / 'kaggle_internvl_map_qcts_benchmark.ipynb'
+    assert nb_path.is_file(), f'Missing notebook: {nb_path}'
+
+    nb = json.loads(nb_path.read_text(encoding='utf-8'))
+    assert nb.get('nbformat') == 4
+    assert nb.get('nbformat_minor') == 5
+
+    code_cells = [c for c in nb.get('cells', []) if c.get('cell_type') == 'code']
+    md_cells = [c for c in nb.get('cells', []) if c.get('cell_type') == 'markdown']
+    assert len(md_cells) == 1
+    assert len(code_cells) == 5
+
+    sources = []
+    for idx, cell in enumerate(code_cells):
+        src = ''.join(cell.get('source', []))
+        ast.parse(src, filename=f'cell_{idx + 1}.py')
+        sources.append(src)
+
+    combined = '\n'.join(sources)
+    required_tokens = [
+        'internvl_map_qcts',
+        'prepare_map_qcts_run',
+        'run_benchmark',
+        "REFERENCE_QUESTION = 'What is shown in these images?'",
+        'TOP_K = 64',
+        'K0 = 48',
+        'RUN_PREFLIGHT = True',
+        'openjdk-17-jre-headless',
+        'QCTS_top64',
+        'QCTS_div64',
+        'WITH_COORDS',
+        'NO_CAM_TAG',
+    ]
+    for token in required_tokens:
+        assert token in combined, f'Missing required token in notebook: {token}'
+
+

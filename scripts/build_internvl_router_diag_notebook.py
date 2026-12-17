@@ -36,9 +36,10 @@ Read-only. Nothing is trained or benchmarked. For the two run2 routers (soft-BCE
 4. **[CLS] attention** per layer/head and its rollout (descriptive only);
 5. **same question, different image** - how much of the true degradation varies with the image and how much of it the router reproduces (analysis only).
 
-Enable **Internet + one GPU**, push `internvl2-5-2b-benchmark` before Cell 1, and attach as inputs: the all-splits projected cache, the complete
-24-layer last-query attention export, and a dataset **CHECKPOINT_INPUT** with `soft_bce/best.pt`, `soft_bce/offline_test.npz`, `mse/best.pt`,
-`mse/offline_test.npz` (the run2 checkpoints and the logits run2 saved on the test split).
+Enable **Internet + one GPU** and push `internvl2-5-2b-benchmark` **with `checkpoint/soft_bce` and `checkpoint/mse` committed** (`best.pt` and
+`offline_test.npz` in each; `*.pt` is git-ignored, so use `git add -f`) before Cell 1. Attach as inputs: the all-splits projected cache and the
+complete 24-layer last-query attention export. `CHECKPOINT_INPUT` defaults to the pulled `checkpoint/` folder (run2 checkpoints and the logits run2
+saved on the test split); point it elsewhere to use a mounted dataset instead.
 
 Cell 3 prepares the data with the run2 options and stops unless its content identity is the run2 one. Cell 4 loads each checkpoint and
 **stops unless the logits it recomputes equal the saved run2 logits**; nothing is measured on a router that does not reproduce run2.
@@ -56,12 +57,13 @@ def make_notebook():
         MERGED_MODEL_INPUT = ''       # merged post-LoRA model (empty = reuse/create under OUTPUT)
         BASE_INPUT = ''
         PREPARED_INPUT = ''           # folder with train/val/test.jsonl (empty = pinned HF download)
-        CHECKPOINT_INPUT = ''         # <loss>/best.pt and <loss>/offline_test.npz of run2, for soft_bce and mse
+        CHECKPOINT_INPUT = SOURCE/'checkpoint'   # <loss>/best.pt and <loss>/offline_test.npz of run2, from the pulled branch
         ACCEPT_CACHE_DIFFERENCE = True   # as in run2
         EMAP_QUESTIONS, IG_ROWS, ATTENTION_ROWS, PERCEPTUAL_SEEDS, IG_STEPS = 1000, 500, 1000, 5, 32
         OUTPUT = OUTPUT_ROOT
-        if not CHECKPOINT_INPUT:
-            raise ValueError('Set CHECKPOINT_INPUT to the unpacked folder with soft_bce/ and mse/ (best.pt + offline_test.npz)')
+        missing = [str(Path(CHECKPOINT_INPUT)/l/n) for l in ('soft_bce', 'mse') for n in ('best.pt', 'offline_test.npz') if not (Path(CHECKPOINT_INPUT)/l/n).is_file()]
+        if missing:
+            raise FileNotFoundError('Missing (best.pt is git-ignored: commit it with `git add -f`): ' + ', '.join(missing))
         if not os.environ.get('HF_TOKEN'):
             try:
                 from kaggle_secrets import UserSecretsClient

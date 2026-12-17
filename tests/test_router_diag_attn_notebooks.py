@@ -65,5 +65,5 @@ def test_notebook_calls_match_the_function_signatures():
 def test_diag_notebook_demands_the_checkpoint_folder_and_attn_notebook_two_gpus():
     diag = ''.join(''.join(c['source']) for c in diag_builder.make_notebook()['cells'])
     attn = ''.join(''.join(c['source']) for c in attn_builder.make_notebook()['cells'])
-    assert 'CHECKPOINT_INPUT' in diag and 'raise ValueError' in diag
+    assert "CHECKPOINT_INPUT = SOURCE/'checkpoint'" in diag and 'FileNotFoundError' in diag
     assert 'device_count() < 2' in attn and 'launch_export' in attn and 'verify_report' in attn
