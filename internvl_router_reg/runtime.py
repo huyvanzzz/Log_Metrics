@@ -43,6 +43,9 @@ def prepare(output, *, target_mean_k=TARGET_MEAN_K, weight_alpha=WEIGHT_ALPHA, r
                   eval_batch={str(p): eval_batch(p) for p in pools},
                   checkpoint='lowest (val_wmse, val_wloss), weighted by w (alpha 0: (val_mse, val_loss))',
                   pool_selection='per loss: lowest val_wmse of the best checkpoint; ties keep the earlier pool in pools')
+    if len(pools) > 1:
+        policy['pool1_parallel'] = ('after the prepared pool: each loss in turn on both GPUs, train frames split between the GPUs and '
+                                    'resident on them; gradients summed g0 + g1 (gloo all_gather) before one clip and step')
     execution = {s: execution_identity(s) for s in ('train', 'benchmark')}
     dataset = base['identities']['dataset']
     shared = dict(dataset=dataset, policy=policy)
@@ -83,7 +86,9 @@ def wait_train(path):
     recipe = run['policy']['recipe']
     from internvl_router.data import load_dataset
     rows = int((load_dataset(root / 'prepared', verify=False)['arrays']['split'] == 0).sum())
-    steps = -(-rows // recipe['batch_size']) * recipe['epochs'] * len(run['policy']['pools'])
+    per_variant = -(-rows // recipe['batch_size']) * recipe['epochs']
+    # each rank: its own loss at the prepared pool, then every loss at POOL=1 together with the other rank
+    steps = per_variant * (1 + (len(LOSSES) if len(run['policy']['pools']) > 1 else 0))
     active = root / 'stages' / 'train' / 'active.json'
     if not active.exists():
         return

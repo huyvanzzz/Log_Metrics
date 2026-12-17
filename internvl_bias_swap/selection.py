@@ -34,6 +34,19 @@ def compute_priortr_s_last(
     return np.clip(s, -65000.0, 65000.0).astype(np.float32)
 
 
+def compute_topk_selection(scores: np.ndarray, *, k: int = 64) -> np.ndarray:
+    """Select Top-K indices per row (stable descending) and sort ascending for original RoPE positions."""
+    arr = np.asarray(scores, dtype=np.float32)
+    if arr.ndim != 2 or arr.shape[1] != VISUAL:
+        raise ValueError(f'Expected (N, {VISUAL}) array, got {arr.shape}')
+    if not np.isfinite(arr).all():
+        raise ValueError('Non-finite attention scores')
+    if not (1 <= k <= VISUAL):
+        raise ValueError(f'k={k} out of valid range [1, {VISUAL}]')
+    top = np.argsort(-arr, axis=1, kind='stable')[:, :k]
+    return np.sort(top, axis=1).astype(np.uint16)
+
+
 def build_bias_mask() -> np.ndarray:
     """Boolean mask (1536,): True at (0, 15) and full bottom row (row == 15) for all 6 cameras (102 total)."""
     cam = np.zeros((GRID, GRID), dtype=bool)

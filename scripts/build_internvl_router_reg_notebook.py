@@ -26,7 +26,8 @@ def setup():
 
 INTRO = """# InternVL after LoRA: weighted regression token-budget router (soft-BCE vs MSE, POOL=2 vs POOL=1), mean K = 64
 
-One notebook: prepare -> train 4 regressors (GPU0 soft-BCE POOL=2 then POOL=1, GPU1 MSE POOL=2 then POOL=1, in parallel)
+One notebook: prepare -> train 4 regressors (POOL=2: GPU0 soft-BCE and GPU1 MSE in parallel; then POOL=1: soft-BCE, then MSE,
+each on both GPUs together)
 -> offline evaluation -> per loss, the pool with the lowest weighted validation MSE wins -> one K per official test question
 from each winner -> Top-K by the layer-17 last-query ranking -> benchmark of all 16,817 questions (GPU0 soft-BCE winner,
 GPU1 MSE winner) -> report with FLOPs -> one ZIP with results and checkpoints.
@@ -43,8 +44,9 @@ bisection on the 16,817 official-test **predictions only (no labels)** so that t
 token budget as the fixed Top-K 64 benchmark. K is discrete, so the mean K reached is reported (it may differ slightly).
 Losses are weighted toward heavy degradation: w = 1 + alpha*d per (question, K), alpha = `WEIGHT_ALPHA` (5; 0 = unweighted).
 Recipe: FP32, AdamW 1e-4, wd 0.05, x0.9 per epoch, clip 1, batch 64, 5 epochs, seed 42; best epoch by weighted validation MSE.
-POOL=1 (256 tokens per camera) is read directly from the mounted projected cache (no extra copy in /kaggle/working); it trains
-with micro-batches of 32 accumulated to the same batch of 64. GPU memory and epoch times are printed in the worker logs.
+POOL=1 (256 tokens per camera) comes from the mounted projected cache (no extra copy in /kaggle/working): the train frames are
+split between the two GPUs and kept in GPU memory (~9.6 GB each), each GPU computes the rows of its frames (passes of at most 32)
+and the gradients of both are summed into one batch-64 update. Evaluation reads the cache. Memory and epoch times are in the worker logs.
 FLOPs are prefill only, from the router onwards, 2 FLOPs per multiply-add. Rerun a wait cell to reconnect; Cell 9 can be run at any time.
 """
 
@@ -101,7 +103,7 @@ def make_notebook():
         import json
         print(json.dumps(json.loads((OUTPUT/'prepare_report.json').read_text()), indent=1)[:6000])
     """, """
-        # 4. Train launch: GPU0 soft-BCE, GPU1 MSE; each GPU trains every pool of ROUTER_POOLS in turn (same recipe, 1 seed).
+        # 4. Train launch: POOL=2 with GPU0 soft-BCE and GPU1 MSE in parallel, then POOL=1 soft-BCE and MSE in turn on both GPUs.
         from internvl_router_reg.runtime import launch_train, wait_train, finalize_train, offline_report
         print(launch_train(RUN_CONFIG))
     """, """

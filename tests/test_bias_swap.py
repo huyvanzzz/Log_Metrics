@@ -219,7 +219,9 @@ def test_compute_priortr_s_last_and_sharded_single_config_pipeline(tmp_path):
     assert 'prepare_priortr_l15_bias_run' in src
     assert 'PRIORTR_EXPORT_INPUT' in src
     assert 'RUN_PREFLIGHT = True' in src
-    assert 'row15_102_self_l15_ranked' in src
+    assert 'row15_102_l17_ranked' in src
+    assert 'L15_priortr_s_base' in src
+    assert 'L15_priortr_s_plus_bias102' in src
 
 
 def test_core_register_mask_has_exact_30_positions_and_swap_behavior():
@@ -283,6 +285,56 @@ def test_self_ranked_bias_quota_uses_l17_only_for_count_and_ranks_by_l15():
     assert stats['mean_l17_bias_quota'] == 2.0
     assert stats['mean_bias_added_from_l15'] == 1.0
     assert stats['pct_l15_already_ge_l17'] == 50.0
+
+
+def test_compute_topk_selection_and_paired_l15_base_vs_bias102_report(tmp_path):
+    from internvl_benchmark.store import atomic_json
+    from internvl_bias_swap.runtime import build_report
+    from internvl_bias_swap.selection import compute_topk_selection
+    from internvl_bias_swap.worker import execute_config
+
+    s = np.zeros((2, 1536), dtype=np.float32)
+    s[0, [500, 10, 300, 20]] = [0.9, 0.8, 0.7, 0.6]
+    s[1, [15, 255, 240, 1]] = [0.4, 0.9, 0.7, 0.8]
+    sel_base = compute_topk_selection(s, k=4)
+    assert sel_base.dtype == np.uint16
+    assert sel_base[0].tolist() == [10, 20, 300, 500]
+    assert sel_base[1].tolist() == [1, 15, 240, 255]
+
+    # Verify paired 2-config build_report packs both predictions.jsonl cleanly
+    count, bsz, k = 6, 3, 4
+    rows = [
+        {'eval_id': i, 'sample_id': f'test-{i}', 'feature_index': 0, 'question': f'Q{i}', 'answer': f'A{i}'}
+        for i in range(count)
+    ]
+    sel = np.tile(np.arange(k, dtype=np.uint16), (count, 1))
+    reader = [np.zeros((6, 256, 2048), dtype=np.float16)]
+    pair_configs = ['L15_priortr_s_base', 'L15_priortr_s_plus_bias102']
+    atomic_json(
+        tmp_path / 'run.json',
+        {'schema': 'internvl-bias-swap-v1', 'mode': 'paired_two_gpu', 'bias_set': 'row15_102_l17_ranked', 'configs': pair_configs, 'k': k, 'batch_size': bsz, 'count': count},
+    )
+    atomic_json(tmp_path / 'swap_stats.json', {'bias_set': 'row15_102_l17_ranked'})
+
+    def fake_gen(model, tokenizer, batch, projected):
+        return [{'prediction': f"p-{r['eval_id']}", 'generated_ids': [1], 'generated_length': 1, 'stop_reason': 'eos'} for r in batch]
+
+    for rank, cname in enumerate(pair_configs):
+        execute_config(
+            tmp_path, config_name=cname, batch_size=bsz, k=k, rows=rows, selection=sel,
+            model=None, tokenizer=None, reader=reader, attempt='a1', rank=rank, generate_fn=fake_gen,
+        )
+
+    def fake_score(preds, expected_count):
+        assert len(preds) == expected_count
+        return {'metrics': {'BLEU-1': 0.62, 'BLEU-4': 0.49, 'METEOR': 0.36, 'ROUGE-L': 0.75, 'CIDEr': 3.40}}
+
+    rep = build_report(tmp_path, score_fn=fake_score)
+    assert [r['name'] for r in rep['summary']['results']] == pair_configs
+    with zipfile.ZipFile(rep['zip_path'], 'r') as zf:
+        names = set(zf.namelist())
+        assert 'configs/L15_priortr_s_base/predictions.jsonl' in names
+        assert 'configs/L15_priortr_s_plus_bias102/predictions.jsonl' in names
 
 
 

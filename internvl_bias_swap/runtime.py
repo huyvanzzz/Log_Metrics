@@ -18,7 +18,7 @@ from .selection import (
     build_bias_mask,
     compute_paired_swap_selections,
     compute_priortr_s_last,
-    compute_self_ranked_bias_quota_selection,
+    compute_topk_selection,
 )
 
 _PROCESSES = {}
@@ -160,14 +160,15 @@ def prepare_priortr_l15_bias_run(
     batch_size: int = 8,
     run_preflight: bool = True,
 ) -> dict:
-    """Build single sharded-2GPU config L15_priortr_s_plus_bias: 102 bias positions, quota m_17 from L17, Top-m_17 bias ranked by L15_priortr_s_last."""
+    """Build paired 2-GPU configs (before Block 0): GPU0=L15_priortr_s_base, GPU1=L15_priortr_s_plus_bias102 (L17-ranked on 102 bias positions)."""
     root = Path(output).resolve()
     root.mkdir(parents=True, exist_ok=True)
+    pair_configs = ['L15_priortr_s_base', 'L15_priortr_s_plus_bias102']
     if (root / 'run.json').exists() and (root / 'execution.json').exists() and (root / 'swap_stats.json').exists():
         run = read_json(root / 'run.json')
         if (
-            run.get('configs') == ['L15_priortr_s_plus_bias']
-            and run.get('bias_set') == 'row15_102_self_l15_ranked'
+            run.get('configs') == pair_configs
+            and run.get('bias_set') == 'row15_102_l17_ranked'
             and int(run['k']) == int(top_k)
             and int(run['batch_size']) == int(batch_size)
         ):
@@ -214,16 +215,19 @@ def prepare_priortr_l15_bias_run(
     s15_priortr_last = compute_priortr_s_last(q15, p15_last)
     scores_l17 = np.asarray(reader.array[:, 17, :], dtype=np.float32)
 
-    sel_l15_plus_bias, swap_stats = compute_self_ranked_bias_quota_selection(
+    sel_l15_base = compute_topk_selection(s15_priortr_last, k=int(top_k))
+    _, sel_l15_plus_bias102, swap_stats = compute_paired_swap_selections(
         s15_priortr_last, scores_l17, k=int(top_k), bias_mask=build_bias_mask()
     )
-    swap_stats['bias_set'] = 'row15_102_self_l15_ranked'
+    swap_stats['bias_set'] = 'row15_102_l17_ranked'
     swap_stats['base_ranking'] = 'L15_priortr_s_last (prior_q.npy[:,15] + attention.npy[:,15])'
+    swap_stats['bias_donor'] = 'L17_last (attention.npy[:,17])'
     swap_stats['prior_q_path'] = str(prior_q_path)
 
-    cdir = root / 'configs' / 'L15_priortr_s_plus_bias'
-    cdir.mkdir(parents=True, exist_ok=True)
-    np.save(cdir / 'selection.npy', sel_l15_plus_bias)
+    for cname, sel in (('L15_priortr_s_base', sel_l15_base), ('L15_priortr_s_plus_bias102', sel_l15_plus_bias102)):
+        cdir = root / 'configs' / cname
+        cdir.mkdir(parents=True, exist_ok=True)
+        np.save(cdir / 'selection.npy', sel)
 
     atomic_jsonl(root / 'inputs.jsonl', rows)
     atomic_json(root / 'execution.json', dict(model_dir=artifact['path'], cache_receipt=cache))
@@ -231,9 +235,9 @@ def prepare_priortr_l15_bias_run(
         root / 'run.json',
         dict(
             schema='internvl-bias-swap-v1',
-            mode='sharded_single',
-            bias_set='row15_102_self_l15_ranked',
-            configs=['L15_priortr_s_plus_bias'],
+            mode='paired_two_gpu',
+            bias_set='row15_102_l17_ranked',
+            configs=pair_configs,
             k=int(top_k),
             batch_size=int(batch_size),
             count=len(rows),
