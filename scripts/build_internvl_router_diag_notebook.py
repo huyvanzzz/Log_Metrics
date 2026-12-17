@@ -102,8 +102,12 @@ def make_notebook():
         from internvl_router_diag.runtime import run_diagnostics
         bars = {}
         def progress(loss, step, done, total):
-            bar = bars.setdefault((loss, step), tqdm(total=total, desc=f'{loss} {step}', unit='row'))
+            if (loss, step) not in bars:
+                bars[(loss, step)] = tqdm(total=total, desc=f'{loss} {step}', unit='row')
+            bar = bars[(loss, step)]
             bar.update(done - bar.n)
+            if done == total:
+                bar.close()
         DIAG = run_diagnostics(OUTPUT, CHECKPOINT_INPUT, prepared=PREPARED, device='cuda', emap_questions=EMAP_QUESTIONS, ig_rows=IG_ROWS, attention_rows=ATTENTION_ROWS,
                                ig_steps=IG_STEPS, perceptual_seeds=PERCEPTUAL_SEEDS, progress=progress)
         print(DIAG)
