@@ -18,13 +18,11 @@ def cells(path):
 
 
 FOUR = cells(ROOT / 'notebooks/kaggle_router_layer17_train_four.ipynb')
-NOTEBOOKS = {v: cells(pools.output_path(*v)) for v in pools.VARIANTS}
+POOL = cells(pools.OUTPUT)
 
 
-def test_notebooks_are_current():
-    built = pools.build_all()
-    for variant, nb in built.items():
-        assert [''.join(c['source']) for c in nb['cells']] == NOTEBOOKS[variant], variant
+def test_notebook_is_current():
+    assert [''.join(c['source']) for c in pools.build()['cells']] == POOL
 
 
 def test_setup_matches_four_router_except_patches():
@@ -37,35 +35,54 @@ def test_setup_matches_four_router_except_patches():
     prepare = patched['internvl_router/prepare.py']
     assert 'fixed GT split source' not in prepare and 'split_io.frame_table(records)' in prepare
     assert "reduce=pool_reduce)" in prepare and "expected_reduce=pool_reduce)" in prepare
-    # All three notebooks share one setup apart from the output folder.
-    setups = {v: c[1].replace(f"routers_layer17_{pools.name(*v)}'", "routers_layer17_X'") for v, c in NOTEBOOKS.items()}
-    assert len(set(setups.values())) == 1
+    # Cell 1 is the four-router setup with the pooled overlay, preceded by the two settings.
+    assert POOL[1] == pools.settings_code(*pools.DEFAULT) + '\n' + pools.setup_cell(patched).replace(
+        "OUTPUT_ROOT = Path('/kaggle/working/routers_layer17')",
+        "OUTPUT_ROOT = Path(f'/kaggle/working/routers_layer17_{RUN_NAME}')")
 
 
-@pytest.mark.parametrize('variant', pools.VARIANTS)
-def test_variant_cells(variant):
-    pool, reduce = variant
-    nb = NOTEBOOKS[variant]
-    tag = pools.name(pool, reduce)
-    for src in nb[1:]:
+def settings(pool, reduce):
+    ns = {}
+    exec(pools.settings_code(pool, reduce), ns)
+    return ns
+
+
+def test_settings_at_the_top():
+    assert POOL[1].startswith('# Router visual pooling.')
+    assert "POOL = 4 " in POOL[1] and "POOL_REDUCE = 'max'" in POOL[1]
+    # Folders are derived from the settings, so runs never share outputs.
+    assert "routers_layer17_{RUN_NAME}')" in POOL[1] and "layer17_{RUN_NAME}')" in POOL[4]
+    names = {settings(p, r)['RUN_NAME'] for p in pools.POOLS for r in pools.REDUCTIONS}
+    assert len(names) == len(pools.POOLS) * len(pools.REDUCTIONS)
+    for bad in ((1, 'max'), (3, 'mean'), (4, 'sum')):
+        with pytest.raises(ValueError):
+            settings(*bad)
+    # Changing the settings changes only those two lines.
+    other = [''.join(c['source']) for c in pools.build(2, 'mean')['cells']]
+    diff = [i for i, (a, b) in enumerate(zip(POOL, other)) if a != b]
+    assert diff == [1]
+    changed = [(a, b) for a, b in zip(POOL[1].splitlines(), other[1].splitlines()) if a != b]
+    assert [a.split('=')[0] for a, _ in changed] == ['POOL ', 'POOL_REDUCE ']
+
+
+def test_cells_follow_four_router_run():
+    for src in POOL[1:]:
         compile(src, 'cell', 'exec')
-    assert f"Path('/kaggle/working/routers_layer17_{tag}')" in nb[1]
-    assert f'POOL = {pool}' in nb[2] and f"POOL_REDUCE = '{reduce}'" in nb[2]
-    assert "SOURCES = ('generation',)" in nb[2] and 'GT_NLL' not in ''.join(nb[1:])
-    assert 'TARGET_MEAN_K = 64' in nb[2] and 'RUN_DOWNSTREAM = False' in nb[2]
-    assert 'pool=POOL, pool_reduce=POOL_REDUCE)' in nb[4] and 'split_reference=SPLIT_FILE' in nb[4]
-    assert f"Path('/kaggle/tmp/layer17_{tag}')" in nb[4]
+    assert "SOURCES = ('generation',)" in POOL[2] and 'GT_NLL' not in ''.join(POOL[1:])
+    assert 'POOL =' not in POOL[2]
+    assert 'TARGET_MEAN_K = 64' in POOL[2] and 'RUN_DOWNSTREAM = False' in POOL[2]
+    assert 'pool=POOL, pool_reduce=POOL_REDUCE)' in POOL[4] and 'split_reference=SPLIT_FILE' in POOL[4]
     # Same NLL resolver, thresholds and train / downstream cells as the four-router run.
     def resolver(src):
         return ast.unparse(next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef)))
-    assert resolver(nb[3]) == resolver(FOUR[3])
-    assert nb[5] == FOUR[5] and nb[7] == FOUR[7]
+    assert resolver(POOL[3]) == resolver(FOUR[3])
+    assert POOL[5] == FOUR[5] and POOL[7] == FOUR[7]
     taus = next(line for line in FOUR[4].splitlines() if line.startswith('TAUS ='))
-    assert taus in nb[4]
+    assert taus in POOL[4]
 
 
 def test_embedded_split(tmp_path):
-    src = NOTEBOOKS[pools.VARIANTS[0]][4]
+    src = POOL[4]
     start, end = src.index('# Frame split of the four-router run'), src.index('OUTPUT_ROOT.mkdir')
     ns = dict(json=json, WORK=tmp_path, read_json=lambda p: json.loads(p.read_text()),
               atomic_json=lambda p, v: p.write_text(json.dumps(v)))

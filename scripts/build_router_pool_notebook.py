@@ -1,9 +1,9 @@
-"""Build layer-17 router notebooks that differ from the four-router run only in how the router's visual input is pooled.
+"""Build one layer-17 router notebook that differs from the four-router run only in how the router's visual input is pooled.
 
-VARIANTS lists (POOL, reduction). POOL=2 mean is the Generation run of kaggle_router_layer17_train_four.ipynb, so it is
-not rebuilt here. Each camera's 16x16 projected tokens are reduced to (16/POOL)^2 cells by mean or max over each
-POOL x POOL block. The pinned code, Generation targets, recipe, mean K = 64 calibration and the layer-17 token ranking
-are the same as that run.
+POOL and POOL_REDUCE are set at the top of the notebook. Each camera's 16x16 projected tokens are reduced to
+(16/POOL)^2 cells by the mean or max over each POOL x POOL block. Output and scratch folders are named after that
+setting. POOL=2 mean is the Generation run of kaggle_router_layer17_train_four.ipynb. The pinned code, Generation
+targets, recipe, mean K = 64 calibration and the layer-17 token ranking are the same as that run.
 
 The GT NLL table is not needed. The four-router run used it only to stratify the frame split. That split is embedded
 (from the attention ablation's reference.py) and the pinned prepare step rebuilds the same frames, time chunks and
@@ -27,25 +27,17 @@ from build_router_reference_experiment_notebook import experiment_overlay
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'notebooks/kaggle_router_layer17_train_four.ipynb'
-VARIANTS = ((2, 'max'), (4, 'mean'), (4, 'max'))
+OUTPUT = ROOT / 'notebooks/kaggle_router_layer17_pool.ipynb'
+# POOL=1 would put about 24 GB of pooled frames on one 16 GB T4, so it is not offered.
+POOLS = (2, 4, 8, 16)
 REDUCTIONS = ('mean', 'max')
+DEFAULT = (4, 'max')
 # Commit that saved the four-router split in internvl_router_attention_ablation/reference.py.
 SPLIT_REVISION = 'fdca222f50cefe6b3ce2ecca211300b20f8bf079'
 SPLIT_COUNTS = [27313, 3412, 3413]
 
-
-def name(pool, reduce):
-    return f'pool{pool}_{reduce}'
-
-
-def output_path(pool, reduce):
-    return ROOT / f'notebooks/kaggle_router_layer17_{name(pool, reduce)}.ipynb'
-
-
-def intro(pool, reduce):
-    side = 16 // pool
-    return f"""
-# Layer 17 · Router with POOL={pool} {reduce} pooling
+INTRO = """
+# Layer 17 · Router with mean or max pooled visual input
 
 Enable **Internet + T4 ×2**. Attach three unpacked Kaggle inputs.
 
@@ -53,21 +45,46 @@ Enable **Internet + T4 ×2**. Attach three unpacked Kaggle inputs.
 2. [All-splits projected cache](https://www.kaggle.com/datasets/huynguyn12123/internvl-cache-connector).
 3. [Official prompt attention](https://www.kaggle.com/datasets/huynguyn12123/attention-internvl) for layer-17 selection.
 
+**Set `POOL` and `POOL_REDUCE` at the top of Cell 1, then Run All.** One session trains one setting.
+
+| POOL | Cells per camera | Router visual tokens |
+|---:|---:|---:|
+| 2 | 8×8 | 384 |
+| 4 | 4×4 | 96 |
+| 8 | 2×2 | 24 |
+| 16 | 1×1 | 6 |
+
+`POOL_REDUCE` takes the `'mean'` or `'max'` of every POOL×POOL block. POOL=2 mean is the Generation run of the
+four-router notebook, so it serves as the baseline. Output goes to `routers_layer17_pool{POOL}_{POOL_REDUCE}`, so
+settings never overwrite each other.
+
 The GT NLL table is not needed. The notebook embeds the frame split of the four-router run and checks
 that every frame and time chunk falls in one split.
 
-Only the router's visual input differs from the POOL=2 mean run (the Generation run of the four-router notebook).
-Each camera is reduced from 16×16 to {side}×{side} cells by taking the **{reduce}** of every {pool}×{pool} block,
-so the router sees {6 * side * side} visual tokens. The pinned code, split, Generation targets, 5 epochs, batch 64,
+Only the router's visual input differs from that run. The pinned code, split, Generation targets, 5 epochs, batch 64,
 seed 42, best validation MSE, mean K = 64 calibration and the layer-17 token ranking stay the same.
 Soft BCE trains on GPU 0 and MSE on GPU 1.
 
-Compare `training_comparison.csv` with the POOL=2 mean Generation run. Set `RUN_DOWNSTREAM = True` to also
-generate and score answers on the official test.
+Compare `training_comparison.csv` across settings. Set `RUN_DOWNSTREAM = True` to also generate and score answers
+on the official test.
 
-To resume, attach your own saved output and set `RESUME_ROOT` to its unpacked `routers_layer17_{name(pool, reduce)}`
-directory containing `generation/`. Checkpoints of another pooling are rejected.
+To resume, keep the same POOL and POOL_REDUCE, attach your own saved output and set `RESUME_ROOT` to its unpacked
+`routers_layer17_pool{POOL}_{POOL_REDUCE}` directory containing `generation/`. Checkpoints of another pooling are rejected.
 """
+
+
+def settings_code(pool, reduce):
+    """Lines placed at the top of Cell 1, before the output folder is named."""
+    return (
+        "# Router visual pooling. Change only these two lines between runs.\n"
+        f"POOL = {pool}             # 2, 4, 8 or 16: 16x16 -> (16/POOL)x(16/POOL) cells per camera\n"
+        f"POOL_REDUCE = {reduce!r}   # 'mean' or 'max' over each POOL x POOL block\n"
+        f"if POOL not in {POOLS} or POOL_REDUCE not in {REDUCTIONS}:\n"
+        "    raise ValueError('Choose POOL in 2, 4, 8, 16 and POOL_REDUCE in mean, max')\n"
+        "RUN_NAME = f'pool{POOL}_{POOL_REDUCE}'\n"
+        "if RUN_NAME == 'pool2_mean':\n"
+        "    print('POOL=2 mean repeats the Generation run of the four-router notebook (baseline check).')\n"
+    )
 
 
 # ---- pinned code patches -------------------------------------------------------------------------------------------
@@ -228,26 +245,22 @@ if tuple(SOURCES) != ('generation',):
 """
 
 
-def build(pool, reduce, *, split=None, setup=None):
-    if (pool, reduce) not in VARIANTS:
-        raise ValueError(f'Unsupported variant {(pool, reduce)}')
+def build(pool=DEFAULT[0], reduce=DEFAULT[1]):
+    """The notebook with POOL and POOL_REDUCE preset to the given values (the defaults are what is saved)."""
+    if pool not in POOLS or reduce not in REDUCTIONS:
+        raise ValueError(f'Unsupported pooling {(pool, reduce)}')
     nb = json.loads(SOURCE.read_text(encoding='utf-8'))
     cells = [''.join(c['source']) for c in nb['cells']]
-    tag = name(pool, reduce)
-    side = 16 // pool
-    cells[0] = intro(pool, reduce).strip() + '\n'
-    setup = setup if setup is not None else setup_cell(overlays()[1])
-    cells[1] = replace(setup, "OUTPUT_ROOT = Path('/kaggle/working/routers_layer17')",
-                       f"OUTPUT_ROOT = Path('/kaggle/working/routers_layer17_{tag}')")
+    cells[0] = INTRO.strip() + '\n'
+    cells[1] = settings_code(pool, reduce) + '\n' + replace(
+        setup_cell(overlays()[1]), "OUTPUT_ROOT = Path('/kaggle/working/routers_layer17')",
+        "OUTPUT_ROOT = Path(f'/kaggle/working/routers_layer17_{RUN_NAME}')")
     cells[2] = replace(cells[2], "GT_NLL = ''                # layer-17 GT router_nll.json\n", '')
     cells[2] = replace(cells[2], "SOURCES = ('gt', 'generation')\n",
                        "SOURCES = ('generation',)  # Generation NLL only; no GT table is needed\n")
-    cells[2] = replace(cells[2], "TARGET_MEAN_K = 64\n",
-                       f"TARGET_MEAN_K = 64\nPOOL = {pool}                   # 16x16 -> {side}x{side} cells per camera\n"
-                       f"POOL_REDUCE = {reduce!r}          # mean or max over each POOL x POOL block\n")
     cells[3] = replace(cells[3], GT_INPUTS, GEN_INPUTS)
     cells[4] = replace(cells[4], "WORK = Path('/kaggle/tmp/layer17_train_four')\n",
-                       f"WORK = Path('/kaggle/tmp/layer17_{tag}')\n" + split_code(split or saved_split()))
+                       "WORK = Path(f'/kaggle/tmp/layer17_{RUN_NAME}')\n" + split_code(saved_split()))
     cells[4] = replace(cells[4], "split_reference=gt,", "split_reference=SPLIT_FILE,")
     cells[4] = replace(cells[4], "        bench_batch=BENCH_BATCH, source_identity=SOURCE_IDENTITY)\n",
                        "        bench_batch=BENCH_BATCH, source_identity=SOURCE_IDENTITY, pool=POOL, pool_reduce=POOL_REDUCE)\n"
@@ -264,18 +277,12 @@ def build(pool, reduce, *, split=None, setup=None):
                        "comparison.append(dict(source=name, loss=loss, pool=POOL, pool_reduce=POOL_REDUCE,")
     for i, code in enumerate(cells):
         nb['cells'][i]['source'] = code.splitlines(keepends=True)
-        nb['cells'][i]['id'] = nb['cells'][i]['id'].replace('train-four', tag.replace('_', '-'))
+        nb['cells'][i]['id'] = nb['cells'][i]['id'].replace('train-four', 'pool')
         if i:
-            compile(code, f'{tag} cell {i}', 'exec')
+            compile(code, f'cell {i}', 'exec')
     return nb
 
 
-def build_all():
-    split, setup = saved_split(), setup_cell(overlays()[1])
-    return {variant: build(*variant, split=split, setup=setup) for variant in VARIANTS}
-
-
 if __name__ == '__main__':
-    for variant, nb in build_all().items():
-        output_path(*variant).write_text(json.dumps(nb, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
-        print('wrote', output_path(*variant).relative_to(ROOT))
+    OUTPUT.write_text(json.dumps(build(), ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    print('wrote', OUTPUT.relative_to(ROOT))
