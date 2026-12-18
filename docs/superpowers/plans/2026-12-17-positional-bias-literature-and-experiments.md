@@ -64,7 +64,7 @@
 
 **Files:**
 - Create (khi được duyệt thực thi): `scripts/analyze_positional_bias_diagnostics.py`
-- Read-only inputs: `json/predictions_last17.jsonl`, `json/predictions_last16.jsonl`, các file `predictions.jsonl` của `L15_priortr_s` (gốc, `+102`, `+30`, `+self102`) và `attention.npy` / `prior_q.npy` (nếu có cục bộ hoặc chạy 1 cell CPU trên Kaggle).
+- Read-only inputs (the `json/` folder was removed from branch `drivemm-7b`; see git history at commit `ef02528`): `json/predictions_last17.jsonl`, `json/predictions_last16.jsonl`, các file `predictions.jsonl` của `L15_priortr_s` (gốc, `+102`, `+30`, `+self102`) và `attention.npy` / `prior_q.npy` (nếu có cục bộ hoặc chạy 1 cell CPU trên Kaggle).
 
 **Mục tiêu kiểm chứng (theo phương pháp của FEATHER [B2] & VScan [B4]):**
 - [ ] **Step 1:** Tách toàn bộ metric (`BLEU-1..4`, `METEOR`, `ROUGE-L`, `CIDEr`, `EM`) của `L15_priortr_s` gốc vs các bản thêm bias theo 2 nhóm: `WITH_COORDS` (~10,013 mẫu) và `NO_CAM_TAG` (~6,804 mẫu).

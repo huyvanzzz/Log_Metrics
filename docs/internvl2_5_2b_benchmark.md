@@ -1,8 +1,7 @@
 # InternVL2.5-2B: benchmark thời gian Base và Top-K
 
 Implementation nằm trên branch `internvl2-5-2b-benchmark`, worktree
-`D:\AD\Visualize-InternVL2_5-2B`. Source SmolVLM được lưu riêng tại
-`reference/smolvlm/` để tham khảo; luồng InternVL không phụ thuộc phần này.
+`D:\AD\Visualize-InternVL2_5-2B`. Source SmolVLM cũ đã bị xoá khỏi nhánh `drivemm-7b` (xem lịch sử git, commit `ef02528`).
 
 ## Chạy trên Kaggle
 

@@ -36,7 +36,7 @@ The original `D:\AD\Visualize` checkout was not modified.
 - PEFT checkpoint test forbids base-config network lookup and verifies only
   LoRA tensors are saved. Frozen embeddings are explicitly excluded.
 - Independent review's durable execution-history finding was fixed and reviewed
-  again; details are in `lora_review_notes.md`.
+  again (the review notes were removed from branch `drivemm-7b`; see git history, commit `ef02528`).
 
 ## Compatibility and remaining runtime checks
 

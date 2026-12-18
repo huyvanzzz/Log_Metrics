@@ -1,1 +1,0 @@
--r ../internvl_router_reg/requirements.txt

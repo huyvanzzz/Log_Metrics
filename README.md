@@ -1,80 +1,52 @@
-# InternVL2.5-2B: cache, LoRA and benchmark
+# DriveMM-7B token pruning (branch `drivemm-7b`)
 
-For frozen-projector LoRA training, start with the
-[Kaggle all-split cache notebook](notebooks/kaggle_internvl2_5_2b_projected_cache.ipynb),
-then the [Colab LoRA notebook](notebooks/colab_internvl2_5_2b_lora.ipynb).
-The [training guide](docs/internvl_lora.md) explains publish, profile approval,
-two-epoch rank-32 training, Drive resume and optional natural-EOS evaluation.
+This branch is the working copy for porting the multi-view token-pruning research from
+**InternVL2.5-2B** to **DriveMM-7B** (`DriveMM/DriveMM`, Llama-3 8B + SigLIP, 6 cameras per sample), following
+Prune2Drive and MVPruner. It was split from `internvl2-5-2b-benchmark` at commit `ef02528`.
 
-After training, use the [analysis guide](docs/internvl_analysis.md) and the three
-Kaggle notebooks for [prompt attention](notebooks/kaggle_internvl_prompt_attention.ipynb),
-[generated-token attention](notebooks/kaggle_internvl_generated_attention.ipynb),
-and [causal/localization](notebooks/kaggle_internvl_causal_localization.ipynb).
-They load an HF LoRA adapter, merge FP32 in a separate CPU process, then run
-FP16 on T4 x2 using a compatible existing projected cache; analysis batch and causal K (default64) are configurable.
+**Status: every `internvl_*` package below is still the 2B implementation and has not been ported yet.**
+Nothing in this branch runs DriveMM. The first planned step is a reusable projected-feature cache for the test split,
+cut at the output of `encode_images` (before the `image_newline` merge); the memmap/receipt/fingerprint design in
+`internvl_lora/cache.py` is the template.
 
-For attention-guided Top-K evaluation after LoRA, use the
-[new Kaggle benchmark](notebooks/kaggle_internvl_attention_topk_benchmark.ipynb)
-and [guide](docs/internvl_attention_topk.md). Choose layer indices, K and batch;
-each layer runs a full-test config using the saved prompt attention export,
-natural EOS and original RoPE positions. No baseline is added automatically.
+## What is kept
 
-For Sum24 Top-K/base evaluation, use the
-[existing Sum24 notebook](notebooks/kaggle_internvl_sum24_checks.ipynb) and
-[running guide](docs/internvl_sum24.md). Its default now measures mean direct
-attention over **all valid non-visual native-prompt queries**, including camera
-labels, separators and special tokens, then sums all 24 layers. It recomputes
-these scores from the model/projected cache; an old last-query export cannot
-supply them. Padding and visual queries are excluded; queries before the images
-remain in the mean denominator. No separate image normalization is applied.
+| Area | Packages | Notes |
+|---|---|---|
+| Shared base | `internvl_benchmark`, `internvl_analysis`, `internvl_topk_benchmark`, `internvl_sum24`, `internvl_lora` (cache + sources only are imported) | Imported by almost everything else; port these first. |
+| Router | `internvl_router`, `internvl_router_reg`, `router/` | Label data `router/router_nll.json` was computed by 2B and must be recomputed with DriveMM. |
+| Pre-LLM Top-K benchmarks | `internvl_topk_sweep`, `internvl_sum24_last_topk`, `internvl_head_topk`, `internvl_priortr_benchmark`, `internvl_priortr_last`, `internvl_priortr_inlayer`, `internvl_map_qcts`, `internvl_div_ablation`, `internvl_bias_swap` | Layer/K sweeps, PriorTR, MAP diversity ablation, positional-bias swap. |
+| Online pruning baselines | `internvl_online_pruning` | MVPruner and V2Drop. |
+| Analysis and visualisation | `internvl_head_analysis`, `internvl_compact_checks`, `internvl_priortr_vis`, `internvl_priortr_scores`, `internvl_prompt_mean`, `internvl_drivelm_val` | Causal/localisation, per-head attention, PriorTR figures, official DriveLM val. |
+| Data | `data/drivelm_attention_v1/` | Frozen, model-independent DriveLM metadata (16,817 test questions, causal and localisation subsets). |
+| Tooling | `notebooks/`, `scripts/`, `tests/` | Kaggle notebooks and their builders (`scripts/build_*_notebook.py`), source setup, CPU tests. |
 
-The requested run is benchmark-only: GPU0 Top-K and GPU1 full-token base, both
-using the same post-LoRA checkpoint and all 16,817 test questions. Cell 2 exposes
-`PROMPT_QUERY_MODE='mean_nonvisual'`, `TOP_K=64` and configurable batch8/GPU.
-Use the new mean-query output; attention preparation is excluded from benchmark
-timing. The `last` compatibility mode retains the original export-reduction
-workflow and its optional causal/localization tasks unchanged.
+The 2B layer/head counts (24 layers x 16 heads) and 2048-d features are hard-coded in several packages;
+DriveMM has 32 layers, 32 heads (8 KV) and 4096-d projected features.
 
-Benchmark the pinned pretrained InternVL2.5-2B with all visual tokens (Base)
-and fixed-random Top-K (editable `TOP_K=64` by default), using a reusable FP16 projected test cache.
+## Guides
 
-Start with [the Kaggle notebook](notebooks/kaggle_internvl2_5_2b_timing_benchmark.ipynb)
-and [the running guide](docs/internvl2_5_2b_benchmark.md).
-Push branch `internvl2-5-2b-benchmark`, enable Internet + T4 x2, and run cells
-in order. Attach an existing extracted cache and set `PROJECTED_CACHE_INPUT`
-to skip image download and vision/projector work. Keep CUDA Torch/torchvision
-provided by Kaggle.
+[2B benchmark](docs/internvl2_5_2b_benchmark.md) |
+[LoRA](docs/internvl_lora.md) ([verification](docs/internvl_lora_verification.md)) |
+[analysis](docs/internvl_analysis.md) ([verification](docs/internvl_analysis_verification.md)) |
+[attention Top-K](docs/internvl_attention_topk.md) |
+[Sum24](docs/internvl_sum24.md) |
+[layer/K sweep](docs/internvl_topk_sweep.md) |
+[compact causal/localisation](docs/internvl_compact_checks.md) |
+[online pruning](docs/internvl_online_pruning.md) |
+[router](docs/internvl_router.md), [label generation](docs/router_label_generation_design.md),
+[tau allocation](docs/router_tau_global_allocation.md) |
+[repo reading guide](docs/superpowers/plans/2026-12-15-repo-onboarding-and-reading-guide.md) |
+[positional-bias literature](docs/superpowers/plans/2026-12-17-positional-bias-literature-and-experiments.md).
 
-The benchmark uses batch 16/GPU, FP16, greedy generation, reference-derived
-output quotas capped at 512, original RoPE positions and two sequential
-configurations. These are controlled timing results, not natural-EOS accuracy.
-Cache ZIP and results ZIP are exported separately. Preserve the entire output
-directory for resume; never edit fingerprints to force compatibility.
+## Removed from this branch
 
-## Project layout
+`json/` (2B prediction files), `checkpoint/` (2B router weights), `reference/smolvlm/` (SmolVLM archive),
+`internvl_router_diag/` and `internvl_router_attn/` (router diagnostics and label-attention export, with their notebooks, builders and tests; both already ran on 2B),
+the 2026-12-01 cleanup report/inventory, the LoRA review notes and eight finished implementation plans.
+All of them are still in Git history; restore with `git show ef02528:<path>` or `git checkout ef02528 -- <path>`.
 
-- `internvl_benchmark/`: artifacts, cache, generation, runtime, metrics and ZIP.
-- `internvl_lora/`: all-split cache/publishing, native SFT inputs, LoRA and resume.
-- `internvl_analysis/`: post-LoRA attention, export, causal/localization and figures.
-- `internvl_sum24/`: isolated Sum24 reduction, probing and Top-K/base workflow.
-- `notebooks/` and `scripts/`: active Kaggle notebook/builder and source setup.
-- `data/drivelm_attention_v1/`: frozen causal/localization metadata and audit.
-- `reference/smolvlm/`: original attention, predictor/pruner and probing research,
-  with dependencies/tests/notebooks. Only the three approved measurement groups
-  have InternVL implementations; predictor/pruner/teacher work remains reference.
-- `tests/`: active InternVL, shared DriveLM and Kaggle-helper verification.
+## Tests
 
-Run active tests with `python -m pytest` in an environment with test dependencies.
-Notebook dependencies are pinned in `internvl_benchmark/requirements.txt`.
-Reference tests run separately; they are not collected by the active suite.
-
-## Cache compatibility
-
-The timing benchmark's old cache contains test frames only. The new LoRA cache
-contains train/validation/test groups with a separate schema. Both representations
-are after the projector: vision/projector must remain frozen. Training uses train
-only, best selection uses validation only; optional test is a separate step.
-
-See [the cleanup report](docs/cleanup_report.md) for file-level provenance and
-compatibility checks. Dashboard, old experiment logs and DINOv2 were removed
-from this branch; the original history remains in Git.
+Run `python -m pytest` in an environment with the test dependencies (numpy, torch and the pinned requirements of
+each package). The suite is CPU-only and covers the 2B code, not DriveMM.

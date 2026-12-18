@@ -85,7 +85,7 @@ flowchart TD
 | `notebooks/` | Self-contained Kaggle/Colab notebooks (one per workflow; pull from GitHub `internvl2-5-2b-benchmark`, pin Kaggle CUDA torch via pip constraints, export ZIPs for Save & Run All). |
 | `docs/` | Architecture guides, verification reports, and `docs/superpowers/plans/`. |
 | `tests/` | CPU-runnable unit test suites (`pytest`). |
-| `reference/smolvlm/` | Legacy SmolVLM research archive (separate from active InternVL suites; read only if specifically asked). |
+| `reference/smolvlm/` | (Removed from branch `drivemm-7b`; legacy SmolVLM archive, see git history at commit `ef02528`.) |
 
 ---
 
