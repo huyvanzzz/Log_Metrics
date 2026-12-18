@@ -1,0 +1,135 @@
+import ast
+import json
+from pathlib import Path
+import subprocess
+import sys
+import textwrap
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import build_router_pool_notebook as pools  # noqa: E402
+from build_internvl_router_layer17_notebook import benchmark  # noqa: E402
+
+
+def cells(path):
+    return [''.join(c['source']) for c in json.loads(Path(path).read_text(encoding='utf8'))['cells']]
+
+
+FOUR = cells(ROOT / 'notebooks/kaggle_router_layer17_train_four.ipynb')
+NOTEBOOKS = {v: cells(pools.output_path(*v)) for v in pools.VARIANTS}
+
+
+def test_notebooks_are_current():
+    built = pools.build_all()
+    for variant, nb in built.items():
+        assert [''.join(c['source']) for c in nb['cells']] == NOTEBOOKS[variant], variant
+
+
+def test_setup_matches_four_router_except_patches():
+    original, patched = pools.overlays()
+    # The rebuilt setup reproduces the POOL=2 notebook byte for byte.
+    assert pools.setup_cell(original) == FOUR[1]
+    # Only the pinned prepare changes, and pooled.py is added.
+    assert set(patched) == set(original) | {'internvl_router/pooled.py'}
+    assert [k for k in original if original[k] != patched[k]] == ['internvl_router/prepare.py']
+    prepare = patched['internvl_router/prepare.py']
+    assert 'fixed GT split source' not in prepare and 'split_io.frame_table(records)' in prepare
+    assert "reduce=pool_reduce)" in prepare and "expected_reduce=pool_reduce)" in prepare
+    # All three notebooks share one setup apart from the output folder.
+    setups = {v: c[1].replace(f"routers_layer17_{pools.name(*v)}'", "routers_layer17_X'") for v, c in NOTEBOOKS.items()}
+    assert len(set(setups.values())) == 1
+
+
+@pytest.mark.parametrize('variant', pools.VARIANTS)
+def test_variant_cells(variant):
+    pool, reduce = variant
+    nb = NOTEBOOKS[variant]
+    tag = pools.name(pool, reduce)
+    for src in nb[1:]:
+        compile(src, 'cell', 'exec')
+    assert f"Path('/kaggle/working/routers_layer17_{tag}')" in nb[1]
+    assert f'POOL = {pool}' in nb[2] and f"POOL_REDUCE = '{reduce}'" in nb[2]
+    assert "SOURCES = ('generation',)" in nb[2] and 'GT_NLL' not in ''.join(nb[1:])
+    assert 'TARGET_MEAN_K = 64' in nb[2] and 'RUN_DOWNSTREAM = False' in nb[2]
+    assert 'pool=POOL, pool_reduce=POOL_REDUCE)' in nb[4] and 'split_reference=SPLIT_FILE' in nb[4]
+    assert f"Path('/kaggle/tmp/layer17_{tag}')" in nb[4]
+    # Same NLL resolver, thresholds and train / downstream cells as the four-router run.
+    def resolver(src):
+        return ast.unparse(next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef)))
+    assert resolver(nb[3]) == resolver(FOUR[3])
+    assert nb[5] == FOUR[5] and nb[7] == FOUR[7]
+    taus = next(line for line in FOUR[4].splitlines() if line.startswith('TAUS ='))
+    assert taus in nb[4]
+
+
+def test_embedded_split(tmp_path):
+    src = NOTEBOOKS[pools.VARIANTS[0]][4]
+    start, end = src.index('# Frame split of the four-router run'), src.index('OUTPUT_ROOT.mkdir')
+    ns = dict(json=json, WORK=tmp_path, read_json=lambda p: json.loads(p.read_text()),
+              atomic_json=lambda p, v: p.write_text(json.dumps(v)))
+    exec(src[start:end], ns)
+    split = ns['SAVED_SPLIT']
+    assert len(split) == 34138 and [split.count(i) for i in range(3)] == pools.SPLIT_COUNTS
+    assert json.loads(ns['SPLIT_FILE'].read_text()) == split
+
+
+CHECK = textwrap.dedent("""
+    import numpy as np, pytest
+    from internvl_router import pooled
+
+    rng = np.random.default_rng(0)
+    frames = rng.normal(size=(3, 6, 256, 2048)).astype(np.float16)
+
+    class Reader:
+        manifest = dict(fingerprint='cache')
+        def __getitem__(self, i):
+            return frames[i]
+
+    for pool in (2, 4):
+        side = 16 // pool
+        grid = frames[0].astype(np.float32).reshape(6, side, pool, side, pool, 2048)
+        mean = grid.mean(axis=(2, 4)).reshape(6, side * side, 2048).astype(np.float16)
+        top = grid.max(axis=(2, 4)).reshape(6, side * side, 2048).astype(np.float16)
+        assert np.array_equal(pooled.pool_frame(frames[0], pool), mean)
+        assert np.array_equal(pooled.pool_frame(frames[0], pool, 'mean'), mean)
+        assert np.array_equal(pooled.pool_frame(frames[0], pool, 'max'), top)
+    with pytest.raises(ValueError):
+        pooled.pool_frame(frames[0], 2, 'sum')
+
+    import sys
+    from pathlib import Path
+    out = Path(sys.argv[1])
+    a = pooled.build_pooled(out / 'mean', Reader(), [0, 1, 2], ['a', 'b', 'c'], 4)
+    b = pooled.build_pooled(out / 'max', Reader(), [0, 1, 2], ['a', 'b', 'c'], 4, reduce='max')
+    assert 'reduce' not in a['identity'] and b['identity']['reduce'] == 'max'
+    pooled.verify_pooled(out / 'mean', expected_pool=4, expected_reduce='mean')
+    pooled.verify_pooled(out / 'max', expected_pool=4, expected_reduce='max')
+    with pytest.raises(ValueError, match='reduction'):
+        pooled.verify_pooled(out / 'mean', expected_pool=4, expected_reduce='max')
+    with pytest.raises(ValueError, match='another identity'):
+        pooled.build_pooled(out / 'mean', Reader(), [0, 1, 2], ['a', 'b', 'c'], 4, reduce='max')
+    stored = np.load(out / 'max' / 'pooled.npy')
+    assert np.array_equal(stored[1], pooled.pool_frame(frames[1], 4, 'max'))
+    print('ok')
+""")
+
+
+def test_patched_pooling(tmp_path):
+    pytest.importorskip('numpy')
+    _, patched = pools.overlays()
+    package = tmp_path / 'src'
+    files = {name: benchmark(name) for name in ('internvl_router/__init__.py', 'internvl_router/config.py',
+                                                 'internvl_benchmark/__init__.py', 'internvl_benchmark/store.py')}
+    files.update({k: v for k, v in patched.items() if k in ('internvl_router/config.py', 'internvl_router/pooled.py')})
+    for name, source in files.items():
+        path = package / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding='utf-8')
+    script = tmp_path / 'check.py'
+    script.write_text(CHECK, encoding='utf-8')
+    result = subprocess.run([sys.executable, str(script), str(tmp_path / 'out')], capture_output=True, text=True,
+                            cwd=tmp_path, env={**__import__('os').environ, 'PYTHONPATH': str(package)})
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert result.stdout.strip() == 'ok'
