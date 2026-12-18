@@ -86,9 +86,9 @@ def overlay():
     }.items()}
 
 
-def make_notebook():
+def make_notebook(patches=None):
     notebook = json.loads(benchmark("notebooks/kaggle_internvl_router.ipynb"))
-    patches = overlay()
+    patches = overlay() if patches is None else patches
     overlay_id = hashlib.sha256(json.dumps(patches, sort_keys=True).encode()).hexdigest()[:12]
     for name, source in patches.items():
         compile(source, name, "exec")
