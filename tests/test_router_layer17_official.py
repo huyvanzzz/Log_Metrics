@@ -21,7 +21,7 @@ INPUT = ROOT / 'docs/router-result/layer17_best_four.zip'
 
 def test_official_report_with_questions(tmp_path):
     cell = nbformat.read(NB, as_version=4).cells[7].source
-    losses = ('soft_bce',)
+    losses = ('soft_bce', 'mse')
     scores = [dict(configuration=loss, questions=16817, CIDEr=0.5) for loss in losses]
     regression = SimpleNamespace(launch_benchmark=lambda path: None,
                                  wait_benchmark=lambda path: None,
@@ -29,10 +29,9 @@ def test_official_report_with_questions(tmp_path):
     ns = dict(regression=regression, LOSSES=losses, TEST_COUNT=16817,
               read_json=lambda path: {'count': 16817})
     exec(cell.split('results = []')[0], ns)
-    for name in ('gt', 'generation'):
-        rows = ns['run_test'](name, tmp_path / name / 'reg_run.json')
-        assert rows == [dict(source=name, configuration=loss, questions=16817, CIDEr=0.5)
-                        for loss in losses]
+    rows = ns['run_test']('generation', tmp_path / 'generation' / 'reg_run.json')
+    assert rows == [dict(source='generation', configuration=loss, questions=16817, CIDEr=0.5)
+                    for loss in losses]
 
 
 def test_official_inputs(tmp_path, monkeypatch):
@@ -66,18 +65,17 @@ def test_official_inputs(tmp_path, monkeypatch):
     from internvl_router.selection import build_selection, load_selection, plan_batches
     from internvl_router.data import save_dataset
     from internvl_router.config import K_VALUES, TEST_COUNT
-    from internvl_router_reg.config import RANK
-    regression, reporting = SimpleNamespace(), SimpleNamespace()
-    ns.update(regression=regression, reporting=reporting, RANK=RANK)
-    exec(cells[3][cells[3].index('LOSSES = ('):cells[3].index('from internvl_router.stage')], ns)
-    LOSSES = ns['LOSSES']
-    assert regression.LOSSES == reporting.LOSSES == LOSSES == ('soft_bce',)
-    assert not any('mse' in key for key in ns['EXPECTED'])
+    from internvl_router_reg.config import LOSSES
+    sources = next(ast.literal_eval(node.value) for node in ast.parse(cells[2]).body
+                   if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', None) == 'SOURCES')
+    assert sources == ('generation',)
+    assert LOSSES == ('soft_bce', 'mse')
+    assert all(key.startswith('generation/') for key in ns['EXPECTED'])
     work = tmp_path / 'work'
     work.mkdir()
     (work/'inputs.jsonl').write_bytes(b'{}\n')
     decisions = {}
-    for name in ('gt', 'generation'):
+    for name in sources:
         run = read_json(package/name/'reg_run.json')
         assert run['execution']['benchmark']['sources'] == execution_identity('benchmark')['sources']
         decisions[name] = {}
@@ -110,8 +108,8 @@ def test_official_inputs(tmp_path, monkeypatch):
         (ns['OUTPUT_ROOT']/name).mkdir(parents=True)
     exec(cells[6],ns)
     for name,path in ns['runs'].items():
-        assert read_reg_run(path)['policy']['losses'] == ['soft_bce']
-        assert not (path.parent/'selection/k_mse.npy').exists()
+        assert read_reg_run(path)['policy']['losses'] == list(LOSSES)
+        assert name == 'generation'
         for loss in LOSSES:
             order,ks=load_selection(path.parent,loss)
             np.testing.assert_array_equal(ks,np.load(package/name/f'k_{loss}.npy'))
@@ -125,5 +123,6 @@ def test_official_inputs(tmp_path, monkeypatch):
         (ns['OUTPUT_ROOT']/name).mkdir(parents=True)
     exec(cells[6], ns)
     for path in ns['runs'].values():
-        assert read_json(path.parent/'benchmark/soft_bce/batch.json') == {'loss': 'soft_bce'}
-        assert not (path.parent/'benchmark/mse').exists()
+        for loss in LOSSES:
+            assert read_json(path.parent/'benchmark'/loss/'batch.json') == {'loss': loss}
+    assert not (ns['OUTPUT_ROOT']/'gt').exists()
