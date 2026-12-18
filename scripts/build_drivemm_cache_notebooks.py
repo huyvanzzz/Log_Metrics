@@ -12,7 +12,7 @@ NOTEBOOKS = {'cache': 'kaggle_drivemm_test_cache.ipynb', 'parity': 'kaggle_drive
 
 def setup(output_root, extra_install=''):
     header = f'''
-        # 1. Push the `drivemm-7b` branch first. Kaggle's CUDA torch/torchvision are kept.
+        # 1. Push the `drivemm-7b` branch first. Kaggle's CUDA torch/torchvision and its numpy are kept.
         import os, sys, subprocess, json, tempfile, importlib.metadata
         from pathlib import Path
         SOURCE_REPOSITORY = 'https://github.com/huyvanzzz/Log_Metrics.git'
@@ -28,7 +28,7 @@ def setup(output_root, extra_install=''):
         ensure_no_workers([OUTPUT_ROOT])
         PACKAGES = {PACKAGES!r}
         SOURCE_IDENTITY = sync_source(SOURCE_REPOSITORY, SOURCE_BRANCH, SOURCE, packages=PACKAGES)
-        CUDA_PACKAGES = {{n: importlib.metadata.version(n) for n in ('torch', 'torchvision')}}
+        CUDA_PACKAGES = {{n: importlib.metadata.version(n) for n in ('torch', 'torchvision', 'numpy')}}
         with tempfile.TemporaryDirectory() as directory:
             constraints = Path(directory)/'cuda-constraints.txt'
             constraints.write_text(''.join(n+'=='+v+'\\n' for n,v in CUDA_PACKAGES.items()))
@@ -36,7 +36,7 @@ def setup(output_root, extra_install=''):
                 '--only-binary=tokenizers', '-r', str(SOURCE/'drivemm_cache/requirements.txt')], check=True)
             # EXTRA_INSTALL
         if any(importlib.metadata.version(n)!=v for n,v in CUDA_PACKAGES.items()):
-            raise RuntimeError('CUDA torch/torchvision changed; restore the Kaggle runtime.')
+            raise RuntimeError('torch/torchvision/numpy changed; restore the Kaggle runtime.')
         activate_source(SOURCE, packages=PACKAGES)
         import transformers, tokenizers
         if transformers.__version__ != '4.46.3' or tokenizers.__version__ != '0.20.3':
@@ -127,9 +127,9 @@ def cache_notebook():
 
 def parity_notebook():
     install = f'''
-        # Official DriveMM package (llava) at the pinned commit, without its dependency pins (they would replace CUDA torch).
-        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '-c', str(constraints),
-            'accelerate==0.33.0', 'einops', 'sentencepiece'], check=True)
+        # Official DriveMM package (llava) at the pinned commit, without its dependency pins (they would replace CUDA torch
+        # and numpy). Only einops is needed to import its model classes; no accelerate/tokenizer is used.
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '-c', str(constraints), 'einops'], check=True)
         subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '--no-deps', {OFFICIAL_PIP!r}], check=True)
     '''
     codes = [setup('drivemm_cache_parity', extra_install=install), _with_token('''

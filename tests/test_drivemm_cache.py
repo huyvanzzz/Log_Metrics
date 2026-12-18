@@ -54,11 +54,14 @@ def images(count=6, seed=0):
 def test_vendored_files_are_the_official_bytes_and_load_without_llava():
     for name, (_, digest) in VENDORED.items():
         assert sha256(ROOT / 'drivemm_cache/vendor' / name) == digest
+    import importlib.util
     sys.modules.pop('llava', None)
     sys.modules.pop('llava.utils', None)
+    official_installed = importlib.util.find_spec('llava') is not None  # the parity notebook installs it
     siglip, builder = vendored.load()
     assert hasattr(siglip, 'SigLipVisionTower') and hasattr(builder, 'build_vision_projector')
-    assert 'llava' not in sys.modules and 'llava.utils' not in sys.modules
+    if not official_installed:  # the temporary llava.utils stub must not be left behind
+        assert 'llava' not in sys.modules and 'llava.utils' not in sys.modules
 
 
 def test_vendored_default_config_is_siglip_so400m_384():
