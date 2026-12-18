@@ -43,7 +43,7 @@ Both MVPruner and Prune2Drive use the same DriveMM checkpoint and numerically id
 
 ## Environment
 
-Kaggle's CUDA torch is kept; `transformers==4.43.1` and `tokenizers==0.19.1` (the official pins) are installed. Torch
+Kaggle's CUDA torch is kept; `transformers==4.46.3` and `tokenizers==0.20.3` are installed (the official pins 4.43.1 / 0.19.1 have no wheel for Kaggle's Python 3.13; the SigLIP model code is vendored, transformers only supplies resize/activation utilities). Torch
 differs from the official `2.1.2`; the versions and GPU name are recorded in the manifest. Bit-identity is only
 expected between runs on the same GPU type and library versions, which is what the parity notebook compares.
 

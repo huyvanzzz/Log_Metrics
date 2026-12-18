@@ -1,6 +1,7 @@
-# Keep Kaggle's CUDA torch and torchvision. transformers/tokenizers are the versions pinned by the official DriveMM repo.
-transformers==4.43.1
-tokenizers==0.19.1
+# Keep Kaggle's CUDA torch and torchvision. The official repo pins transformers 4.43.1 / tokenizers 0.19.1, but 0.19.1 has no
+# wheel for Kaggle's Python 3.13; 4.46.3 / 0.20.3 is the nearest pair that installs there (the SigLIP model code is vendored).
+transformers==4.46.3
+tokenizers==0.20.3
 huggingface-hub>=0.23,<1.0
 safetensors>=0.4.3
 numpy>=1.26

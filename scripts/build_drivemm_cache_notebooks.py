@@ -39,7 +39,7 @@ def setup(output_root, extra_install=''):
             raise RuntimeError('CUDA torch/torchvision changed; restore the Kaggle runtime.')
         activate_source(SOURCE, packages=PACKAGES)
         import transformers, tokenizers
-        if transformers.__version__ != '4.43.1' or tokenizers.__version__ != '0.19.1':
+        if transformers.__version__ != '4.46.3' or tokenizers.__version__ != '0.20.3':
             raise RuntimeError('Restart the kernel after the dependency install, then rerun Cell 1.')
         print(SOURCE_IDENTITY)
     '''

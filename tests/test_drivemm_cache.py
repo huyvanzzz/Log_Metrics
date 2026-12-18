@@ -265,6 +265,6 @@ def test_notebooks_are_the_builder_output_and_parse():
         top_level = {t.id for node in config.body if isinstance(node, ast.Assign) for t in node.targets if isinstance(t, ast.Name)}
         assert {'IMAGE_INPUT', 'OUTPUT'} <= top_level, 'configuration must be top-level, not inside the token block'
         setup = ''.join(notebook['cells'][1]['source'])
-        assert "SOURCE_BRANCH = 'drivemm-7b'" in setup and "transformers.__version__ != '4.43.1'" in setup
+        assert "SOURCE_BRANCH = 'drivemm-7b'" in setup and "transformers.__version__ != '4.46.3'" in setup
     parity = ''.join(''.join(c['source']) for c in make_notebooks()['kaggle_drivemm_cache_parity.ipynb']['cells'])
     assert "'--no-deps', 'git+https://github.com/zhijian11/RoboTron-Drive@d384f4363f1a882c8e92e96eb60268c84f879eac'" in parity
