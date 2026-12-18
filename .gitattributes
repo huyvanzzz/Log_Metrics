@@ -9,3 +9,5 @@ internvl_benchmark/adapter.py -text
 internvl_benchmark/preflight.py -text
 internvl_benchmark/inputs.py -text
 internvl_benchmark/config.py -text
+# Vendored official DriveMM source: sha256 pinned to the exact upstream bytes.
+drivemm_cache/vendor/*.py -text

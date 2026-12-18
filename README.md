@@ -5,9 +5,9 @@ This branch is the working copy for porting the multi-view token-pruning researc
 Prune2Drive and MVPruner. It was split from `internvl2-5-2b-benchmark` at commit `ef02528`.
 
 **Status: every `internvl_*` package below is still the 2B implementation and has not been ported yet.**
-Nothing in this branch runs DriveMM. The first planned step is a reusable projected-feature cache for the test split,
-cut at the output of `encode_images` (before the `image_newline` merge); the memmap/receipt/fingerprint design in
-`internvl_lora/cache.py` is the template.
+The first DriveMM piece is `drivemm_cache/`: a reusable fp16 cache of DriveMM's `encode_images` output for the 189
+test frames (official vision code vendored byte for byte, images from a Kaggle input), with a separate notebook that
+checks it bit for bit against the official model. See [the cache guide](docs/drivemm_cache.md).
 
 ## What is kept
 
