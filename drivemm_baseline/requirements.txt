@@ -1,0 +1,14 @@
+# Keep the Colab CUDA torch/torchvision and numpy (the notebook pins them as constraints). transformers 4.46.3 / tokenizers
+# 0.20.3 install on Python 3.12 and 3.13; the official 4.43.1 / 0.19.1 pair has no wheel for 3.13.
+transformers==4.46.3
+tokenizers==0.20.3
+accelerate>=0.34
+einops
+kagglehub==1.0.3
+psutil
+pycocoevalcap==1.2
+huggingface-hub>=0.23,<1.0
+safetensors>=0.4.3
+Pillow>=10
+filelock>=3.13
+tqdm>=4.66

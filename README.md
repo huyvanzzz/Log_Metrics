@@ -8,6 +8,8 @@ Prune2Drive and MVPruner. It was split from `internvl2-5-2b-benchmark` at commit
 The first DriveMM piece is `drivemm_cache/`: a reusable fp16 cache of DriveMM's `encode_images` output for the 189
 test frames (official vision code vendored byte for byte, images from a Kaggle input), with a separate notebook that
 checks it bit for bit against the official model. See [the cache guide](docs/drivemm_cache.md).
+`drivemm_baseline/` runs the unpruned DriveMM-7B on all 16,817 questions from that cache on Colab and records the
+peak VRAM/RAM/disk; see [the baseline guide](docs/drivemm_baseline.md).
 
 ## What is kept
 
