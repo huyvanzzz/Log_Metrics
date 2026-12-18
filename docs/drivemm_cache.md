@@ -37,9 +37,9 @@ Both MVPruner and Prune2Drive use the same DriveMM checkpoint and numerically id
    fp16, and commits a receipt every `COMMIT_FRAMES` frames. After an interruption rerun Cells 3-5; committed frames are
    kept (another GPU count is fine). A different model, frame list, image set or pipeline refuses to reuse the folder.
 3. Save the output folder as a Kaggle Dataset.
-4. Parity notebook (once): attach the cache and the same images, run Cells 1-3. It loads the full checkpoint the official
-   way (`load_pretrained_model`, fp16, `device_map='auto'`, LLM attention `sdpa`) and requires bit-identical
-   preprocessing and features on 5 fixed frames. Result: `parity_report.json`.
+4. Parity notebook (once): attach the cache and the same images, run Cells 1-3. It builds the model with the official
+   `llava` classes up to the LLM (official vision tower + projector, the checkpoint's tensors loaded over them, fp16;
+   the LLM is a tiny stub, ~4 GB download) and requires bit-identical preprocessing and features on 5 fixed frames. Result: `parity_report.json`.
 
 ## Environment
 

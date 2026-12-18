@@ -1,8 +1,10 @@
-"""Parity of a finished cache against the official DriveMM model, loaded with the official `llava` package.
+"""Parity of a finished cache against the official DriveMM model classes, up to (not including) the LLM.
 
-The official path is: load_pretrained_model(<DriveMM>, None, 'llama', multimodal=True) (fp16), process_images(...),
-then model.encode_images(images of one frame). Only the LLM attention implementation is changed (T4 has no
-flash-attention 2); the vision tower and projector code is the official one.
+The official `llava` classes build the model the way `load_pretrained_model` does for a multimodal checkpoint:
+`LlavaLlamaForCausalLM(config)` creates the vision tower (Google weights, last layer removed) and `mm_projector`
+from the DriveMM config; the checkpoint's own tensors for them (the same names `from_pretrained` would map) are then
+loaded over it, in fp16. Only the Llama-3 language model is made tiny (it is never run: `encode_images` stops before
+it), so no 16 GB of LLM weights are downloaded. Preprocessing is the official `process_images`.
 """
 import json
 from pathlib import Path
@@ -13,23 +15,29 @@ import numpy as np
 from internvl_benchmark.cache import _json
 from .cache import CacheReader
 from .images import load_frame, resolve_images
-from .sources import MODEL_ID, MODEL_REVISION, read_frames, resolve_prepared, sha256
+from .sources import VISION_SHARD, read_frames, resolve_model_files, resolve_prepared, sha256
 
 
-def download_model(model_input=''):
-    """The full checkpoint folder (all shards + tokenizer) at the pinned revision, or a local copy of it."""
-    if model_input:
-        return Path(model_input)
-    from huggingface_hub import snapshot_download
-    return Path(snapshot_download(MODEL_ID, revision=MODEL_REVISION))
-
-
-def load_official(model_dir, attn_implementation='sdpa'):
-    from llava.model.builder import load_pretrained_model
-    tokenizer, model, image_processor, _ = load_pretrained_model(
-        str(model_dir), None, 'llama', device_map='auto', attn_implementation=attn_implementation, multimodal=True)
-    model.eval()
-    return model, image_processor
+def load_official(model_input='', device='cuda:0'):
+    """Official model object with the DriveMM vision tower and projector, fp16 on `device` (the first GPU by default); the LLM is a stub."""
+    import torch
+    from llava.model.language_model.llava_llama import LlavaLlamaForCausalLM
+    from .encoder import read_vision_tensors
+    files = resolve_model_files(model_input)
+    config = LlavaLlamaForCausalLM.config_class.from_pretrained(str(files['config.json'].parent))
+    # Only the language model shrinks; hidden_size stays 4096 because the projector maps into it.
+    config.num_hidden_layers, config.intermediate_size, config.vocab_size = 1, 64, 32
+    config.pad_token_id = None
+    config.delay_load = False
+    model = LlavaLlamaForCausalLM(config)
+    tensors = read_vision_tensors(files['model.safetensors.index.json'], files[VISION_SHARD])
+    result = model.load_state_dict(tensors, strict=False)
+    unexpected = list(result.unexpected_keys)
+    missing = [k for k in result.missing_keys if k.startswith(tuple(p for p in ('model.vision_tower.', 'model.mm_projector.')))]
+    if unexpected or missing:
+        raise ValueError(f'Official classes disagree with the checkpoint: unexpected={unexpected[:3]} missing={missing[:3]}')
+    model.to(device=device, dtype=torch.float16).eval()
+    return model, model.get_vision_tower().image_processor
 
 
 def pick_rows(count, frames=5, seed=42):
@@ -47,7 +55,7 @@ def compare(cache_dir, image_input, *, model_input='', prepared_input='', frames
     for raw, digest in reader.manifest['images']['sha256'].items():
         if sha256(resolved[raw]) != digest:
             raise ValueError(f'Image {raw} differs from the one the cache was built from')
-    model, image_processor = load_official(download_model(model_input))
+    model, image_processor = load_official(model_input)
     tower = model.get_vision_tower()
     siglip, _ = vendored.load()
     vendored_processor = siglip.SigLipImageProcessor()
@@ -74,8 +82,8 @@ def compare(cache_dir, image_input, *, model_input='', prepared_input='', frames
     report = dict(
         passed=all(r['bit_equal'] and r['pixels_equal'] for r in results), frames=results,
         cache_manifest_fingerprint=reader.manifest['fingerprint'], cache_features_sha256=reader.manifest['features_sha256'],
-        official_path=dict(loader='llava.model.builder.load_pretrained_model', model_name='llama', torch_dtype='float16',
-                           device_map='auto', attn_implementation='sdpa', vision_tower_dtype=str(tower.dtype),
+        official_path=dict(loader='llava LlavaLlamaForCausalLM(config) + checkpoint vision/projector tensors (LLM stubbed)',
+                           torch_dtype='float16', vision_tower_dtype=str(tower.dtype),
                            vision_tower_device=str(tower.device)),
         versions={n: importlib.metadata.version(n) for n in ('torch', 'transformers', 'accelerate')},
         gpus=[torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())])

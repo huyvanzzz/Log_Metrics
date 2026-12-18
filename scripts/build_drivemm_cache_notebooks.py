@@ -84,10 +84,11 @@ Dataset to reuse the cache; run the parity notebook on it once.
 
 PARITY_INTRO = """# DriveMM cache parity vs the official model
 
-Enable **Internet + GPU T4 x2**. Attach the finished cache (from the cache notebook) and the same test images.
+Enable **Internet + a GPU** (T4 is fine). Attach the finished cache (from the cache notebook) and the same test images.
 Cell 1 also installs the official DriveMM package (`llava`, RoboTron-Drive at a pinned commit, no dependencies).
-Cell 3 downloads the full checkpoint (~17 GB) and loads it the official way (`load_pretrained_model`, fp16,
-`device_map='auto'` over both GPUs; only the LLM attention is `sdpa` because T4 has no flash-attention 2).
+Cell 3 builds the model with the official classes, up to (not including) the LLM: the official vision tower and
+projector with the DriveMM checkpoint's own tensors, fp16 (~4 GB download; the Llama-3 LLM is replaced by a tiny
+stub because `encode_images` never reaches it). One GPU is enough.
 For 5 fixed frames it compares the official `process_images` with the vendored preprocessing, and the official
 `model.encode_images` with the cached rows. Pass = bit-identical for every frame. Result: `parity_report.json`.
 """
@@ -135,13 +136,10 @@ def parity_notebook():
         # 2. Inputs.
         CACHE_INPUT = ''        # the finished cache folder (features.npy, index.json, manifest.json)
         IMAGE_INPUT = ''        # the same test images the cache was built from (hashes are checked)
-        MODEL_INPUT = ''        # optional local full DriveMM checkpoint folder; empty = pinned HF download (~17 GB)
+        MODEL_INPUT = ''        # optional local folder with config.json, index and shard 4; empty = pinned HF download
         PREPARED_INPUT = ''
         FRAMES, SEED = 5, 42
         OUTPUT = OUTPUT_ROOT
-        import torch
-        if torch.cuda.device_count() < 2:
-            raise RuntimeError('T4 x2 is needed to hold the fp16 checkpoint (16.9 GB).')
     '''), '''
         # 3. Load the official model and compare. Pass = bit-identical pixels and features for every frame.
         from drivemm_cache.parity import compare
