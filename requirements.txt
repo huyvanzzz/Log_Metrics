@@ -1,0 +1,15 @@
+# Same pins on Kaggle and Colab (Python 3.12 and 3.13 both have wheels for every line below).
+# torch / torchvision / numpy: keep the runtime's own (the notebooks pass them as constraints).
+transformers==4.46.3
+tokenizers==0.20.3
+accelerate>=0.34
+peft==0.13.2
+einops
+sentencepiece
+safetensors>=0.4.3
+huggingface-hub>=0.23,<1.0
+pycocoevalcap==1.2
+psutil
+Pillow>=10
+tqdm>=4.66
+kagglehub==1.0.3
