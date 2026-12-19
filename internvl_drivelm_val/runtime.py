@@ -52,6 +52,26 @@ def _find_complete_merged_artifact(search_root: Path) -> Path | None:
     return None
 
 
+def _resolve_base_model_dir(base_input: str = '') -> str:
+    """Resolve the full base model directory (contains vision_model.* and mlp1.*)."""
+    if base_input and str(base_input).strip():
+        base_path = Path(base_input)
+        if not base_path.exists():
+            raise FileNotFoundError(f'base_input does not exist: {base_path}')
+        if (base_path / 'config.json').is_file():
+            return str(base_path.resolve())
+        matches = sorted(base_path.rglob('config.json'))
+        if not matches:
+            raise FileNotFoundError(f'No config.json found under base_input: {base_path}')
+        return str(matches[0].parent.resolve())
+    from huggingface_hub import snapshot_download
+
+    return snapshot_download(
+        DEFAULT_BASE_MODEL,
+        revision=DEFAULT_BASE_REVISION,
+    )
+
+
 def _resolve_merged_model(
     merged_model_input: str = '',
     base_input: str = '',
@@ -78,25 +98,7 @@ def _resolve_merged_model(
             verified = verify_artifact(found)
             return str(verified['path'])
 
-    if base_input and str(base_input).strip():
-        base_path = Path(base_input)
-        if not base_path.exists():
-            raise FileNotFoundError(f'base_input does not exist: {base_path}')
-        if (base_path / 'config.json').is_file():
-            base_dir = str(base_path.resolve())
-        else:
-            matches = sorted(base_path.rglob('config.json'))
-            if not matches:
-                raise FileNotFoundError(f'No config.json found under base_input: {base_path}')
-            base_dir = str(matches[0].parent.resolve())
-    else:
-        from huggingface_hub import snapshot_download
-
-        base_dir = snapshot_download(
-            DEFAULT_BASE_MODEL,
-            revision=DEFAULT_BASE_REVISION,
-        )
-
+    base_dir = _resolve_base_model_dir(base_input)
     result = prepare_model(base_dir, adapter_repo, adapter_revision, tmp_merge_dir)
     return str(result['path'])
 
@@ -186,10 +188,17 @@ def prepare_val_run(
     )
     rows = tokenize_val_rows(raw_rows, model_dir)
 
+    # Merged artifact (`model_dir`) is language_model-only; visual cache extraction needs
+    # the full base model (contains `vision_model.*` and `mlp1.*`).
+    cache_model_dir = (
+        str(model_dir)
+        if val_cache_input and str(val_cache_input).strip()
+        else _resolve_base_model_dir(base_input)
+    )
     cache_dir = build_or_load_val_cache(
         root / 'val_projected_cache',
         unique_frames,
-        model_dir,
+        cache_model_dir,
         val_cache_input=val_cache_input,
     )
     attn_dir = build_or_load_val_attention(
