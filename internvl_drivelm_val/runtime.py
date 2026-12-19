@@ -280,15 +280,24 @@ def _atomic_json_pretty(path: Path, payload) -> None:
     os.replace(tmp, path)
 
 
-def build_val_outputs(output) -> dict:
+def _split_batch_starts(count: int, batch_size: int, num_gpus: int = 2) -> list[list[int]]:
+    all_starts = list(range(0, int(count), int(batch_size)))
+    if num_gpus <= 1:
+        return [all_starts]
+    n = len(all_starts)
+    return [all_starts[(r * n) // num_gpus:((r + 1) * n) // num_gpus] for r in range(num_gpus)]
+
+
+def build_val_outputs(output, *, configs_to_include: list[str] | None = None) -> dict:
     """Merge per-batch predictions into DriveLM `output_<config>.json` and ZIP #2 (`drivelm_val_outputs.zip`)."""
     root = Path(output).resolve()
     run = read_json(root / 'run.json')
     count = int(run['count'])
+    target_configs = list(run['configs']) if configs_to_include is None else list(configs_to_include)
 
     outputs: dict[str, str] = {}
     results: list[dict] = []
-    for cname in run['configs']:
+    for cname in target_configs:
         bs = _config_batch_size(run, cname)
         batches_dir = root / 'configs' / cname / 'batches'
         preds: list[dict] = []
@@ -330,7 +339,7 @@ def build_val_outputs(output) -> dict:
     zip_path = root / 'drivelm_val_outputs.zip'
     tmp_zip = root / 'drivelm_val_outputs.zip.tmp'
     with zipfile.ZipFile(tmp_zip, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
-        for cname in run['configs']:
+        for cname in target_configs:
             p = root / f'output_{cname}.json'
             zf.write(p, arcname=p.name)
         for rel in ('swap_stats.json', 'run.json'):
@@ -466,24 +475,45 @@ def _launch_val_workers(
             _PROCESSES.pop(proc.pid, None)
 
 
-def run_val_benchmark(output, *, clean_raw_cache_after_done: bool = False) -> dict:
-    """Run load-balanced 2-GPU val inference (GPU 0=Full_1536, GPU 1=L15_base->bias102) & build ZIP #2."""
+def run_val_benchmark(
+    output,
+    *,
+    clean_raw_cache_after_done: bool = False,
+    configs_to_run: list[str] | None = None,
+) -> dict:
+    """Run 2-GPU val inference (auto-shards single pending config like Full_1536 across both GPUs) & build ZIP #2."""
     root = Path(output).resolve()
     run = read_json(root / 'run.json')
     count = int(run['count'])
     num_gpus = int(run.get('num_gpus', 2))
+    target_configs = list(run['configs']) if configs_to_run is None else list(configs_to_run)
+    for c in target_configs:
+        if c not in run['configs']:
+            raise ValueError(f'Unknown config {c!r}; available: {run["configs"]}')
 
     pending = [
         c
-        for c in run['configs']
+        for c in target_configs
         if not _config_complete(root, c, count, _config_batch_size(run, c))
     ]
+    sched_path = root / 'shard_schedule.json'
     if pending:
         attempt = uuid.uuid4().hex[:8]
         assignments: list[tuple[int, list[str], int, str]] = []
         if num_gpus <= 1:
+            sched_path.unlink(missing_ok=True)
             assignments.append((0, pending, count * len(pending), 'GPU 0 (all)'))
+        elif len(pending) == 1:
+            cname = pending[0]
+            bs = _config_batch_size(run, cname)
+            shards = _split_batch_starts(count, bs, num_gpus=min(2, num_gpus))
+            atomic_json(sched_path, {'attempt': attempt, 'config': cname, 'shards': shards})
+            for r, shard in enumerate(shards):
+                if shard:
+                    r_total = sum(min(bs, count - int(s)) for s in shard)
+                    assignments.append((r, [cname], r_total, f'GPU {r} ({cname} shard {r + 1}/{len(shards)})'))
         else:
+            sched_path.unlink(missing_ok=True)
             gpu0 = ['Full_1536'] if 'Full_1536' in pending else []
             gpu1 = [c for c in ('L15_priortr_s_base', 'L15_priortr_s_plus_bias102') if c in pending]
             extras = [c for c in pending if c not in gpu0 and c not in gpu1]
@@ -494,7 +524,7 @@ def run_val_benchmark(output, *, clean_raw_cache_after_done: bool = False) -> di
                 assignments.append((1, gpu1, count * len(gpu1), 'GPU 1 (L15_base->bias102)'))
         _launch_val_workers(root, assignments, attempt)
 
-    report = build_val_outputs(root)
+    report = build_val_outputs(root, configs_to_include=target_configs)
 
     if clean_raw_cache_after_done and (root / 'drivelm_val_caches.zip').is_file():
         for dirname in ('val_projected_cache', 'val_attention_cache'):

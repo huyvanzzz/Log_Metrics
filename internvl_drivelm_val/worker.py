@@ -73,6 +73,7 @@ def execute_val_config(
     projected_arr,
     attempt: str,
     rank: int = 0,
+    batch_starts: list[int] | None = None,
     generate_fn=None,
     progress=lambda **kw: None,
 ) -> int:
@@ -103,7 +104,12 @@ def execute_val_config(
 
     processed = 0
     k_val = int(selection.shape[1]) if topk else VISUAL
-    for start in range(0, len(rows), int(batch_size)):
+    starts = (
+        list(range(0, len(rows), int(batch_size)))
+        if batch_starts is None
+        else [int(s) for s in batch_starts]
+    )
+    for start in starts:
         bfile = _batch_file(batches_dir, start)
         tfile = _timing_file(batches_dir, start)
         if bfile.exists() and tfile.exists():
@@ -285,6 +291,15 @@ def run_worker(root_dir: str, rank: int, config_names: list[str], attempt: str) 
                 projected_arr=projected_arr,
                 attempt=attempt,
                 rank=rank,
+                batch_starts=(
+                    [int(s) for s in sched['shards'][rank]]
+                    if (
+                        (root / 'shard_schedule.json').exists()
+                        and (sched := read_json(root / 'shard_schedule.json')).get('config') == cname
+                        and rank < len(sched.get('shards', []))
+                    )
+                    else None
+                ),
                 progress=_on_progress,
             )
             base_processed += done_cfg

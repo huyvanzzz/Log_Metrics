@@ -742,3 +742,62 @@ def test_drivelm_val_notebook_ast_and_privacy():
     lower_src = src.lower()
     for pii in ('email', 'institution', 'authors'):
         assert pii not in lower_src
+
+
+def test_split_batch_starts_and_sharded_full_1536(tmp_path):
+    from internvl_drivelm_val.runtime import _split_batch_starts, build_val_outputs
+    from internvl_drivelm_val.worker import execute_val_config
+
+    shards = _split_batch_starts(32, 8, num_gpus=2)
+    assert shards == [[0, 8], [16, 24]]
+
+    rows = [
+        dict(id=f'id_{i}', eval_id=i, row_index=i, feature_index=0, raw_question=f'Q{i}')
+        for i in range(32)
+    ]
+    proj = [np.zeros((6, 256, 4), dtype=np.float32)]
+
+    def fake_gen(model, tokenizer, batch, projected, *, topk):
+        assert topk is False
+        return [dict(prediction=f"A{r['eval_id']}", generated_length=1, stop_reason='eos') for r in batch]
+
+    for rank, s_list in enumerate(shards):
+        done = execute_val_config(
+            tmp_path,
+            config_name='Full_1536',
+            batch_size=8,
+            rows=rows,
+            selection=None,
+            model=None,
+            tokenizer=None,
+            projected_arr=proj,
+            attempt='att1',
+            rank=rank,
+            batch_starts=s_list,
+            generate_fn=fake_gen,
+        )
+        assert done == 16
+
+    (tmp_path / 'run.json').write_text(
+        json.dumps(
+            dict(
+                schema='internvl-drivelm-val-v1',
+                configs=['Full_1536', 'L15_priortr_s_base', 'L15_priortr_s_plus_bias102'],
+                k=64,
+                batch_size_full=8,
+                batch_size_topk=8,
+                config_batch_sizes={'Full_1536': 8, 'L15_priortr_s_base': 8, 'L15_priortr_s_plus_bias102': 8},
+                count=32,
+                num_frames=1,
+                num_gpus=2,
+            )
+        ),
+        encoding='utf-8',
+    )
+    rep = build_val_outputs(tmp_path, configs_to_include=['Full_1536'])
+    assert list(rep['outputs'].keys()) == ['Full_1536']
+    assert (tmp_path / 'output_Full_1536.json').is_file()
+    assert (tmp_path / 'drivelm_val_outputs.zip').is_file()
+    merged = json.loads((tmp_path / 'output_Full_1536.json').read_text(encoding='utf-8'))
+    assert len(merged) == 32
+    assert [r['answer'] for r in merged] == [f'A{i}' for i in range(32)]
