@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 import torch
 
+from drivelmm_o1 import attention
 from drivelmm_o1.images import load_pixel_values
 from drivelmm_o1.runner import CacheSource, Engine, ImageSource
 from drivelmm_o1.remote import modeling_internlm2 as internlm2
@@ -20,7 +21,7 @@ def setup(tiny_model, tokenizer, tmp_path_factory):
 
 def _eager_reference(model, engine, entry, visual):
     """Run the unpatched eager attention class on the same inputs and return per-layer probabilities."""
-    layers = model.language_model.base_model.model.model.layers
+    layers = attention._find_layers(model.language_model)
     patched = [layer.attention.forward for layer in layers]
     for layer in layers:
         del layer.attention.forward            # back to the class's original eager forward

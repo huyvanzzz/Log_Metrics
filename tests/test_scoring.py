@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 
 from drivelmm_o1 import scoring
@@ -46,3 +48,30 @@ def test_all_empty_hypotheses_score_zero_without_crashing():
 def test_missing_prediction_is_an_error():
     with pytest.raises(ValueError, match='no prediction'):
         scoring.score_predictions({}, _samples())
+
+
+FAKE_METEOR = r'''
+import sys
+print("OpenJDK 64-Bit Server VM warning: made-up banner on stdout", flush=True)        # what the JVM can print before the protocol starts
+stats = "7.0 7.0 2.0 2.0 5.0 5.0 2.0 2.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 1.0 7.0 7.0"
+for line in sys.stdin:
+    line = line.rstrip("\n")
+    if line.startswith("SCORE"):
+        print(stats, flush=True)
+    elif line.startswith("EVAL"):
+        n = len(line.split(" ||| ")) - 1
+        for i in range(n):
+            print(f"0.{i + 5}", flush=True)
+        print("0.42", flush=True)
+        break
+'''
+
+
+def test_meteor_survives_stray_output_lines(tmp_path, capsys):
+    fake = tmp_path / 'fake_meteor.py'
+    fake.write_text(FAKE_METEOR, encoding='utf-8')
+    identity = dict(meteor_jar=str(tmp_path / 'meteor-1.5.jar'), java_path='unused', command=[sys.executable, str(fake)])
+    gts = {0: ['a red car'], 1: ['a blue bus']}
+    res = {0: ['a red car'], 1: ['a blue bus']}
+    assert scoring._meteor(gts, res, identity) == pytest.approx(0.42)
+    assert 'ignoring a non-protocol output line' in capsys.readouterr().err

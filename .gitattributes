@@ -1,1 +1,2 @@
 drivelmm_o1/data/* -text
+*.sh text eol=lf

@@ -1,4 +1,4 @@
-"""The exact commands the notebooks run, on the tiny checkpoint (CPU, fp32): cache -> generate (image / cache) -> score -> report."""
+"""The exact commands the Colab script and the Kaggle notebook run, on the tiny checkpoint (CPU, fp32): cache -> generate (image / cache) -> score -> report."""
 import json
 
 from drivelmm_o1 import cli
@@ -18,6 +18,9 @@ def test_notebook_commands_end_to_end(tiny_checkpoint, tmp_path, monkeypatch, ca
         cli.main(['score', '--run-dir', str(run)])
         scores = read_json(run / 'scores.json')
         assert scores['counts']['samples'] == 6 and scores['counts']['mcq'] == 3 and 'open_coco_direct' in scores
+        merged = read_json(run / 'merge.json')
+        assert merged['modules'] == 15 and merged['top1_agreement'] == 1.0 and merged['logit_max_abs_diff'] < 1e-4
+        assert 'LoRA merged' in read_json(run / 'run.json')['merge']
         stages = read_json(run / 'resources.json')['stages']
         assert 'load_model' in stages and any(name.startswith('generate_') for name in stages)
     cli.main(['report', '--run-dir', str(cache_run), '--compare-with', str(image_run)])

@@ -91,7 +91,13 @@ def _forward(self, hidden_states, attention_mask=None, position_ids=None, past_k
 
     key_states = internlm2.repeat_kv(key_states, self.num_key_value_groups)
     value_states = internlm2.repeat_kv(value_states, self.num_key_value_groups)
-    attn_output = F.scaled_dot_product_attention(query_states, key_states, value_states, attn_mask=attention_mask)
+    if getattr(self, '_unpadded', False) and q_len > 1 and q_len == key_states.shape[2]:
+        # no padding in the batch: the mask is exactly "causal", so let SDPA build it (enables the flash kernel, no mask tensor read)
+        attn_output = F.scaled_dot_product_attention(query_states, key_states, value_states, is_causal=True)
+    elif getattr(self, '_unpadded', False) and q_len == 1:
+        attn_output = F.scaled_dot_product_attention(query_states, key_states, value_states)        # one query sees every cached key
+    else:
+        attn_output = F.scaled_dot_product_attention(query_states, key_states, value_states, attn_mask=attention_mask)
     attn_output = attn_output.transpose(1, 2).contiguous().reshape(bsz, q_len, self.hidden_size)
     return self.wo(attn_output), None, past_key_value
 
@@ -108,6 +114,13 @@ def install(language_model, capture=None):
         attention._capture = capture
         attention.forward = _forward.__get__(attention, type(attention))
     return len(layers)
+
+
+def set_unpadded(language_model, flag):
+    """Tell every layer whether the batch being generated has no padding (all prompts equally long, e.g. batch size 1): then SDPA can use
+    is_causal instead of the additive mask. Must be reset to False before a padded batch."""
+    for layer in _find_layers(language_model):
+        layer.attention._unpadded = bool(flag)
 
 
 def _find_layers(language_model):

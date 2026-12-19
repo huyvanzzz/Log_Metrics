@@ -90,3 +90,37 @@ def test_cache_refuses_a_different_run(tmp_path):
 def test_environment_reports_versions(tmp_path):
     info = environment([tmp_path])
     assert info['python'] and info['torch'] and info['transformers'] == '4.46.3' and info['ram_total'] > 0
+
+
+def test_locate_cache_finds_the_single_cache_folder(tmp_path):
+    from drivelmm_o1 import sources
+    cache = tmp_path / 'dataset' / 'drivelmm_o1_cache_full'
+    cache.mkdir(parents=True)
+    (cache / 'manifest.json').write_text('{}')
+    (tmp_path / 'dataset' / 'manifest.json').write_text('{}')            # a manifest without features.f16 is not a cache
+    with pytest.raises(ValueError, match='found 0'):
+        sources.locate_cache(tmp_path / 'dataset' / 'elsewhere')
+    with pytest.raises(ValueError, match='found 0'):
+        sources.locate_cache(tmp_path / 'dataset')
+    (cache / 'features.f16').write_bytes(b'')
+    assert sources.locate_cache(tmp_path / 'dataset') == cache
+    other = tmp_path / 'dataset' / 'second'
+    other.mkdir()
+    (other / 'manifest.json').write_text('{}')
+    (other / 'features.f16').write_bytes(b'')
+    with pytest.raises(ValueError, match='found 2'):
+        sources.locate_cache(tmp_path / 'dataset')
+
+
+def test_fetch_cache_verifies_the_pinned_hash(tmp_path, monkeypatch):
+    import sys, types
+    from drivelmm_o1 import sources
+    store = FeatureStore.create(tmp_path / 'ds' / 'c', ['f0'], dict(model='m'), tokens=2, hidden=4)
+    store.put('f0', np.ones((2, 4), np.float16), dict(absmax=1.0, fp32_fallback=False))
+    store.finalize()
+    digest = FeatureStore.open(tmp_path / 'ds' / 'c').manifest['sha256']
+    monkeypatch.setitem(sys.modules, 'kagglehub', types.SimpleNamespace(dataset_download=lambda handle, path: str(tmp_path / 'ds' / path)))
+    folder, manifest = sources.fetch_cache('owner/name', digest, tmp_path / 'where.txt', folder='c')
+    assert folder == tmp_path / 'ds' / 'c' and (tmp_path / 'where.txt').read_text() == str(folder) and manifest['sha256'] == digest
+    with pytest.raises(ValueError, match='not the pinned'):
+        sources.fetch_cache('owner/name', '0' * 64, folder='c')

@@ -1,4 +1,4 @@
-"""Writes notebooks/partA_kaggle_cache.ipynb and notebooks/partB_colab.ipynb (plain JSON, no nbformat needed)."""
+"""Writes notebooks/partA_kaggle_cache.ipynb (plain JSON, no nbformat needed). Part B has no notebook: scripts/colab_partB.sh drives Colab from the local machine."""
 import json
 from pathlib import Path
 
@@ -73,63 +73,8 @@ print(sorted(p.name for p in pathlib.Path(OUT).iterdir()))
 '''),
 ]
 
-PART_B = [
-    cell('markdown', '''
-# Part B: LLM generation + per-layer attention (Colab L4 / A100 / G4 or an RTX 4090 box)
-One pass produces the answer **and** the attention of all 32 layers (`attn_last.npy`, `attn_mean.npy`, `[rows, 32, 1536]`, fp32, never averaged across layers).
-Two modes: **image** (6 x 448 tiles through the model's ViT, like MVPruner) and **cache** (Part A features, ViT not loaded).
-Every stage logs disk / RAM / VRAM peaks into `<out>/resources.json`.'''),
-    cell('code', SETUP),
-    cell('code', '''
-import shutil, subprocess
-if shutil.which('java') is None:      # scoring (METEOR) needs Java
-    subprocess.run('apt-get install -y -qq default-jre-headless', shell=True, check=True)
-!python -m drivelmm_o1.cli preflight
-'''),
-    cell('code', '''
-import torch
-CKPT = '/content/ckpt'                                  # full checkpoint, 16.2 GB
-OUT = '/content/runs'                                   # one sub folder per run
-IMAGE_ROOT = '/content/images'                          # image mode: folder holding samples/CAM_*/ (DriveLM val images)
-CACHE_DATASET = 'username/drivelmm-o1-cache'            # cache mode: the Kaggle dataset published by Part A
-SMOKE_PER_TYPE = 15                                     # 15 x 10 question types = 150 samples; None = all 4634
-BATCH = 1                                               # L4: 1. A100 / G4: run the calibration cell
-print(torch.cuda.get_device_name(0), torch.cuda.get_device_properties(0).total_memory / 2**30, 'GiB')
-'''),
-    cell('code', '''
-!python -m drivelmm_o1.cli download --checkpoint-dir {CKPT} --what full --resources-dir {OUT}/shared
-'''),
-    cell('markdown', '## 0. A100 / G4 only: pick the batch size (L4 stays at 1)'),
-    cell('code', '''
-!python -m drivelmm_o1.cli calibrate --checkpoint-dir {CKPT} --image-root {IMAGE_ROOT} --out {OUT}/calibration --smoke-per-type 15 --new-tokens 700
-'''),
-    cell('markdown', '## 1. Smoke run, image mode (look at the no-marker count here before the full run)'),
-    cell('code', '''
-sm = f'--smoke-per-type {SMOKE_PER_TYPE}' if SMOKE_PER_TYPE else ''
-!python -m drivelmm_o1.cli generate --checkpoint-dir {CKPT} --image-root {IMAGE_ROOT} --out {OUT}/smoke_image --batch-size {BATCH} {sm}
-!python -m drivelmm_o1.cli score  --run-dir {OUT}/smoke_image
-!python -m drivelmm_o1.cli report --run-dir {OUT}/smoke_image
-!python -m drivelmm_o1.cli resources --dir {OUT}/smoke_image
-'''),
-    cell('markdown', '## 2. Smoke run, cache mode, same samples, then compare with image mode'),
-    cell('code', '''
-import kagglehub
-CACHE = kagglehub.dataset_download(CACHE_DATASET)
-!python -m drivelmm_o1.cli generate --checkpoint-dir {CKPT} --cache-dir {CACHE} --out {OUT}/smoke_cache --batch-size {BATCH} {sm}
-!python -m drivelmm_o1.cli score  --run-dir {OUT}/smoke_cache
-!python -m drivelmm_o1.cli report --run-dir {OUT}/smoke_cache --compare-with {OUT}/smoke_image
-'''),
-    cell('markdown', '## 3. Full run (resumable: run the cell again after a disconnect)'),
-    cell('code', '''
-MODE = '--cache-dir ' + CACHE            # or: '--image-root ' + IMAGE_ROOT
-!python -m drivelmm_o1.cli generate --checkpoint-dir {CKPT} {MODE} --out {OUT}/full --batch-size {BATCH}
-!python -m drivelmm_o1.cli score --run-dir {OUT}/full
-!python -m drivelmm_o1.cli resources --dir {OUT}/full
-'''),
-]
-
 if __name__ == '__main__':
     (ROOT / 'notebooks').mkdir(exist_ok=True)
-    for name, cells in (('partA_kaggle_cache', PART_A), ('partB_colab', PART_B)):
+    for name, cells in (('partA_kaggle_cache', PART_A),):
         (ROOT / 'notebooks' / f'{name}.ipynb').write_text(json.dumps(notebook(cells), indent=1, ensure_ascii=False), encoding='utf-8')
         print('wrote', name)

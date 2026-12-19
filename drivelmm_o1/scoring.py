@@ -13,6 +13,7 @@ import queue
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -81,10 +82,31 @@ def _meteor_text(text):
 EMPTY_PLACEHOLDER = 'EMPTYHYP'  # METEOR's line protocol cannot carry an empty hypothesis; one unmatched token stands in
 
 
+def _numbers(line):
+    try:
+        return [float(part) for part in line.split()]
+    except ValueError:
+        return None
+
+
+def _is_stats(line):
+    """A METEOR SCORE reply: one line of 8+ numbers (23 for METEOR 1.5)."""
+    numbers = _numbers(line)
+    return numbers is not None and len(numbers) >= 8
+
+
+def _is_score(line):
+    numbers = _numbers(line)
+    return numbers is not None and len(numbers) == 1
+
+
 def _meteor(gts, res, identity):
+    """METEOR 1.5 over its -stdio protocol. Lines that are not protocol replies (a JVM warning printed to stdout, as seen on Colab) are skipped
+    and reported on stderr, so one stray line cannot shift every later reply by one."""
     jar = Path(identity['meteor_jar'])
-    command = [identity['java_path'], '-Xmx2G', '-jar', str(jar), '-', '-', '-stdio', '-l', 'en', '-norm']
+    command = identity.get('command') or [identity['java_path'], '-Xmx2G', '-jar', str(jar), '-', '-', '-stdio', '-l', 'en', '-norm']
     output = queue.Queue()
+    ignored = []
     with tempfile.TemporaryFile() as errors:
         proc = subprocess.Popen(command, cwd=jar.parent, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
 
@@ -99,26 +121,32 @@ def _meteor(gts, res, identity):
             proc.stdin.write((line + '\n').encode('utf-8'))
             proc.stdin.flush()
 
-        def receive():
-            try:
-                line = output.get(timeout=120)
-            except queue.Empty as exc:
-                raise RuntimeError('METEOR protocol timed out') from exc
-            if line is None:
-                errors.seek(0)
-                raise RuntimeError('METEOR exited: ' + errors.read().decode('utf-8', errors='replace'))
-            return line.decode('utf-8').strip()
+        def receive(accept):
+            while True:
+                try:
+                    line = output.get(timeout=120)
+                except queue.Empty as exc:
+                    raise RuntimeError('METEOR protocol timed out') from exc
+                if line is None:
+                    errors.seek(0)
+                    raise RuntimeError('METEOR exited: ' + errors.read().decode('utf-8', errors='replace') + f' (ignored lines: {ignored[:3]})')
+                text = line.decode('utf-8', errors='replace').strip()
+                if accept(text):
+                    return text
+                ignored.append(text[:200])
+                if len(ignored) == 1:
+                    print(f'METEOR: ignoring a non-protocol output line: {text[:200]!r}', file=sys.stderr)
         try:
             stats = []
             for key in gts:
                 reference = _meteor_text(gts[key][0])
                 hypothesis = _meteor_text(res[key][0]).replace('  ', ' ').strip() or EMPTY_PLACEHOLDER
                 send(' ||| '.join(('SCORE', reference, hypothesis)))
-                stats.append(receive())
+                stats.append(receive(_is_stats))
             send('EVAL' + ''.join(' ||| ' + stat for stat in stats))
             for _ in stats:
-                float(receive())
-            return float(receive())
+                receive(_is_score)
+            return float(receive(_is_score))
         finally:
             if proc.poll() is None:
                 proc.kill()

@@ -47,7 +47,7 @@ def run(ckpt, out):
     result = dict(transformers=np.array(transformers.__version__), python=np.array(sys.version.split()[0]))
     for label, patched in (('eager', False), ('sdpa', True)):
         capture = Capture(3, 24)
-        model = load_model(ckpt, device='cpu', dtype=torch.float32, capture=capture if patched else None)
+        model = load_model(ckpt, device='cpu', dtype=torch.float32, capture=capture if patched else None, merge=False)  # this script compares libraries, not the merge
         if not patched:  # undo the SDPA patch: the checkpoint's original eager attention
             for layer in model.language_model.base_model.model.model.layers:
                 layer.attention.__dict__.pop('forward', None)

@@ -37,7 +37,7 @@ def test_saved_lora_model_reloads_with_identical_outputs(tmp_path, tiny_checkpoi
         source = tiny_checkpoint / name
         if source.exists() and name not in ('config.json', 'model.safetensors.index.json'):
             (tmp_path / 'm' / name).write_bytes(source.read_bytes())
-    loaded = load_model(tmp_path / 'm', device='cpu', dtype=torch.float32)
+    loaded = load_model(tmp_path / 'm', device='cpu', dtype=torch.float32, merge=False)
     ids = torch.randint(3, 1000, (1, 12))
     reference = original.language_model(input_ids=ids, use_cache=False).logits
     assert torch.allclose(loaded.language_model(input_ids=ids, use_cache=False).logits, reference, atol=1e-4)
@@ -54,4 +54,4 @@ def test_incomplete_checkpoint_is_an_error(tmp_path, tiny_checkpoint):
     shard = index['weight_map'].pop(victim)
     (tmp_path / 'broken' / 'model.safetensors.index.json').write_text(json.dumps(index))
     with pytest.raises(Exception):
-        load_model(tmp_path / 'broken', device='cpu', dtype=torch.float32)
+        load_model(tmp_path / 'broken', device='cpu', dtype=torch.float32, merge=False)

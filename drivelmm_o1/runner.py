@@ -12,6 +12,7 @@ import time
 import numpy as np
 import torch
 
+from . import attention
 from .attention import Capture
 from .data import ImageResolver
 from .files import read_json, write_json
@@ -101,6 +102,7 @@ class Engine:
         use_capture = want_attention and self.capture is not None
         if use_capture:
             self.capture.arm(starts, image_index)
+        attention.set_unpadded(self.model.language_model, all(len(e['ids']) == longest for e in entries))
         try:
             out = self.model.generate(input_ids=input_ids.to(self.device), attention_mask=mask.to(self.device), **visual,
                                       do_sample=False, num_beams=1,
@@ -111,6 +113,8 @@ class Engine:
             if use_capture:
                 self.capture.armed = False
             raise
+        finally:
+            attention.set_unpadded(self.model.language_model, False)
         last, mean = self.capture.disarm() if use_capture else (None, None)
         results = []
         for b in range(batch):
@@ -177,7 +181,8 @@ class RunStore:
 def run(engine, source, samples, out_dir, batch_size, monitor, env=None, log=print, max_batches=None):
     """Generate for every sample not yet in `out_dir`. Batch 1 keeps file order; larger batches go longest-prompt first."""
     identity = dict(mode=source.mode, layers=engine.layers, image_tokens=engine.image_tokens, max_new_tokens=engine.max_new_tokens, min_new_tokens=engine.min_new_tokens,
-                    greedy=True, template='internvl2_5', attention='per-layer, mean over heads, image keys; last + mean-after-</img>')
+                    greedy=True, template='internvl2_5', merge='LoRA merged once after load: fp32 per module -> weight dtype',
+                    kernels='SDPA is_causal when the batch has no padding; lm_head on the last position only', attention='per-layer, mean over heads, image keys; last + mean-after-</img>')
     store = RunStore(out_dir, [s['id'] for s in samples], identity, engine.layers, engine.image_tokens)
     pending = [e for e in engine.encode_all([s for s in samples if s['id'] not in store.done])]
     if batch_size > 1:

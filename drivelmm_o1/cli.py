@@ -1,7 +1,8 @@
-"""Command line for every stage; the notebooks call the same functions.
+"""Command line for every stage (Part A runs from its Kaggle notebook, Part B from scripts/colab_partB.sh; both call these commands).
 
   python -m drivelmm_o1.cli cache    --checkpoint-dir CK --image-root IMG --out CACHE [--limit-frames N]
   python -m drivelmm_o1.cli generate --checkpoint-dir CK (--image-root IMG | --cache-dir CACHE) --out RUN [--smoke-per-type 15] [--batch-size 1]
+  python -m drivelmm_o1.cli fetch-cache --dataset OWNER/NAME [--sha256 H] [--write-path FILE]
   python -m drivelmm_o1.cli score    --run-dir RUN
   python -m drivelmm_o1.cli resources --dir RUN_OR_CACHE
 """
@@ -51,10 +52,20 @@ def cmd_download(args):
         monitor.stop()
 
 
+def cmd_fetch_cache(args):
+    """Download + verify the Part A cache dataset; `--write-path` stores the folder for the later commands."""
+    from . import sources
+    folder, manifest = sources.fetch_cache(args.dataset, args.sha256, args.write_path)
+    print(f'cache ok: {folder} | frames {len(manifest["frames"])} | sha256 {manifest["sha256"][:16]}')
+
+
 def cmd_report(args):
     from .report import compare_runs, marker_report
     if args.compare_with:
         print(json.dumps(compare_runs(args.run_dir, args.compare_with), indent=2))
+    merge_file = Path(args.run_dir) / 'merge.json'
+    if merge_file.exists():
+        print(json.dumps({'merge': read_json(merge_file)}, indent=2))
     ids = set(read_json(Path(args.run_dir) / 'samples.json'))
     print(json.dumps(marker_report(args.run_dir, [s for s in load_samples() if s['id'] in ids]), indent=2))
 
@@ -74,8 +85,21 @@ def cmd_cache(args):
         monitor.stop()
 
 
+def _load(args, out, monitor, env, samples, capture, cache_mode, device, dtype):
+    """Model + tokenizer with the LoRA merged once and checked on a real question text (logits before/after); report -> out/merge.json."""
+    from .merge import format_report, make_probe
+    from .model import load_model, load_tokenizer
+    tokenizer = load_tokenizer(args.checkpoint_dir)
+    with measured(monitor, out, 'load_model', env):
+        model = load_model(args.checkpoint_dir, device=device, dtype=dtype, drop_vision=cache_mode, capture=capture,
+                           probe_ids=make_probe(tokenizer, samples))
+    write_json(Path(out) / 'merge.json', model.merge_report)
+    print(format_report(model.merge_report))
+    return model, tokenizer
+
+
 def cmd_generate(args):
-    from .model import capture_for, load_model, load_tokenizer
+    from .model import capture_for
     from .runner import CacheSource, Engine, ImageSource, run
     from .vision_cache.cache import FeatureStore
     samples = _samples(args)
@@ -88,9 +112,7 @@ def cmd_generate(args):
         env = environment([out, args.checkpoint_dir])
         capture = capture_for(args.checkpoint_dir)
         cache_mode = bool(args.cache_dir)
-        with measured(monitor, out, 'load_model', env):
-            model = load_model(args.checkpoint_dir, device=device, dtype=dtype, drop_vision=cache_mode, capture=capture)
-            tokenizer = load_tokenizer(args.checkpoint_dir)
+        model, tokenizer = _load(args, out, monitor, env, samples, capture, cache_mode, device, dtype)
         engine = Engine(model, tokenizer, capture=capture, device=device, max_new_tokens=args.max_new_tokens)
         source = (CacheSource(FeatureStore.open(args.cache_dir), device, dtype, model.num_image_token) if cache_mode
                   else ImageSource(args.image_root, samples, device, dtype, size=_image_size(args.checkpoint_dir)))
@@ -102,7 +124,7 @@ def cmd_generate(args):
 def cmd_calibrate(args):
     """Worst case = the longest prompts generating `--new-tokens` tokens each, batch 1,2,4.. until the first OOM."""
     from .calibrate import calibrate, format_table
-    from .model import capture_for, load_model, load_tokenizer
+    from .model import capture_for
     from .runner import CacheSource, Engine, ImageSource
     from .vision_cache.cache import FeatureStore
     samples = _samples(args)
@@ -114,9 +136,7 @@ def cmd_calibrate(args):
         env = environment([out, args.checkpoint_dir])
         capture = capture_for(args.checkpoint_dir)
         cache_mode = bool(args.cache_dir)
-        with measured(monitor, out, 'load_model', env):
-            model = load_model(args.checkpoint_dir, device=device, dtype=dtype, drop_vision=cache_mode, capture=capture)
-            tokenizer = load_tokenizer(args.checkpoint_dir)
+        model, tokenizer = _load(args, out, monitor, env, samples, capture, cache_mode, device, dtype)
         engine = Engine(model, tokenizer, capture=capture, device=device)
         source = (CacheSource(FeatureStore.open(args.cache_dir), device, dtype, model.num_image_token) if cache_mode
                   else ImageSource(args.image_root, samples, device, dtype, size=_image_size(args.checkpoint_dir)))
@@ -135,6 +155,10 @@ def cmd_preflight(args):
     """Scoring dependencies (Java METEOR) work, before any GPU time is spent."""
     from .scoring import coco_scores
     scores = coco_scores(['a red car drives along the road', 'a blue bus stops'], ['a red car drives along the road', ''])
+    expected = dict(zip(('BLEU-1', 'METEOR', 'ROUGE-L', 'CIDEr'), (0.565, 0.655, 0.5, 5.0)))      # known values of this pair (Java 8 and 21 on Windows)
+    wrong = {k: (round(scores[k], 3), v) for k, v in expected.items() if abs(scores[k] - v) > 0.01}
+    if wrong:
+        raise RuntimeError(f'scoring preflight: metrics differ from the known values on this machine (got, expected): {wrong}')
     print('scoring preflight ok:', {k: round(v, 3) for k, v in scores.items()})
 
 
@@ -165,6 +189,11 @@ def main(argv=None):
     p.add_argument('--what', choices=('vision', 'full'), required=True)
     p.add_argument('--resources-dir', required=True)
     p.set_defaults(func=cmd_download)
+    p = sub.add_parser('fetch-cache')
+    p.add_argument('--dataset', required=True)
+    p.add_argument('--sha256')
+    p.add_argument('--write-path')
+    p.set_defaults(func=cmd_fetch_cache)
     p = sub.add_parser('report')
     p.add_argument('--run-dir', required=True)
     p.add_argument('--compare-with')

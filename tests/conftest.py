@@ -72,11 +72,20 @@ def tiny_checkpoint(tmp_path_factory, meta_dir):
 
 @pytest.fixture(scope='session')
 def tiny_model(tiny_checkpoint):
+    """The model exactly as the CLI builds it: LoRA merged once after loading (with the before/after logits probe)."""
     from drivelmm_o1.attention import Capture
     from drivelmm_o1.model import load_model
     capture = Capture(num_layers=3, image_tokens=24)
-    model = load_model(tiny_checkpoint, device='cpu', dtype=torch.float32, capture=capture)
+    probe = torch.randint(3, 1000, (1, 16), generator=torch.Generator().manual_seed(0))
+    model = load_model(tiny_checkpoint, device='cpu', dtype=torch.float32, capture=capture, probe_ids=probe)
     return model, capture
+
+
+@pytest.fixture(scope='session')
+def tiny_unmerged(tiny_checkpoint):
+    """Same checkpoint with the adapters kept (reference for the merge tests)."""
+    from drivelmm_o1.model import load_model
+    return load_model(tiny_checkpoint, device='cpu', dtype=torch.float32, merge=False)
 
 
 def make_samples(root, count=4, frames=2, seed=0):
