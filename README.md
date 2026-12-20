@@ -30,6 +30,58 @@ wsl -d Ubuntu -- bash /mnt/d/AD/Visualize-DriveLMMo1/scripts/colab_partB.sh <ste
 `huyhuy12334/cache-drivelmmo1-test` (sha256 pinned in the script); the images are `D:/Downloads/drivelm_nus_imgs_val.zip` (only for image mode / the
 image-vs-cache comparison). Results land in `D:/Downloads/drivelmm_o1_runs/<session>/<run>/`.
 
+`stop` does nothing unless `FORCE_STOP=1`: stop the runtime only when you decide to (an idle L4 still burns about 2.7 CU/h).
+Progress: `scripts/colab_progress.sh [SESSION] [RUN]` (one read-only report) or `scripts/colab_watch.sh [SESSION] [RUN] [SECONDS]` (one self-updating line).
+
+### Backup to Drive and restore after a lost runtime
+- `drive`: checks `/content/drive/MyDrive`; if missing it runs `colab drivemount`, which needs you to approve the browser prompt and press Enter within about two minutes.
+- `backup`: starts `scripts/vm_backup.py` on the runtime (idempotent, every `BACKUP_MINUTES`, default 15) into `MyDrive/drivelmm_o1_runs/full/`: run files, the log,
+  only the finished lines of `predictions.jsonl`, and the attention rows that are new since the last pass as `attn_chunks/rows_<first>_<last>_<ts>.npz` (fp32, so lossless).
+  A last pass runs when `<RUN>.exit` appears.
+- `restore` (on a new runtime, after `up -> setup -> model -> cache -> drive`): `scripts/restore_run.py` rebuilds `runs/full` from Drive. A row is kept only when it has both its prediction
+  line and its attention in a valid chunk (a cut last line or a truncated/non-finite chunk is skipped with a warning; the remaining rows are simply generated again). It refuses to
+  write into a run that already has data; `--report-only` writes nothing; `--compare-with LIVE_RUN` checks the rebuilt rows bit-for-bit against a running job.
+  Then run `calibrate` if the GPU is not the same L4 (pick `BATCH`), `backup`, and `full`, which continues from the restored rows.
+- Do not edit `runner.py`, `model.py` or `attention.py` between the interrupted run and the resumed one: `run.json` records the identity and a different one is refused.
+  Batch size and GPU are not part of the identity, but a different batch can change a few answers slightly (padding), so compare by rows rather than expecting identical text.
+- Checked: `tests/test_restore_run.py` (restored then resumed run equals an uninterrupted one, answers and both attention arrays) and, on the live L4 runtime, 3400 backed-up rows
+  against the running job: 0 attention rows and 0 prediction lines differ.
+
+## Judge scoring exactly like MVPruner (full 4634, or fixed samples of 100 / 10)
+`drivelmm_o1/judge.py` reproduces MVPruner's `drivelmm-o1/evaluation/evaluation_script.py` (commit 53ecc44). `drivelmm_o1/judge_prompt.py` is generated
+from that file by `scripts/gen_judge_prompt.py`: system prompt, 13 keys, JSON schema and the functions `extract_final_answer`, `extract_options`,
+`parse_score_json`, `compute_mcq_score`, `summarize` are its source text. `tests/test_judge_mvpruner.py` runs MVPruner's own `process_item`,
+`evaluate_steps`, `summarize` and `write_csv` on all 4634 questions of a run and checks byte for byte the same requests, rows, summary and CSV.
+Standard library only (any Python 3.10+). The key comes from the environment of the window you run in; it is never printed or stored:
+```
+cmd:  set OPENAI_API_KEY=sk-...        PowerShell:  $env:OPENAI_API_KEY="sk-..."
+
+python -m drivelmm_o1.judge --probe [--batch]                         # one synthetic request / a 2-request batch
+python -m drivelmm_o1.judge --run-dir RUN --set 10                    # one request at a time, as MVPruner
+python -m drivelmm_o1.judge --run-dir RUN --set 100 --batch           # OpenAI Batch API: the same requests, half price, <= 24 h
+python -m drivelmm_o1.judge --run-dir RUN --set full --batch          # all 4634 questions
+python -m drivelmm_o1.judge --run-dir RUN --set full --status | --dry-run | --batch-status | --batch-cancel
+```
+What MVPruner does, and so what this does, for every question (MCQ and open alike, including the 41 with an empty reference):
+- question = the prompt the model saw (`prompt + "\n<image>\n" + question`, as MVPruner's inference.py stores it), ground truth =
+  `**Step-by-Step Reasoning**: <steps> **Final Answer**: <final answer>`, response = the model's whole answer;
+- gpt-4o-mini, temperature 0, max_tokens 500, strict JSON schema with 13 keys (12 metrics + "Overall Score", which the judge computes itself);
+- an API failure is retried (the openai client's 2 own retries inside each of MVPruner's 3 attempts, 2 s / 4 s apart); an unreadable reply is
+  not retried; a question that still fails is dropped and never sent again; scores = mean over the judged questions x10.
+  "Overall Score" x10 is MVPruner's Overall Reasoning (baseline 74.37 in its Table 1). `summary.json` also carries MVPruner's `mcq_accuracy`
+  (letter match, no AI, over the judged questions; not in the paper). `scores.json` of the run is unchanged.
+
+Output `results/judge/<run>/<set>_<model>[_<--out-name>]/` inside this repo (`<run>` = last two parts of `--run-dir`, e.g. `o1l4_full`; `results/` is git-ignored; `--results-dir` changes the base): `eval.json`, `eval.csv`, `summary.json` (MVPruner's files and format),
+`judgments.jsonl` (outcome, raw reply, usage, the model version the API returned), `extras.json` (dropped questions, per type, Overall without the
+41 empty references, cost, and for the samples an estimate of the full set with a bootstrap interval), `meta.json`, `batch.json` (batch mode).
+- Samples (`drivelmm_o1/data/judge_ids_100.json`, `python -m drivelmm_o1.judge_select`): 100 of the 4593 questions with a reference, all 10 types in
+  proportion (11/10/11/11/11/10/9/9/8/10), PAM k-medoids on TF-IDF of the inputs, one per frame; the 10 = per type the chosen question of the largest
+  cluster. MVPruner has no such samples; on them the same formula applies.
+- Batch mode: batches of `--chunk` (1000) requests one after another; an error line counts as one attempt (resent up to 3), a question an expired or
+  cancelled batch never reached is resent without counting. Ctrl-C leaves the batch running; the same command collects it.
+- What cannot be the same: the gpt-4o-mini version behind the name (recorded), temperature-0 noise, and the generation itself (see below).
+- `--provider nvidia` sends the same requests plus `enable_thinking: false` to Nemotron: not comparable with MVPruner.
+
 ## What is the same as MVPruner (`drivelmm-o1/evaluation/inference.py`, commit 53ecc44)
 Annotation files (sha256-pinned), prompt prefix + `'\n<image>\n'` + question, `internvl2_5` template and system prompt, six 448x448 bicubic tiles with
 ImageNet normalisation (1536 image tokens), bf16, greedy, `max_new_tokens=2000`, `min_new_tokens=1`, eos `<|im_end|>`.

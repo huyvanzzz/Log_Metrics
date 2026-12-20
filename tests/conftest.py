@@ -113,3 +113,10 @@ def make_samples(root, count=4, frames=2, seed=0):
 def _no_grad():
     with torch.no_grad():
         yield
+
+
+@pytest.fixture(autouse=True)
+def judge_results_in_tmp(tmp_path, monkeypatch):
+    """Judge tests never write into the repo's real results/ folder."""
+    from drivelmm_o1 import judge
+    monkeypatch.setattr(judge, 'DEFAULT_RESULTS', tmp_path / 'judge_results')

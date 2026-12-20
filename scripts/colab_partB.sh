@@ -14,6 +14,10 @@
 #   smoke      150 samples (SMOKE_PER_TYPE=15): image mode (if IMAGES=1), cache mode, scores, no-marker report, comparison
 #   full       all 4634 samples, resumable (MODE=cache|image, BATCH=n)
 #   status     tail of every log + compute-unit balance
+#   drive      mount Google Drive on the runtime (YOU must click the consent link and press Enter in this terminal within ~2 minutes)
+#   backup     start the loop that copies the run to Drive every 15 minutes (scripts/vm_backup.py; needs `drive` first)
+#   restore    after a NEW runtime replaced a lost one (up, setup, model, cache, drive done): rebuild /content/runs/full from the Drive
+#              backup (scripts/restore_run.py); then `calibrate` if the GPU changed and `full` (BATCH=n) carries on where it stopped
 #   pull       download the results to OUT_LOCAL
 #   check      sessions + compute-unit balance
 #   stop       release the runtime
@@ -45,6 +49,7 @@ RUNS=/content/runs
 LOGS=/content/logs
 IMG=/content/images
 CACHE_FILE=/content/cache_path.txt
+DRIVE_BACKUP="${DRIVE_BACKUP:-/content/drive/MyDrive/drivelmm_o1_runs/full}"
 RUN_FILES="predictions.jsonl scores.json resources.json merge.json run.json samples.json calibration.json attn_last.npy attn_mean.npy"
 
 say() { printf '\n== %s\n' "$*" >&2; }
@@ -214,6 +219,46 @@ EOF
   job full "python3 -m drivelmm_o1.cli generate --checkpoint-dir $CKPT $source --out $RUNS/full --batch-size $BATCH && python3 -m drivelmm_o1.cli score --run-dir $RUNS/full && python3 -m drivelmm_o1.cli resources --dir $RUNS/full"
 }
 
+step_drive() {
+  say "mount Google Drive on $SESSION: open the link it prints, allow access, then press Enter HERE within about 2 minutes (a late Enter = 'mount failed': run it again)"
+  if [ "$DRY_RUN" != 1 ]; then
+    local mounted
+    mounted="$(remote <<EOF || true
+test -d /content/drive/MyDrive && echo mounted
+EOF
+)"
+    if [ "$mounted" = mounted ]; then say "Drive is already mounted"; return 0; fi
+  fi
+  local_run "$COLAB" drivemount -s "$SESSION"
+  remote <<EOF
+test -d /content/drive/MyDrive && echo "Drive mounted at /content/drive"
+EOF
+}
+
+step_backup() {
+  say "start the Drive backup loop on $SESSION (every ${BACKUP_MINUTES:-15} min, run ${BACKUP_RUN:-full})"
+  remote <<EOF
+test -d /content/drive/MyDrive || { echo "Google Drive is not mounted on this runtime: run the drive step first"; exit 1; }
+if pgrep -f '[v]m_backup.py' >/dev/null; then
+  echo "the backup loop is already running"
+else
+  cd $CODE && setsid nohup python3 scripts/vm_backup.py ${BACKUP_RUN:-full} ${BACKUP_MINUTES:-15} >> $LOGS/backup.log 2>&1 < /dev/null &
+  sleep 15
+  tail -n 3 $LOGS/backup.log
+fi
+EOF
+}
+
+step_restore() {
+  say "rebuild $RUNS/full from the Drive backup $DRIVE_BACKUP"
+  remote <<EOF
+test -f $DRIVE_BACKUP/run.json || { echo "no backup at $DRIVE_BACKUP: is Drive mounted (step drive)?"; exit 1; }
+test ! -e $RUNS/full/predictions.jsonl || { echo "$RUNS/full already holds a run: nothing restored"; exit 1; }
+EOF
+  job restore "python3 scripts/restore_run.py --drive $DRIVE_BACKUP --out $RUNS/full"
+  say "next: calibrate if the GPU is not the old one, then full (BATCH=n): it resumes with the rows that were restored"
+}
+
 step_status() {
   remote <<EOF
 for f in $LOGS/*.log; do [ -e "\$f" ] || continue; echo "--- \$f"; tail -n 4 "\$f" | cut -c1-200; done
@@ -261,6 +306,6 @@ step_stop() {
 }
 
 case "${1:-}" in
-  up|setup|selftest|model|cache|images|calibrate|smoke|full|status|pull|check|stop) "step_$1" ;;
+  up|setup|selftest|model|cache|images|calibrate|smoke|full|status|drive|backup|restore|pull|check|stop) "step_$1" ;;
   *) awk 'NR > 1 && /^set -/ { exit } NR > 1' "${BASH_SOURCE[0]}"; [ -z "${1:-}" ] || die "unknown step: $1" ;;
 esac

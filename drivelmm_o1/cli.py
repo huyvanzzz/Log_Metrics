@@ -5,6 +5,7 @@
   python -m drivelmm_o1.cli fetch-cache --dataset OWNER/NAME [--sha256 H] [--write-path FILE]
   python -m drivelmm_o1.cli score    --run-dir RUN
   python -m drivelmm_o1.cli resources --dir RUN_OR_CACHE
+  python -m drivelmm_o1.cli judge    --run-dir RUN --set 10|100|full [--batch] | --status | --dry-run | --probe   (MVPruner judge, see drivelmm_o1/judge.py)
 """
 import argparse
 import json
@@ -182,6 +183,11 @@ def cmd_resources(args):
 
 
 def main(argv=None):
+    import sys
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    if arguments[:1] == ['judge']:  # stdlib-only judge, same as `python -m drivelmm_o1.judge ...`
+        from . import judge
+        sys.exit(judge.main(arguments[1:]))
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('download')
