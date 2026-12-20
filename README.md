@@ -117,3 +117,17 @@ Every stage writes disk-used peak / growth, RSS and system-RAM peak, torch VRAM 
 
 ## Tests
 `pip install -r requirements-dev.txt && pytest` (CPU, tiny random checkpoint with the real layout; the first run downloads ~1.6 MB of tokenizer files).
+
+## Attention and entropy per layer (`attn_last.npy` / `attn_mean.npy`)
+
+`python -m drivelmm_o1.attention_report --attn PATH/attn_last.npy [--out results/attention]` (numpy + matplotlib only, no model, no GPU) reads **one** attention export
+`[samples, layers, 1536]` and writes `attention_<name>/` (and `attention_<name>.zip`): `figures/` (PNG + PDF: `curves`, `token_atlas`, `spatial_atlas`, `layer_histogram`),
+`summary.npz` (sample-mean map `[layers, 1536]`, the curves, their std) and `summary.json` (file sha256, formula, note). Layers are read from the file (32 here).
+- **Mean attention per image token**, per layer: the mean over the samples and over all 1536 image tokens (the six cameras together) = the image attention mass / 1536; band = +-1 std across samples.
+- **Normalised entropy**, per layer: `p = v / sum(v)` over the 1536 image tokens, `H = -sum p ln p / ln 1536` (uniform = 1, one token = 0), mean over samples, band = std across samples.
+  MVPruner (Fig. 2b) gives no formula ("entropy of text-to-vision attention at each layer"); this one is our choice and is not confirmed by the paper.
+- `attn_last` is one query, so its entropy is that of one attention row. `attn_mean` is already the mean over the queries after `</img>`, so its entropy is that of the averaged map
+  (>= the mean of the per-query entropies); per-query entropies would need a new generation run.
+- A row of zeros (an unfinished run), NaN, a negative value or image attention above 1 stops the run with a count; nothing is written.
+- Kaggle: `notebooks/attention_report_kaggle.ipynb` (built by `scripts/make_notebooks.py`): attach a dataset holding `attn_last.npy` / `attn_mean.npy`, turn Internet on (the code is cloned from the
+  `drivelmm-o1` branch, which must be pushed), set `ATTN_FILE` to the one file to draw, run; download `/kaggle/working/attention_<name>.zip`. Change `ATTN_FILE` and run the last cells for the other file.

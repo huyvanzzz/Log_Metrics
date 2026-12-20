@@ -1,4 +1,4 @@
-"""Writes notebooks/partA_kaggle_cache.ipynb (plain JSON, no nbformat needed). Part B has no notebook: scripts/colab_partB.sh drives Colab from the local machine."""
+"""Writes notebooks/partA_kaggle_cache.ipynb and notebooks/attention_report_kaggle.ipynb (plain JSON, no nbformat needed). Part B has no notebook: scripts/colab_partB.sh drives Colab from the local machine."""
 import json
 from pathlib import Path
 
@@ -73,8 +73,59 @@ print(sorted(p.name for p in pathlib.Path(OUT).iterdir()))
 '''),
 ]
 
+ATTN_SETUP = '''
+import os, subprocess, sys
+REPO_URL = 'https://github.com/huyvanzzz/Log_Metrics.git'
+BRANCH = 'drivelmm-o1'
+CODE = '/kaggle/working/drivelmm-o1'
+if not os.path.exists(CODE):
+    subprocess.run(['git', 'clone', '--depth', '1', '--branch', BRANCH, REPO_URL, CODE], check=True)
+else:
+    subprocess.run(['git', '-C', CODE, 'pull', '--ff-only'], check=True)
+sys.path.insert(0, CODE)
+try:
+    import numpy, matplotlib
+except ImportError:                       # the analysis needs nothing else (no torch, no model)
+    subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'numpy', 'matplotlib'], check=True)
+    import numpy, matplotlib
+print('numpy', numpy.__version__, '| matplotlib', matplotlib.__version__)
+'''
+
+ATTENTION = [
+    cell('markdown', '''
+# Attention and entropy per layer of one saved attention export (CPU, no GPU needed)
+Draws, for the **one** file in `ATTN_FILE`: the per-layer curves (mean attention per image token over the six cameras, and normalised entropy, each with a
++-1 std band across the samples), the token atlas, the 16 x 16 spatial atlas and the per-layer histogram.
+Change `ATTN_FILE` to `attn_mean.npy` (or back to `attn_last.npy`) and run the last two cells again to get the other file; each file has its own output folder.
+Add the dataset with `attn_last.npy`, `attn_mean.npy` (and `run.json`) as input, and turn Internet on (the code is cloned from GitHub; it needs the `drivelmm-o1` branch pushed).'''),
+    cell('code', ATTN_SETUP),
+    cell('code', '''
+import os
+for root, _, files in os.walk('/kaggle/input'):         # the folder layout of an attached dataset is printed, so the path below can be copied
+    for name in sorted(files):
+        if name.endswith(('.npy', '.json')):
+            path = os.path.join(root, name)
+            print(f'{os.path.getsize(path) / 1e6:10.1f} MB  {path}')
+
+ATTN_FILE = '/kaggle/input/CHANGE-ME/attn_last.npy'       # <- the only line to edit: attn_last.npy or attn_mean.npy
+OUT_ROOT = '/kaggle/working'
+'''),
+    cell('code', '''
+from drivelmm_o1 import attention_report
+folder, zip_path, summary = attention_report.run(ATTN_FILE, OUT_ROOT)
+print(summary['note'])
+print(attention_report.format_table(summary))
+'''),
+    cell('code', '''
+from IPython.display import Image, display
+display(Image(filename=str(folder / 'figures' / 'curves.png')))
+print('download:', zip_path)       # /kaggle/working/attention_<name>.zip: figures (PNG + PDF), summary.npz, summary.json
+'''),
+]
+
+
 if __name__ == '__main__':
     (ROOT / 'notebooks').mkdir(exist_ok=True)
-    for name, cells in (('partA_kaggle_cache', PART_A),):
+    for name, cells in (('partA_kaggle_cache', PART_A), ('attention_report_kaggle', ATTENTION)):
         (ROOT / 'notebooks' / f'{name}.ipynb').write_text(json.dumps(notebook(cells), indent=1, ensure_ascii=False), encoding='utf-8')
         print('wrote', name)
