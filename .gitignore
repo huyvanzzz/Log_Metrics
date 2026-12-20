@@ -32,3 +32,5 @@ internvl_lora_outputs*/
 internvl_lora_cache/
 internvl_analysis_outputs*/
 *.copying
+data/
+docs/router-result/

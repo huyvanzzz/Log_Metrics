@@ -42,6 +42,11 @@ def committed(drive, config):
         checksum = body.pop('sha256')
         if identity(body) != checksum or body['fingerprint'] != config['fingerprint']:
             raise ValueError(f'Receipt checksum/identity mismatch: {path}')
+        if config.get('identity', {}).get('capture'):
+            info = body['records'][0]['attention']
+            shard = Path(drive) / 'attention' / info['file']
+            if not shard.is_file() or shard.stat().st_size != info['bytes']:
+                raise ValueError(f'Missing or incomplete attention shard: {shard}')
         for record in body['records']:
             if record['eval_id'] in result:
                 raise ValueError(f'Question {record["eval_id"]} is in two receipts')

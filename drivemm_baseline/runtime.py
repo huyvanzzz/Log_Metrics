@@ -49,9 +49,11 @@ def fetch_model(output, drive):
     return directory
 
 
-def prepare(output, drive, *, cache_dir, model_dir, prepared_input='', batch_size=None):
+def prepare(output, drive, *, cache_dir, model_dir, prepared_input='', batch_size=None, attention=False):
     """Validate the cache, tokenize the prompts and create/reopen the run. Returns the execution config path."""
     output, drive = Path(output).resolve(), Path(drive)
+    if (drive / 'run.json').exists() and bool(store.read_run(drive)['identity'].get('capture')) != attention:
+        raise ValueError('Select a separate DRIVE_RUN for attention and baseline')
     output.mkdir(parents=True, exist_ok=True)
     prepared = resolve_prepared(prepared_input)
     rows = read_rows(prepared)
@@ -68,9 +70,14 @@ def prepare(output, drive, *, cache_dir, model_dir, prepared_input='', batch_siz
         raise ValueError('A question refers to a frame that is not in the cache') from exc
     with monitored(output, drive, 'tokenize'):
         tokenizer = prepare_tokenizer(model_dir)
-        ids, inputs_identity = tokenize_prompts(rows, model_dir, drive / 'inputs.json', tokenizer)
+        ids, inputs_identity = tokenize_prompts(rows, model_dir, drive / 'inputs.json', tokenizer,
+                                                **({'attention': True} if attention else {}))
         answer_tokens = max(len(tokenizer(r['answer'], add_special_tokens=False)['input_ids']) for r in rows)
-    config = store.init_run(drive, run_identity(rows, manifest, inputs_identity, GENERATION),
+    identity = run_identity(rows, manifest, inputs_identity, GENERATION)
+    if attention:
+        identity['capture'] = 'prefill-last-mvpruner-mean-fp16-v1'
+    config = store.init_run(drive, identity,
+                            **({'layers': _read(Path(model_dir) / 'config.json')['num_hidden_layers']} if attention else {}),
                             frame_of={str(k): v for k, v in frame_of.items()}, sample_ids=[r['sample_id'] for r in rows],
                             calibration_new_tokens=max(1, min(answer_tokens, GENERATION['max_new_tokens'])))
     if batch_size is not None and (type(batch_size) is not int or batch_size < 1):
@@ -160,6 +167,8 @@ def score(config_path):
                                 batch_sizes=dict(Counter(r['batch_size'] for r in records)))
     with (drive / 'predictions.jsonl').open('w', encoding='utf-8', newline='\n') as handle:
         for row in scored:
+            if config['identity'].get('capture'):
+                row = dict(row, question=rows[row['eval_id']]['question'])
             handle.write(json.dumps(row, ensure_ascii=False) + '\n')
     _json(drive / 'metrics.json', result)
     print(json.dumps(result['metrics_display'], indent=1))

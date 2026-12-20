@@ -71,13 +71,15 @@ def download_cache(handle, directory, downloader=None):
     return directory
 
 
-def tokenize_prompts(rows, model_dir, output, tokenizer=None):
+def tokenize_prompts(rows, model_dir, output, tokenizer=None, *, attention=False):
     """Token ids of every prompt; reused from `output` when the identity (questions, tokenizer, code) is unchanged."""
     model_dir = Path(model_dir)
     identity = fingerprint(dict(questions=[r['question'] for r in rows], multi_prompt=prompt.MULTI_PROMPT,
                                 tokenizer_sha256=sha256(model_dir / 'tokenizer.json'),
                                 tokenizer_config_sha256=sha256(model_dir / 'tokenizer_config.json'),
                                 train_py_sha256=OFFICIAL_TRAIN_SHA256))
+    if attention:
+        identity = fingerprint(dict(inputs=identity, spans='mvpruner-v1'))
     output = Path(output)
     if output.exists():
         stored = _read(output)
@@ -86,9 +88,15 @@ def tokenize_prompts(rows, model_dir, output, tokenizer=None):
     tokenizer = tokenizer or prompt.prepare_tokenizer(model_dir)
     preprocess = prompt.load_preprocess_llama3()
     from tqdm.auto import tqdm
-    ids = {r['eval_id']: prompt.build_input_ids(r['question'], tokenizer, preprocess)
-           for r in tqdm(rows, desc='Tokenize prompts', unit='question')}
-    _json(output, dict(identity=identity, input_ids={str(k): v for k, v in ids.items()}))
+    ids, extra = {}, {}
+    for r in tqdm(rows, desc='Tokenize prompts', unit='question'):
+        e = r['eval_id']
+        if attention:
+            ids[e], span = prompt.build_input_ids(r['question'], tokenizer, preprocess, with_span=True)
+            extra.setdefault('question_spans', {})[str(e)] = span
+        else:
+            ids[e] = prompt.build_input_ids(r['question'], tokenizer, preprocess)
+    _json(output, dict(identity=identity, input_ids={str(k): v for k, v in ids.items()}, **extra))
     return ids, identity
 
 

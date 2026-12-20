@@ -1,5 +1,7 @@
 # Agent guide: run the DriveMM-7B baseline on Colab
 
+/kaggle/input/datasets/huyhuy12334/cache-drivemm-test
+
 Read this before running or changing `drivemm_baseline/`. Longer background is in [drivemm_baseline.md](drivemm_baseline.md).
 
 ## Goal

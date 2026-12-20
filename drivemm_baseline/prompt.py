@@ -70,11 +70,16 @@ def strip_markers(ids):
     return [token for i, token in enumerate(ids) if i not in drop]
 
 
-def build_input_ids(question, tokenizer, preprocess):
+def build_input_ids(question, tokenizer, preprocess, *, with_span=False):
     text = MULTI_PROMPT + '<image>' + question + '<image>'
     sources = [[{'from': 'human', 'value': text}, {'from': 'gpt', 'value': ''}]]
     ids = preprocess(sources, tokenizer, has_image=True)['input_ids'][:, :-1][0].tolist()
+    if with_span:
+        start, end = [i for i, token in enumerate(ids) if token == IMAGE_TOKEN_INDEX][-2:]
+        if end <= start + 1:
+            raise ValueError('Empty question between image markers')
     ids = strip_markers(ids)
     if sum(token == IMAGE_TOKEN_INDEX for token in ids) != 6:
         raise ValueError('Prompt does not contain exactly six image tokens')
-    return ids
+    # After removing the two markers, the first question token takes the first marker's index.
+    return (ids, [start, end - 1]) if with_span else ids

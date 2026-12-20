@@ -9,6 +9,7 @@ import json
 import math
 from pathlib import Path
 import queue
+import re
 import shutil
 import subprocess
 import tempfile
@@ -48,10 +49,19 @@ def _meteor_text(text):
     return text.replace('\r', ' ').replace('\n', ' ').replace('|||', '')
 
 
+def _meteor_command(identity):
+    # HotSpot container warnings on stdout displace SCORE replies. Redirect
+    # unified logging on Java 9+ and preserve the Java 8 command.
+    version = re.search(r'version "(\d+)', identity['java_version'])
+    logging = ['-Xlog:disable', '-Xlog:all=warning:stderr'] if version and int(version[1]) >= 9 else []
+    return [identity['java_path'], *logging, '-Xmx2G', '-jar', str(identity['meteor_jar']),
+            '-', '-', '-stdio', '-l', 'en', '-norm']
+
+
 def _meteor(gts, res, identity):
     """Own the Java lifetime: no library destructor/lock, bounded protocol reads."""
     jar = Path(identity['meteor_jar'])
-    command = [identity['java_path'], '-Xmx2G', '-jar', str(jar), '-', '-', '-stdio', '-l', 'en', '-norm']
+    command = _meteor_command(identity)
     output = queue.Queue()
     with tempfile.TemporaryFile() as errors:
         proc = subprocess.Popen(command, cwd=jar.parent, stdin=subprocess.PIPE,
