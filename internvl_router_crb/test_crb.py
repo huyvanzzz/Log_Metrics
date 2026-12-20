@@ -20,7 +20,8 @@ def test_controlled_training(tmp_path):
     a = dict(frame_row=np.arange(n)%4, log_id=np.arange(n)%4,
              question_id=np.arange(n)%5, template_id=np.arange(n)%2,
              q_offsets=np.arange(n+1)*3, q_tokens=np.arange(n*3)%5, split=np.arange(n)%3,
-             prompt_length=np.full(n,1650), delta=rng.random((n,7))*.1)
+             prompt_length=np.full(n,1650),
+             delta=rng.random((n,7))*.05 + np.array([.8,.6,.5,.005,.005,.005,.005]))
     np.save(tmp_path/'pooled.npy', rng.normal(size=(4,6,16,2048)).astype('float16'))
     atomic_json(tmp_path/'version.json',dict(test=True))
     atomic_json(tmp_path/'inputs_meta.json',dict(test=True))
@@ -53,6 +54,87 @@ def test_controlled_training(tmp_path):
     assert (groups[ix] == groups[donor]).all()
     assert len(plot(tmp_path,VARIANTS)) == 8
     assert (tmp_path/'pareto.png').stat().st_size > 1024
+    check_extension(tmp_path)
+    check_advanced_extension(tmp_path)
+
+
+def check_advanced_extension(root):
+    import importlib
+    import sys
+    import pandas as pd
+    from pathlib import Path
+    src = root/'src'
+    cell = (Path(__file__).parent/'extras/E8_E10_cell.py').read_text(encoding='utf8')
+    scope = {}
+    exec(cell.rsplit('\nrun_advanced_extension(', 1)[0], scope)
+    package, out = scope['install_advanced_extension'](src, root, root)
+    sys.path.insert(0, str(src))
+    try:
+        training = importlib.import_module(package+'.training')
+        for v in ('E8','E9','E10'):
+            training.fit(root, out, v, 'cpu')
+            model = training.load_best(out, v, 'cpu').train()
+            assert not model.text.training and all(not p.requires_grad for p in model.text.parameters())
+            assert (model.gate is not None) == (v == 'E8')
+            assert len(model.blocks) == (2 if v == 'E9' else 0)
+        history = json.loads((out/'E10/offline.json').read_text())['history']
+        assert all(r['train_objective'] > r['train_loss'] for r in history)
+        scope['show_advanced_results'](package, root, out, lambda x: None, lambda filename: filename, device='cpu')
+        df = pd.read_csv(out/'test_comparison.csv')
+        assert list(df.variant) == ['E0','E1','E8','E9','E10']
+        assert np.isfinite(df.marginal_mae).all()
+        assert len(pd.read_csv(out/'shuffle_runs.csv')) == 60
+        for name in ('01_checkpoints','02_E11','03_E12'):
+            source = (Path(__file__).parent/f'extras/{name}_cell.py').read_text(encoding='utf8')
+            scope = dict(OUTPUT_ROOT=root, TRAIN=root, display=lambda value: None)
+            exec(source,scope)
+            if name=='01_checkpoints':
+                df = pd.read_csv(root/'priority_1_checkpoints/comparison.csv')
+                assert set(df.variant)=={'E0','E1','E8','E9','E10'}
+                assert set(df.checkpoint)=={'best','latest'}
+                pareto = (Path(__file__).parent/'extras/01b_pareto_cell.py').read_text(encoding='utf8')
+                exec(pareto,scope)
+                folder = root/'priority_1_pareto'
+                assert len(list(folder.glob('*_pareto.png'))) == 5
+                points = pd.read_csv(folder/'pareto_points.csv')
+                assert len(points[points.curve.str.endswith('_target64')]) == len(df)
+            else:
+                folder = next(x for x in root.glob('priority_'+scope['VARIANT']+'_*') if x.is_dir())
+                pack = np.load(folder/'best_deg_test.npz')
+                assert pack['gate_values'].shape[1] == (1 if name=='02_E11' else 7)
+                np.testing.assert_allclose(pack['text_logits']+pack['gate_values']*pack['raw_residual_logits'],pack['final_logits'])
+                assert len(pd.read_csv(folder/'shuffle_runs.csv'))==15
+    finally:
+        sys.path.remove(str(src))
+
+
+def check_extension(root):
+    import importlib
+    import sys
+    from pathlib import Path
+    from shutil import copytree
+    here = Path(__file__).parent
+    src = root/'src'
+    copytree(here, src/here.name)
+    cell = (here/'extras/E4_E7_cell.py').read_text(encoding='utf8')
+    scope = {}
+    exec(cell.rsplit('\nrun_attention_extension(', 1)[0], scope)
+    package, out = scope['install_attention_extension'](src, root, root)
+    sys.path.insert(0, str(src))
+    try:
+        training = importlib.import_module(package+'.training')
+        for v in ('E4','E5','E6','E7'):
+            training.fit(root, out, v, 'cpu')
+            model = training.load_best(out, v, 'cpu').train()
+            assert model.text.training == (v in ('E5','E7'))
+            assert model.cross == (v in ('E6','E7'))
+        variants = importlib.import_module(package).VARIANTS
+        assert len(importlib.import_module(package+'.report').plot(out, variants)) == 16
+        tables = importlib.import_module(package+'.diagnostics').analyze(root,out,seeds=range(2),device='cpu')
+        assert len(tables['correction']) == 42
+        assert len(tables['shuffle_runs']) == 42
+    finally:
+        sys.path.remove(str(src))
 
 
 def test_batch_journal(tmp_path):

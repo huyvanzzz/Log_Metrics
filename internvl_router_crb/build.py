@@ -25,6 +25,24 @@ best validation MSE and K = 8, 16, 32, 64, 128, 256, 512. No training attention 
 | E1 | Original self-attention over question and MP4 features | Joint |
 | E2 | E0 logits + uniform visual mean residual | Both branches |
 | E3 | E0 logits + uniform visual mean residual | Frozen E0 |
+| E4 / E5 | Two visual self-attention blocks → mean → residual | Frozen E0 / joint |
+| E6 / E7 | One text CLS query over 96 visual keys and values → residual | Frozen E0 / joint |
+| E8 | CLS cross-attention with a sigmoid gate per budget | Frozen E0 |
+| E9 | Two visual self-attention blocks before CLS cross-attention | Frozen E0 |
+| E10 | CLS cross-attention with Soft-BCE + adjacent marginal gain Smooth L1 | Frozen E0 |
+| E11 | One scalar gate for all seven CLS cross-attention corrections | Frozen E0 |
+| E12 | E8 per-budget gates with allocation-aware training | Frozen E0 |
+
+After E8–E10, three independent cells compare saved checkpoints, train E11, and train E12.
+The primary E11/E12 criterion is validation degradation at mean K ≈ 64. Use best_mse
+for comparison with E0/E1 under the same selection rule. All three cells reuse TRAIN.
+
+The **E8–E10** cell only requires E0, E1 and the prepared MP4 dataset. It saves comparisons
+under `attention_e8_e10/`. The training curves show unweighted Soft-BCE for every model.
+
+The **E4–E7** cell runs both pairs after E0–E3 and saves the eight-way comparison under
+`attention_e4_e7/`. The following internal test cell reports the original E0–E3 separately.
+E4–E7 include camera and spatial embeddings. Comparisons against E2/E3 also reflect that change.
 
 E2 and E3 start from the same best E0 and zero final residual layer. Each 16×16 camera grid is averaged
 in 4×4 blocks before LN → projection → mean over 96 tokens. No visual embeddings in E2/E3.
@@ -126,6 +144,23 @@ for completed in waves('test', RESIDUAL, TEST, OFFICIAL, SOURCE):
 """
 
 
+def priority_cells():
+    extras = HERE/'extras'
+    shared = (extras/'priority_common.py').read_text(encoding='utf8')
+    for name, config, action in [
+        ('01_checkpoints', "# 1 · Compare best and latest checkpoints without retraining\nE8_RUN = ''  # optional directory or ZIP", 'compare'),
+        ('02_E11', "# 2 · E11 scalar gate, frozen E0\nVARIANT = 'E11'", 'train'),
+        ('03_E12', "# 3 · E12 per-budget gates, frozen E0, soft allocation\nVARIANT = 'E12'\nALPHA = 1.0\nTAU = 0.005\nBETA = 0.01  # penalty on (mean K / 64 - 1) squared", 'train'),
+    ]:
+        body = (extras/f'priority_{action}.py').read_text(encoding='utf8')
+        cell = config+'\n\n'+shared.strip()+'\n\n\n'+body.strip()+'\n'
+        compile(cell,name,'exec')
+        (extras/f'{name}_cell.py').write_text(cell,encoding='utf8')
+        yield cell
+        if name == '01_checkpoints':
+            yield (extras/'01b_pareto_cell.py').read_text(encoding='utf8')
+
+
 def build():
     files = {p.name:p.read_text(encoding='utf8') for p in sorted(HERE.glob('*.py'))
              if p.name != 'build.py' and not p.name.startswith('test_')}
@@ -159,6 +194,10 @@ Positive correlation indicates alignment. Check ΔMAE and error reduction rate f
 Use Layer 17 attention to rank the original 1,536 tokens after the router chooses K.
 Official scores use generated answers. Degradation metrics above use the labeled internal test only.
 Progress is written to official/E2.log and official/E3.log.""", PREP_TEST, ROUTE, GENERATE]
+    content.insert(content.index(FIT) + 1, (HERE/'extras/E4_E7_cell.py').read_text(encoding='utf8'))
+    content.insert(content.index(FIT) + 2, (HERE/'extras/E8_E10_cell.py').read_text(encoding='utf8'))
+    start = content.index(FIT) + 3
+    content[start:start] = priority_cells()
     nb['cells'] = []
     for i, source in enumerate(content):
         markdown = source.startswith('# ') and i == 0 or source.startswith('## ')

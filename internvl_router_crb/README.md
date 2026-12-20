@@ -34,6 +34,30 @@ và LLM prefill. Kiểm tra mean_k và reached trước khi so sánh các chính
 Để chạy tiếp ở phiên Kaggle mới, gắn thư mục output đầy đủ và đặt RESUME_ROOT tới crb_layer17.
 ZIP rút gọn không chứa journal của các batch generation. Giữ nguyên cấu hình và phiên bản thư viện.
 
+## Ba cell sau E8–E10
+
+Mỗi file dưới đây tương ứng với một cell trong notebook. Copy toàn bộ file vào một cell
+trong session Kaggle còn TRAIN, OUTPUT_ROOT và kết quả E0/E1. Các cell chạy độc lập.
+
+1. [So sánh checkpoint](extras/01_checkpoints_cell.py) đọc best và latest của E0/E1/E8/E9/E10.
+   Nếu E9 đã chọn epoch cuối thì chỉ đánh giá một lần. E8_RUN có thể trỏ đến thư mục hoặc ZIP E8–E10.
+   Nếu thiếu latest của baseline thì bảng dùng best và ghi rõ mục bị thiếu.
+   Chạy tiếp [Cell 1b](extras/01b_pareto_cell.py) để vẽ riêng 5 hình Pareto từ các logits của Cell 1.
+   Mỗi hình so sánh best và latest trên validation và internal test với 40 giá trị λ.
+   File `priority_1_pareto.zip` chứa 5 PNG và bảng `pareto_points.csv`.
+2. [E11](extras/02_E11_cell.py) dùng một sigmoid gate chung cho cả 7 budget.
+3. [E12](extras/03_E12_cell.py) dùng 7 gate như E8. Mỗi epoch hiệu chỉnh lambda từ
+   prediction train theo policy gốc. Loss bổ sung dùng softmax với nhiệt độ 0.005,
+   expected degradation và phạt 0.01 × (mean K / 64 − 1)². Hệ số tổng mặc định 1.
+   Validation và test dùng lại quyết định rời rạc và hiệu chỉnh lambda riêng cho từng split.
+
+Hai cell train lưu latest để resume và lưu riêng best_mse, best_bce, best_deg, best_cvar.
+Tiêu chí chính là best_deg trên validation với mean K trong khoảng 64 ± 1. Dùng best_mse
+để đối chiếu cùng tiêu chí với checkpoint gốc của E0/E1. Không chọn epoch dựa vào internal test.
+Các file NPZ lưu cả raw residual, gate, residual sau gate, logits và K. Mỗi cell xuất ZIP riêng.
+Sửa priority_common.py, priority_compare.py, priority_train.py hoặc cấu hình trong build.py
+rồi build lại để đồng bộ ba file cell và notebook.
+
 ## Kiểm thử
 
 Chạy `python internvl_router_crb/build.py` để tạo lại notebook sau khi sửa module.

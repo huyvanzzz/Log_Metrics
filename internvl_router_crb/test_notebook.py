@@ -19,3 +19,5 @@ def test_embedded_package():
     assert "('E0','E1'), RESIDUAL" in code[3]
     assert '/kaggle/working/crb_layer17' in code[0]
     assert all(not c.get('outputs') for c in nb['cells'])
+    for stem in ('01_checkpoints', '01b_pareto', '02_E11', '03_E12'):
+        assert code.count((HERE/'extras'/f'{stem}_cell.py').read_text(encoding='utf8')) == 1
