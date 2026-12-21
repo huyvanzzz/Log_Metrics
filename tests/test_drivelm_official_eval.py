@@ -248,6 +248,18 @@ def test_predictions_must_match_test_rows():
         preds.validate_predictions(_pred_rows(rows)[:-1], rows)
 
 
+def test_merged_artifact_must_match_resolved_adapter_commit():
+    commit = 'a' * 40
+    ok = {'identity': {'adapter': {'repo': 'u/r', 'revision': commit}}}
+    mcg.check_adapter_commit(ok, 'u/r', commit)
+    with pytest.raises(ValueError, match='adapter'):
+        mcg.check_adapter_commit({'identity': {'adapter': {'repo': 'u/r', 'revision': 'b' * 40}}}, 'u/r', commit)
+    with pytest.raises(ValueError, match='adapter'):
+        mcg.check_adapter_commit({'identity': {'adapter': {'repo': 'other/r', 'revision': commit}}}, 'u/r', commit)
+    with pytest.raises(ValueError, match='adapter'):
+        mcg.check_adapter_commit({}, 'u/r', commit)
+
+
 def test_pilot_selection_is_balanced_and_deterministic():
     mc = [dict(official_id=f'x_{i}', kind='moving_status' if i % 3 else 'behavior') for i in range(90)]
     a = mcg.select_pilot(mc, 10, seed=1)

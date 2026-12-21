@@ -48,3 +48,7 @@ EXPECTED_COUNTS = {
 EXPECTED_TOTAL = 4882
 EXPECTED_MC = 543
 PILOT_LIMIT = 50
+
+# Adapter used for multiple-choice generation: latest 'main' (resolved to a commit and recorded in the summary).
+ADAPTER_REPO = 'huyvanzzz/internvl2_5-2b-drivelm-lora-ep1'
+ADAPTER_REVISION = 'main'
