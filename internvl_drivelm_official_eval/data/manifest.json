@@ -1,0 +1,34 @@
+{
+  "schema": "internvl-drivelm-official-eval-set-v1",
+  "counts": {
+    "perception/2": 189,
+    "perception/0": 354,
+    "prediction/0": 1503,
+    "prediction/3": 189,
+    "planning/1": 2458,
+    "behavior/0": 189
+  },
+  "seed": 42,
+  "excluded": [
+    [
+      "perception",
+      "What are objects to the back right of the ego car?"
+    ],
+    [
+      "perception",
+      "What are objects to the front right of the ego car?"
+    ]
+  ],
+  "total": 4882,
+  "mc": 543,
+  "sources": {
+    "test_jsonl": "0459b3120bcacd35044613ae89c653d01671344ae5bff28e701bd160cfc5c112",
+    "train_json": "ecd3c13e9beb27295bcf6182ea35fff7c1d6a9ba58d40e48fb38d713094759fd",
+    "val_json": "b4d4be9e8cf6e6db691973b2711c0b58a752e08aeb3f505f2f89bcaf40be9cd8"
+  },
+  "files": {
+    "test_eval.json": "c9a604c9e572ed6c650df245a4d40ec9b35f89acdf607d7934d903eb1434a07f",
+    "id_map.jsonl": "3f31a2568fffe3140f099b71571527c1b53264b8a3003842bc2da218517d2aad",
+    "mc_questions.jsonl": "52137b5e4b16c6c81797a7e68d680f332155f163a33b2b3ba689169a24a1f63c"
+  }
+}

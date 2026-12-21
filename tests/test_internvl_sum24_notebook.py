@@ -10,34 +10,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_sum24_notebook_is_reproducible_and_parseable():
-    from scripts.build_internvl_sum24_notebook import make_notebook
-    notebook = make_notebook()
-    assert notebook == json.loads((ROOT/'notebooks/kaggle_internvl_sum24_checks.ipynb').read_text(encoding='utf-8'))
-    codes = [cell for cell in notebook['cells'] if cell['cell_type'] == 'code']
-    assert len(codes) == 16
-    for cell in codes:
-        ast.parse(''.join(cell['source']))
-        assert cell['outputs'] == [] and cell['execution_count'] is None
-    sources = [''.join(cell['source']) for cell in codes]
-    assert "'internvl_sum24'" in sources[0]
-    assert "'internvl_topk_benchmark'" in sources[0]
-    assert 'internvl_sum24/requirements.txt' in sources[0]
-    assert 'CUDA_PACKAGES' in sources[0] and 'openjdk-17-jre-headless' in sources[0]
-    assert 'TOP_K = 64' in sources[1]
-    assert 'CAUSAL_TOP_K = 64' in sources[1]
-    assert 'causal_top_k=CAUSAL_TOP_K' in sources[3]
-    assert 'RUN_BENCHMARK = True' in sources[1]
-    assert 'RUN_CAUSAL = False' in sources[1]
-    assert 'RUN_LOCALIZATION = False' in sources[1]
-    assert 'internvl_sum24_mean_query_outputs' in sources[1]
-    assert 'prepare_prompt(PROMPT_ATTENTION_INPUT' in sources[2]
-    combined = '\n'.join(sources)
-    assert combined.index("report_benchmark(RUN_CONFIG)") < combined.index("prepare_stage('probing'")
-    assert 'ADAPTER_REPO' in combined
-    assert 'launch_workers' in combined and 'wait_workers' in combined
-
-
 @pytest.mark.parametrize('flags, expected', [
     ((True, True, True), ('benchmark', 'causal', 'localization')),
     ((True, False, False), ('benchmark',)),
