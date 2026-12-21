@@ -18,6 +18,11 @@ DEVIATIONS = (
 )
 
 
+EXTRACTION_NOTE = ('Multiple-choice answers were reduced to their leading letter before scoring (NOT official: '
+                   'the official protocol compares the raw model output with the GT letter). Compare with the '
+                   'run on unmodified answers.')
+
+
 def build_report(results, test_eval, output_rows, id_map):
     from .score import counted_ids
     meta = {m['official_id']: m for m in id_map}
@@ -32,17 +37,21 @@ def build_report(results, test_eval, output_rows, id_map):
     available = Counter(f'{m["category"]}/{",".join(map(str, m["tag"]))}' for m in id_map)
     scored = {tag: dict(Counter(f'{meta[i]["category"]}/{",".join(map(str, meta[i]["tag"]))}' for i in ids))
               for tag, ids in counted.items()}
-    return dict(official=dict(final_score=results['final_score'], accuracy=results['accuracy'],
+    extracted = any('raw_answer' in row for row in output_rows)
+    return dict(mc_letter_extraction=extracted, official=dict(final_score=results['final_score'], accuracy=results['accuracy'],
                               chatgpt=results['chatgpt'], match=results['match'], language_score=results['language_score'],
                               language=results['language']),
                 gpt=results['gpt'], counted=results['counts'], available=dict(available), scored_by_tag=scored,
-                accuracy_split=split, deviations=list(DEVIATIONS))
+                accuracy_split=split, deviations=list(DEVIATIONS) + ([EXTRACTION_NOTE] if extracted else []))
 
 
 def to_markdown(report):
     o = report['official']
     lines = ['# DriveLM official-protocol score (90/5/5 test split)', '',
-             f'GPT: `{report["gpt"]}`' + ('  **(stub: NOT an official score)**' if report['gpt'].startswith('stub') else ''), '',
+             f'GPT: `{report["gpt"]}`' + ('  **(stub: NOT an official score)**' if report['gpt'].startswith('stub') else ''), '']
+    if report['mc_letter_extraction']:
+        lines += ['**NOT official: multiple-choice answers reduced to their leading letter.**', '']
+    lines += [
              '| final | accuracy | chatgpt | match | language |', '|---|---|---|---|---|',
              f'| {o["final_score"]:.4f} | {o["accuracy"]:.4f} | {o["chatgpt"]:.2f} | {o["match"]:.2f} | {o["language_score"]:.4f} |', '',
              '| ' + ' | '.join(k.split('/')[-1] for k in o['language']) + ' |', '|' + '---|' * len(o['language']),

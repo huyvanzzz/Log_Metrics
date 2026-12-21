@@ -230,6 +230,51 @@ def test_build_output_requires_every_mc_answer():
         preds.build_output(result['id_map'], plain, [])
 
 
+@pytest.mark.parametrize('text, letter', [
+    ('C. The ego vehicle is going straight.', 'C'), ('B. Going ahead.', 'B'), ('D', 'D'), ('A.', 'A'),
+    ('Going ahead.', None), ('The answer is C.', None), ('c. Going ahead.', None), ('AB. x', None), ('', None),
+])
+def test_extract_letter_only_takes_a_leading_option_letter(text, letter):
+    assert preds.extract_letter(text) == letter
+
+
+def test_build_output_with_letter_extraction_keeps_raw_answer_and_leaves_others():
+    result, rows = _build()
+    plain = preds.validate_predictions(_pred_rows(rows), rows)
+    mc = [dict(official_id=m['official_id'], answer=f"{m['answer']}. some option text") for m in result['mc_questions']]
+    mc[0]['answer'] = 'free text without letter'
+    strict = preds.build_output(result['id_map'], plain, mc)
+    letters = preds.build_output(result['id_map'], plain, mc, extract_letters=True)
+    by_strict = {o['id']: o for o in strict}
+    first, second = result['mc_questions'][0], result['mc_questions'][1]
+    assert by_strict[second['official_id']]['answer'].endswith('some option text')
+    assert all('raw_answer' not in o for o in strict)
+    by_letter = {o['id']: o for o in letters}
+    assert by_letter[second['official_id']]['answer'] == second['answer']
+    assert by_letter[second['official_id']]['raw_answer'] == f"{second['answer']}. some option text"
+    assert by_letter[first['official_id']]['answer'] == 'free text without letter'  # not extractable: unchanged
+    plain_id = next(m['official_id'] for m in result['id_map'] if not m['mc'])
+    assert by_letter[plain_id]['answer'] == by_strict[plain_id]['answer'] and 'raw_answer' not in by_letter[plain_id]
+
+
+@pytest.mark.skipif(not HAS_LANG, reason='language_evaluation/openai not installed')
+def test_report_marks_letter_extraction_as_not_official():
+    from internvl_drivelm_official_eval import report, score
+    import tempfile
+    result, rows = _build()
+    plain = preds.validate_predictions(_pred_rows(rows), rows)
+    mc = [dict(official_id=m['official_id'], answer=f"{m['answer']}. text") for m in result['mc_questions']]
+    out = preds.build_output(result['id_map'], plain, mc, extract_letters=True)
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / 'o.json').write_text(json.dumps(out), encoding='utf-8')
+        (Path(d) / 't.json').write_text(json.dumps(result['test_eval']), encoding='utf-8')
+        res = score.run_official(Path(d) / 'o.json', Path(d) / 't.json', gpt_stub='50')
+    rep = report.build_report(res, result['test_eval'], out, result['id_map'])
+    assert rep['accuracy_split']['multiple_choice']['accuracy'] == 1.0
+    assert rep['mc_letter_extraction'] is True
+    assert 'NOT official' in report.to_markdown(rep)
+
+
 def test_predictions_with_reference_length_quota_are_refused():
     _, rows = _build()
     bad = _pred_rows(rows)

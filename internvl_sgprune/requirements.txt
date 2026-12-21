@@ -1,0 +1,3 @@
+# Keep Kaggle CUDA Torch/torchvision. Isolated dependencies for internvl_sgprune (same set as the other benchmark packages).
+-r ../internvl_analysis/requirements.txt
+pycocoevalcap==1.2

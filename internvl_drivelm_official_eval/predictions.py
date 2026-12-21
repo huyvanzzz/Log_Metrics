@@ -1,6 +1,9 @@
 """Turn repo prediction files into DriveLM output.json (id, question, gt_answer, answer)."""
 import json
+import re
 from pathlib import Path
+
+_LEADING_LETTER = re.compile(r'^([ABCD])(?:\.(?:\s|$)|$)')
 
 
 class QuotaPredictionsError(ValueError):
@@ -32,8 +35,18 @@ def validate_predictions(predictions, test_rows):
     return out
 
 
-def build_output(id_map, plain_by_eval_id, mc_predictions):
-    """Answers for plain questions come from the original-question run; multiple-choice answers from the MC run."""
+def extract_letter(answer):
+    """Leading option letter of 'C. option text' (or a bare 'C'); None when the answer does not start with one."""
+    match = _LEADING_LETTER.match(str(answer))
+    return match.group(1) if match else None
+
+
+def build_output(id_map, plain_by_eval_id, mc_predictions, *, extract_letters=False):
+    """Answers for plain questions come from the original-question run; multiple-choice answers from the MC run.
+
+    extract_letters=True is NOT the official protocol: multiple-choice answers are reduced to their leading
+    letter (raw text kept under 'raw_answer'); answers without a leading letter are left unchanged.
+    """
     mc = {}
     for row in mc_predictions:
         if row['official_id'] in mc:
@@ -46,7 +59,10 @@ def build_output(id_map, plain_by_eval_id, mc_predictions):
     output = []
     for m in id_map:
         answer = mc[m['official_id']] if m['mc'] else plain_by_eval_id[int(m['eval_id'])]
-        output.append(dict(id=m['official_id'], question=m['question'], gt_answer=m['answer'], answer=answer))
+        row = dict(id=m['official_id'], question=m['question'], gt_answer=m['answer'], answer=answer)
+        if extract_letters and m['mc'] and extract_letter(answer) is not None:
+            row.update(answer=extract_letter(answer), raw_answer=answer)
+        output.append(row)
     return output
 
 
@@ -59,10 +75,12 @@ def main(argv=None):
     parser.add_argument('--predictions', required=True, help='natural-EOS predictions jsonl for the 16,817 test rows')
     parser.add_argument('--mc-predictions', required=True, help='mc_predictions.jsonl from mc_generate (all MC ids)')
     parser.add_argument('--output', required=True)
+    parser.add_argument('--extract-letters', action='store_true',
+                        help='NOT official: reduce multiple-choice answers to their leading letter')
     args = parser.parse_args(argv)
     eval_set = read_eval_set(args.eval_set)
     plain = validate_predictions(read_jsonl(args.predictions), read_jsonl(args.test_jsonl))
-    output = build_output(eval_set['id_map'], plain, read_jsonl(args.mc_predictions))
+    output = build_output(eval_set['id_map'], plain, read_jsonl(args.mc_predictions), extract_letters=args.extract_letters)
     Path(args.output).write_text(json.dumps(output, indent=4, ensure_ascii=False), encoding='utf-8')
     print(f'wrote {len(output)} answers to {args.output}')
 
