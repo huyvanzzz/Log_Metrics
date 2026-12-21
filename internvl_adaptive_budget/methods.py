@@ -2,7 +2,9 @@
 
 Inputs are the *projected* visual tokens (post-projector), because only the projected cache exists. E-AdaPrune
 (arXiv 2603.05950) decomposes the vision-encoder output before the projector; this is a documented deviation.
-`prunesid_sim_k` is our own linear map of PruneSID's `sim_mean`; the released PruneSID code has no dynamic variant.
+`prunesid_sim_k` follows PruneSID Sec. 3.4, Eq. 7 (arXiv 2603.09480v2): phi = 1 - rho, kept tokens N' proportional to phi,
+rho = mean pairwise cosine similarity (Eq. 4). The paper states no constant, clamp or budget matching, so the scale and
+the [K_MIN, K_MAX] clamp are ours. Features here are post-projector; the paper does not say which layer it uses.
 """
 from __future__ import annotations
 

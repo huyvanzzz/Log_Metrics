@@ -156,8 +156,8 @@ def prepare_benchmark(output, *, prompt_attention_input, projected_cache_input='
                       feature='post-projector frame [1536, 2048] FP32 (whole 6-camera frame as one matrix, not centred)',
                       ranking=dict(layer=LAYER, query=QUERY, method=SELECTION_ID), positions='original RoPE positions',
                       e_adaprune='k = min{k: cumulative sigma^2 energy >= tau}, clamped to [K_MIN, K_MAX], tau calibrated',
-                      prunesid_sim='k = clip(round(alpha * (1 - sim_mean)), K_MIN, K_MAX), alpha calibrated; own estimator, '
-                                   'the released PruneSID code has no dynamic budget')
+                      prunesid_sim='k = clip(round(alpha * (1 - sim_mean)), K_MIN, K_MAX), alpha calibrated; PruneSID Sec. 3.4 Eq. 7 '
+                                   '(N proportional to 1 - sim_mean), constant and clamp are ours')
     atomic_jsonl(root / 'inputs.jsonl', test_rows)
     execution_ids = {'benchmark': execution_identity('benchmark')}
     shared = dict(policy=run_policy, prompt=reader.manifest['fingerprint'], source=measurement, execution=execution_ids['benchmark'])
