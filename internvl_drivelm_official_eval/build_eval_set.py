@@ -120,24 +120,33 @@ def build_eval_set(test_rows, train, val, *, seed=MC_SEED, excluded=EXCLUDED_TEM
                 seed=seed, excluded=sorted(map(list, excluded)))
 
 
-def _sha(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+def text_sha256(path):
+    """SHA-256 of a text file with CRLF read as LF (git autocrlf changes line endings between machines)."""
+    return hashlib.sha256(Path(path).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+
+
+_sha = text_sha256
+
+
+def _write(path, text):
+    with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+        handle.write(text)
 
 
 def _jsonl(path, rows):
-    Path(path).write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
+    _write(path, ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows))
 
 
 def write_eval_set(directory, result, *, sources=None):
     root = Path(directory)
     root.mkdir(parents=True, exist_ok=True)
-    (root / 'test_eval.json').write_text(json.dumps(result['test_eval'], indent=4, ensure_ascii=False), encoding='utf-8')
+    _write(root / 'test_eval.json', json.dumps(result['test_eval'], indent=4, ensure_ascii=False))
     _jsonl(root / 'id_map.jsonl', result['id_map'])
     _jsonl(root / 'mc_questions.jsonl', result['mc_questions'])
     manifest = dict(schema='internvl-drivelm-official-eval-set-v1', counts=result['counts'], seed=result['seed'],
                     excluded=result['excluded'], total=len(result['id_map']), mc=len(result['mc_questions']),
                     sources=sources or {}, files={name: _sha(root / name) for name in FILES})
-    (root / 'manifest.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding='utf-8')
+    _write(root / 'manifest.json', json.dumps(manifest, indent=2, ensure_ascii=False))
     return manifest
 
 

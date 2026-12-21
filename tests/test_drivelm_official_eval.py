@@ -174,6 +174,38 @@ def test_write_and_reload_eval_set(tmp_path):
         bes.read_eval_set(tmp_path)
 
 
+def test_eval_set_checksum_ignores_line_ending_conversion(tmp_path):
+    """git autocrlf turns CRLF into LF between a Windows build and a Linux (Kaggle) read."""
+    result, _ = _build()
+    bes.write_eval_set(tmp_path, result)
+    for name in bes.FILES + ('manifest.json',):
+        raw = (tmp_path / name).read_bytes()
+        (tmp_path / name).write_bytes(raw.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))
+    bes.read_eval_set(tmp_path)
+    for name in bes.FILES + ('manifest.json',):
+        (tmp_path / name).write_bytes((tmp_path / name).read_bytes().replace(b'\r\n', b'\n'))
+    bes.read_eval_set(tmp_path)
+
+
+def test_eval_set_files_are_written_with_lf(tmp_path):
+    result, _ = _build()
+    bes.write_eval_set(tmp_path, result)
+    for name in bes.FILES + ('manifest.json',):
+        assert b'\r' not in (tmp_path / name).read_bytes()
+
+
+def test_vendor_check_ignores_line_ending_conversion(tmp_path, monkeypatch):
+    from internvl_drivelm_official_eval import score
+    import shutil
+    copy = tmp_path / 'drivelm'
+    shutil.copytree(VENDOR_DIR, copy)
+    for name in VENDOR_SHA256:
+        raw = (copy / name).read_bytes()
+        (copy / name).write_bytes(raw.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))
+    monkeypatch.setattr(score, 'VENDOR_DIR', copy)
+    score.verify_vendor()
+
+
 def _pred_rows(rows, fn=lambda r: r['answer']):
     return [dict(eval_id=r['eval_id'], sample_id=r['sample_id'], question=r['question'], reference=r['answer'],
                  prediction=fn(r), stop_reason='eos', generated_length=3) for r in rows]
@@ -248,7 +280,7 @@ def test_prepare_mc_rows_tokenizes_native_prompt():
 
 def test_vendor_files_are_pinned_and_gpt_eval_differs_only_in_api_key():
     for name, digest in VENDOR_SHA256.items():
-        assert hashlib.sha256((VENDOR_DIR / name).read_bytes()).hexdigest() == digest
+        assert bes.text_sha256(VENDOR_DIR / name) == digest
     ours = (VENDOR_DIR / 'gpt_eval.py').read_text(encoding='utf-8').splitlines()
     assert ours[12] == '        self.client = OpenAI(api_key=__import__("os").environ["OPENAI_API_KEY"])'
     upstream = list(ours)

@@ -5,7 +5,6 @@ Real scoring: OPENAI_API_KEY set, gpt_stub=None; the official script calls gpt-3
 runs the multiprocessing Pool in-process; it is for offline checks and is never an official score.
 """
 import contextlib
-import hashlib
 import importlib.util
 import io
 import json
@@ -16,12 +15,13 @@ import sys
 import types
 from pathlib import Path
 
+from .build_eval_set import text_sha256
 from .config import VENDOR_DIR, VENDOR_SHA256
 
 
 def verify_vendor():
     for name, digest in VENDOR_SHA256.items():
-        if hashlib.sha256((VENDOR_DIR / name).read_bytes()).hexdigest() != digest:
+        if text_sha256(VENDOR_DIR / name) != digest:
             raise ValueError(f'Vendored DriveLM file changed: {name}')
 
 
@@ -93,8 +93,7 @@ def run_official(output_json, test_eval_json, *, gpt_stub=None):
                             language=len(ev.language['answer']), match=len(ev.match['match']['answer'])),
                 gpt='stub:' + str(gpt_stub) if gpt_stub is not None else 'openai:gpt-3.5-turbo',
                 stdout=log.getvalue(),
-                inputs=dict(output_json=hashlib.sha256(output_json.read_bytes()).hexdigest(),
-                            test_eval_json=hashlib.sha256(test_eval_json.read_bytes()).hexdigest()))
+                inputs=dict(output_json=text_sha256(output_json), test_eval_json=text_sha256(test_eval_json)))
 
 
 def _evaluation_class():
