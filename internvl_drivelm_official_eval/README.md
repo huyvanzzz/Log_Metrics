@@ -22,3 +22,14 @@ python -m internvl_drivelm_official_eval.report --results results.json --output-
   --eval-set internvl_drivelm_official_eval/data --out-dir report/
 ```
 `--gpt-stub 50` chạy offline với điểm GPT giả, chỉ để kiểm tra; báo cáo sẽ ghi rõ là không phải điểm chính thức.
+
+## Bộ gộp val + test (399 frame)
+- `data_val_test/`: cùng luật chọn câu, gồm cả val (210 frame) và test (189 frame): 10.531 câu, trong đó 1.222 câu A–D. Phần test giống hệt `data/` (cùng id, cùng lựa chọn A–D), phần val dựng riêng với `eval_id` cộng thêm 16.817 để không trùng.
+- Dựng lại: `python -m internvl_drivelm_official_eval.build_merged_eval_set --test-jsonl <test.jsonl> --val-jsonl <val.jsonl> --train-json <v1_1_train_nus.json> --val-json <v1_1_val_nus_q_only.json> --output internvl_drivelm_official_eval/data_val_test`
+- Đây là "val+test của chia 90/5/5", không phải tập test 5% của EM-VLM4AD. Chỉ cần sinh dự đoán cho đúng các câu có trong `id_map.jsonl` (không phải toàn bộ 36.602 câu): val còn thiếu 4.970 câu thường + 679 câu A–D.
+
+## Sinh dự đoán + attention cho bộ gộp (`val_test_run.py`)
+- `notebooks/kaggle_internvl_drivelm_val_test_eval.ipynb` đọc `val_test.jsonl` (HF `main`, ghi commit đã resolve), rồi: dựng cache 399 frame (chép frame có sẵn, trích frame thiếu), trích attention 24 layer P_last + prior_q cho cả 10.531 câu, sinh Full_1536 cho val và mọi câu A–D, đối chiếu mẫu test, ghép `output.json` 10.531 id và `generation_report.json`.
+- Câu test thường (4.339) dùng lại `json/predictions.jsonl` (`REUSED_PLAIN_PATH`). File này không ghi adapter commit hay cấu hình cắt tỉa, nên notebook sinh lại `CHECK_COUNT` câu (có seed) và in tỉ lệ trùng. Phải xác nhận file này là Full_1536 trước khi chấm.
+- `SMOKE_FRAMES = 4` chạy thử toàn bộ đường ống vào thư mục riêng. Phần GPU (dựng cache, attention, sinh) chưa được chạy thật khi viết; kiểm cục bộ chỉ gồm test giả lập, tokenize thật 10.531 câu, và chấm thử `output.json` với `--gpt-stub 50`.
+- Chấm: `python -m internvl_drivelm_official_eval.score --output-json output.json --test-eval internvl_drivelm_official_eval/data_val_test/test_eval.json --results results.json`.
