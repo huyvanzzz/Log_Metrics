@@ -120,3 +120,43 @@ def test_context_attention_matches_native_eager(tiny):
         torch.testing.assert_close(got, want, atol=1e-5, rtol=1e-4)
         assert torch.allclose(got.sum(-1), torch.ones(len(queries)), atol=1e-5)
     assert isinstance(ctx, PruneContext) and initial_state is not None
+
+
+def _linger(jobs, root, seconds, state):
+    """A real child process standing in for a worker of job 'old', with the given status."""
+    import subprocess
+    import sys
+    from internvl_benchmark.store import atomic_json
+    p = subprocess.Popen([sys.executable, '-c', f'import time; time.sleep({seconds})'])
+    jobs._PROCESSES[p.pid] = p
+    atomic_json(root / 'job.json', dict(id='old', kind='teacher', work=[['a']]))
+    atomic_json(root / 'worker0.json', dict(pid=p.pid, rank=0, job='old', log='x'))
+    atomic_json(root / 'status0.json', dict(rank=0, job='old', state=state))
+    return p
+
+
+def test_launch_waits_for_finished_workers_to_exit(tmp_path, monkeypatch):
+    """Regression: 'done' is written before the worker exits; the next phase must not see a running job."""
+    import types
+    from internvl_driving_pruners import jobs
+    p = _linger(jobs, tmp_path, 2, 'done')
+    started = []
+    monkeypatch.setattr(jobs.subprocess, 'Popen', lambda *a, **k: started.append(a) or types.SimpleNamespace(pid=10 ** 7))
+    job = jobs.launch(tmp_path, 'benchmark', [['cfg']])
+    assert job['kind'] == 'benchmark' and len(started) == 1 and p.poll() is not None
+
+
+def test_await_exit_terminates_only_finished_lingering_workers(tmp_path):
+    import pytest
+    from internvl_driving_pruners import jobs
+    p = _linger(jobs, tmp_path, 60, 'done')
+    assert jobs.await_exit(tmp_path, timeout=1) == 1 and p.poll() is not None
+    q = _linger(jobs, tmp_path, 60, 'running')
+    try:
+        with pytest.raises(RuntimeError, match='different job'):
+            jobs.launch(tmp_path, 'benchmark', [['cfg']])
+        with pytest.raises(RuntimeError, match='still running'):
+            jobs.await_exit(tmp_path, timeout=1)
+    finally:
+        q.kill()
+        q.wait()

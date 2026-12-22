@@ -16,7 +16,7 @@ def build_plan(config, model, device, mv_log=None, root=None):
         return {}
     if method == 'prune2drive':
         from .prune2drive import make_plan, view_counts
-        counts = view_counts(config['ratios'], config['tokens_per_view'] * len(config['ratios']))
+        counts = view_counts(config['ratios'], config['budget'])
         return make_plan(config['layer'], counts)
     if method == 'mvpruner':
         from .mvpruner import make_plan

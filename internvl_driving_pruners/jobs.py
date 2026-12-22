@@ -47,11 +47,54 @@ def live_workers(root):
     return result
 
 
+def _all_done(root, records):
+    """True if every given worker reported state 'done' for the current job."""
+    try:
+        job = read_json(Path(root) / 'job.json')['id']
+        states = [read_json(Path(root) / f"status{r['rank']}.json") for r in records]
+    except (OSError, ValueError, KeyError):
+        return False
+    return all(s.get('job') == job and s.get('state') == 'done' for s in states)
+
+
+def await_exit(root, timeout=180, poll_interval=1):
+    """Wait until the workers of a finished job have exited (they write 'done', then release the GPU and exit).
+
+    A worker still alive after `timeout` seconds with its results committed is terminated; only processes this
+    package started (pid records in `root`) are touched. Returns the number of workers that had to be terminated.
+    """
+    root = Path(root)
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if not live_workers(root):
+            return 0
+        time.sleep(poll_interval)
+    stuck = live_workers(root)
+    if stuck and not _all_done(root, stuck):
+        raise RuntimeError('Workers still running after the job finished; inspect them before relaunching')
+    import signal
+    for record in stuck:
+        try:
+            os.kill(record['pid'], signal.SIGTERM)
+        except OSError:
+            pass
+        process = _PROCESSES.get(record['pid'])
+        if process is not None:
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                process.kill()
+    return len(stuck)
+
+
 def launch(root, kind, work, *, extra=None):
     """Start one worker per entry of `work` (list per rank). Reconnects if already running."""
     root = Path(root).resolve()
     root.mkdir(parents=True, exist_ok=True)
     alive = live_workers(root)
+    if alive and _all_done(root, alive):
+        await_exit(root)  # previous job finished; its processes are only shutting down
+        alive = live_workers(root)
     if alive:
         job = read_json(root / 'job.json')
         if job['kind'] != kind or job['work'] != work:
@@ -108,6 +151,9 @@ def wait(root, poll_interval=2, stale_seconds=300):
                 bar.refresh()
                 states.append(state)
             if all(s.get('state') == 'done' for s in states):
+                for bar in bars:
+                    bar.set_postfix_str('done; waiting for workers to exit')
+                await_exit(root)
                 return [read_json(root / f'status{r}.json') for r in range(n)]
             time.sleep(poll_interval)
     finally:

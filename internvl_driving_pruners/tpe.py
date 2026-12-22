@@ -1,14 +1,18 @@
-"""Prune2Drive view-adaptive ratio search (official: NNI TPE, scripts/run_drive_nni.py + drive_nni.py).
+"""Prune2Drive view-adaptive ratio search (paper Sec. 3.2 + Suppl. Table 8; official NNI TPE in
+scripts/run_drive_nni.py + drive_nni.py, commit af5b0ec).
 
-Official setup: search space view_i ~ uniform[0.1, 1.0] for 6 views, TPE, maximize
-score = 0.5*language + 0.5*accuracy - 0.03*sum(ratios), 500 samples, up to 1000 trials.
-Ours (agreed with the user): Optuna TPE with the same search space and weights,
-ratios normalised so the total kept tokens equal the chosen budget (so the efficiency
-term is constant and omitted), 100 trials x 500 validation samples by default.
-language = official eval_language_score: BLEU-1..4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB tokenised).
-accuracy  = exact match on rows whose reference is a single letter (multiple choice).
-CHOICE: rows are split into accuracy/language by the *reference* (official code splits
-predictions and references independently, which can misalign the lists).
+Paper Table 8 (agreed with the user): 500 rows sampled from the training split, 100 TPE iterations, ratios in
+[0.01, 1], initial ratio 0.9. Ratios are normalised so the kept tokens equal the fixed budget (153 / 76), so the
+penalty term -lambda*sum(ratios) cannot change the token count and is dropped. The first trial is all
+`initial_ratio`, i.e. the uniform split, so the search can only end at or above uniform on its own rows.
+Pruning happens before decoder layer 1 in the search and at inference (official inference.py: fastv_k=1; the
+released search script used 3, a mismatch we do not copy).
+
+Reward (official drive_nni.py weights): 0.5*language + 0.5*accuracy.
+  language = eval_language_score: BLEU-1..4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB tokenised) on the rows that are
+             not accuracy rows (the official code also splits the two groups);
+  accuracy = exact match prediction == reference on the rows with a drivevqa_eval closed-vocabulary `acc_type`
+             (the official accuracy counts single-letter multiple-choice answers, which this DriveLM split lacks).
 """
 from pathlib import Path
 
@@ -54,7 +58,16 @@ def mark_stale_running(root):
     return len(stale)
 
 
+def enqueue_initial(root):
+    """Paper Table 8 'initial pruning ratio': the first trial uses `initial_ratio` for every view (uniform)."""
+    exp = read_json(Path(root) / 'run.json')['experiment']
+    study = _study(root, exp['seed'])
+    if not study.trials:
+        study.enqueue_trial({f'view_{i + 1}': exp['initial_ratio'] for i in range(6)})
+
+
 def is_choice(text):
+    """Official accuracy rows (single-letter answers); kept for reference, not used for DriveLM."""
     t = text.strip()
     return len(t) == 1 and t.isalpha()
 
@@ -77,13 +90,13 @@ def language_score(predictions, references):
 
 
 def score(rows):
-    """rows: dicts with prediction/reference. Returns dict(score, language, accuracy, n_choice)."""
-    choice = [r for r in rows if is_choice(r['reference'])]
-    text = [r for r in rows if not is_choice(r['reference'])]
-    accuracy = sum(r['prediction'].strip() == r['reference'].strip() for r in choice) / len(choice) if choice else None
+    """rows: dicts with prediction, reference and acc_type. Returns dict(score, language, accuracy, n_acc, ...)."""
+    acc = [r for r in rows if r.get('acc_type')]
+    text = [r for r in rows if not r.get('acc_type')]
+    accuracy = sum(r['prediction'] == r['reference'] for r in acc) / len(acc) if acc else None
     language = language_score([r['prediction'] for r in text], [r['reference'] for r in text])
     value = 0.5 * language + 0.5 * accuracy if accuracy is not None else language
-    return dict(score=value, language=language, accuracy=accuracy, n_choice=len(choice), n_language=len(text))
+    return dict(score=value, language=language, accuracy=accuracy, n_acc=len(acc), n_language=len(text))
 
 
 def run(root, model, tokenizer, cache, rank, *, update, check):
@@ -107,11 +120,12 @@ def run(root, model, tokenizer, cache, rank, *, update, check):
             check()
             batch = rows[start:start + batch_size]
             result, _ = run_batch(model, tokenizer, batch, [cache[r['feature_index']] for r in batch], plan)
-            outputs.extend(dict(prediction=x['prediction'], reference=r['answer']) for x, r in zip(result, batch))
+            outputs.extend(dict(prediction=x['prediction'], reference=r['answer'], acc_type=r.get('acc_type'))
+                           for x, r in zip(result, batch))
             update(stage=f'trial {trial.number}', detail=f'{start + len(batch)}/{len(rows)} samples')
         value = score(outputs)
         trial.set_user_attr('counts', counts)
-        for key in ('language', 'accuracy', 'n_choice', 'n_language'):
+        for key in ('language', 'accuracy', 'n_acc', 'n_language'):
             trial.set_user_attr(key, value[key])
         return value['score']
 
@@ -134,8 +148,10 @@ def write_best(root):
         raise ValueError('No completed TPE trials')
     best = max(complete, key=lambda t: t.value)
     ratios = [best.params[f'view_{i + 1}'] for i in range(6)]
-    value = dict(schema='prune2drive-tpe-best-v1', layer=exp['layer'], budget=exp['budget'],
-                 tokens_per_view=exp['tokens_per_view'], ratios=ratios, counts=best.user_attrs['counts'],
+    uniform = next((t for t in complete if len({round(v, 12) for v in t.params.values()}) == 1), None)
+    value = dict(schema='prune2drive-tpe-best-v1', layer=exp['layer'], budget=exp['budget'], split=exp['split'],
+                 search_space=exp['search_space'], ratios=ratios, counts=best.user_attrs['counts'],
+                 uniform_score=uniform.value if uniform else None,
                  score=best.value, trial=best.number, completed_trials=len(complete),
                  language=best.user_attrs.get('language'), accuracy=best.user_attrs.get('accuracy'),
                  cameras=['Front', 'Front-Left', 'Front-Right', 'Back', 'Back-Left', 'Back-Right'])

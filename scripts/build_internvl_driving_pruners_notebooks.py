@@ -73,8 +73,9 @@ def benchmark():
     greedy natural-EOS (max 512 tokens), scored with `drivevqa_eval` (PTB COCOEvalCap BLEU1-4 / METEOR /
     ROUGE-L / CIDEr + ACC on 7,525 closed-vocabulary questions). Smoke subsets are not scored.
 
-    * `prune2drive`: per-view T-FPS before decoder layer `layer` (official: 1).
-      `ratios='uniform'`, six numbers, or `'tpe:/path/best.json'` from the TPE notebook.
+    * `prune2drive`: per-view T-FPS before decoder layer `layer` (official: 1), keeping `total_tokens`
+      visual tokens from that layer on (paper convention, e.g. 153 / 76). `ratios='tpe:/path/best.json'` from the
+      TPE notebook (must be searched for the same budget and layer), `'uniform'` or six numbers.
     * `mvpruner`: stage 1 before `stage1_layer` (paper: 0), stage 2 before `stage2_layer` (team: 12 of 24).
       `total_tokens` = visual tokens averaged over all 24 layers (paper's budget; stages keep r and r^2),
       or explicit `r1`, `r2`. `relevance_norm='raw'` is the paper; `'minmax'` is an optional deviation.
@@ -85,24 +86,32 @@ def benchmark():
     Re-running resumes; adding new configs to an existing OUTPUT is allowed, changing one is not.
     '''
     codes = [header('internvl_driving_pruners_outputs'), INPUTS.format(cache='test-only or all-split') + '''
+# best.json of the Prune2Drive TPE notebook, one per budget (attach its output as an input).
+TPE_BEST = {153: '/kaggle/input/<tpe-notebook>/internvl_driving_pruners_tpe/t0153/best.json',
+            76: '/kaggle/input/<tpe-notebook>/internvl_driving_pruners_tpe/t0076/best.json'}
+# Configs generated in THIS version; configs finished in earlier versions stay in OUTPUT and are reported.
 CONFIGS = [
-    dict(method='prune2drive', layer=1, tokens_per_view=64, ratios='uniform'),
-    # dict(method='prune2drive', layer=1, tokens_per_view=64, ratios='tpe:/kaggle/working/internvl_driving_pruners_tpe/best.json'),
-    dict(method='mvpruner', stage1_layer=0, stage2_layer=12, total_tokens=153, relevance_norm='raw'),
-    dict(method='mvpruner', stage1_layer=0, stage2_layer=12, total_tokens=76, relevance_norm='raw'),
-    dict(method='map', tokens_per_view=64, mode='global', k0_ratio=0.5,
-         predictor='/kaggle/working/internvl_driving_pruners_map/predictor/best.pt'),
-    dict(method='map', tokens_per_view=64, mode='per_view', k0_ratio=0.5,
-         predictor='/kaggle/working/internvl_driving_pruners_map/predictor/best.pt'),
+    dict(method='prune2drive', layer=1, total_tokens=153, ratios='tpe:' + TPE_BEST[153]),
+    dict(method='prune2drive', layer=1, total_tokens=76, ratios='tpe:' + TPE_BEST[76]),
+    # dict(method='prune2drive', layer=1, total_tokens=153, ratios='uniform'),
+    # dict(method='mvpruner', stage1_layer=0, stage2_layer=12, total_tokens=153, relevance_norm='raw'),
     # dict(method='full'),
 ]
-LIMIT = None  # e.g. 200 for a quick smoke run (use a separate OUTPUT)
-OUTPUT = OUTPUT_ROOT / 'benchmark'
+LIMIT = None           # e.g. 200 for a quick smoke run (use a separate OUTPUT)
+PREVIOUS_OUTPUT = ''   # earlier version's OUTPUT folder (contains run.json), attached as an input; '' = none
+OUTPUT = OUTPUT_ROOT / ('benchmark' if LIMIT is None else f'smoke{LIMIT}')
 ''', '''
 # 3. Resolve model/cache/test prompts and freeze every config.
 from internvl_driving_pruners.runtime import prepare_benchmark
-ROOT, RUN = prepare_benchmark(OUTPUT, configs=CONFIGS, batch_size=BATCH_SIZE, limit=LIMIT, **COMMON)
+ROOT, RUN = prepare_benchmark(OUTPUT, configs=CONFIGS, batch_size=BATCH_SIZE, limit=LIMIT,
+                              previous_output=PREVIOUS_OUTPUT, **COMMON)
+from internvl_driving_pruners.runtime import completed_configs
+from internvl_benchmark.store import read_json
 print(ROOT, RUN['fingerprint'])
+print('finished earlier:', completed_configs(ROOT))
+for name in read_json(ROOT / 'requested.json')['configs']:
+    config = read_json(ROOT / 'configs' / name / 'config.json')
+    print('run now:', name, config.get('ratios'))
 ''', '''
 # 4. Launch one worker per GPU (configs are split round-robin) and wait. Rerun to reconnect.
 from internvl_driving_pruners.runtime import launch_benchmark
@@ -110,42 +119,59 @@ from internvl_driving_pruners.jobs import wait
 if launch_benchmark(ROOT) is not None:
     wait(ROOT)
 ''', '''
-# 5. Score and summarise.
+# 5. Score and summarise every config finished so far (this and earlier versions).
 from internvl_driving_pruners.reporting import score_benchmark
-summary = score_benchmark(ROOT)
+NAMES = completed_configs(ROOT)
+summary = score_benchmark(ROOT, names=NAMES)
 import pandas as pd
 display(pd.DataFrame(summary).drop(columns=['params']))
 ''', '''
 # 6. Result ZIP (predictions, metrics, summary; no model/cache).
 from internvl_driving_pruners.reporting import bundle
 from IPython.display import FileLink
-display(FileLink(str(bundle(ROOT))))
+display(FileLink(str(bundle(ROOT, NAMES))))
 ''']
     return notebook(intro, codes)
 
 
 def tpe():
     intro = f'''
-    # Prune2Drive: view-adaptive ratio search (TPE)
+    # Prune2Drive: view-adaptive ratio search (TPE), as in the paper
 
-    Re-implements the official NNI TPE search (`scripts/run_drive_nni.py`, `drive_nni.py`) with Optuna:
-    view_i ~ U[0.1, 1.0], score = 0.5*language + 0.5*accuracy. Ratios are normalised so the total kept
-    tokens equal `TOKENS_PER_VIEW * 6`. Rows: `TPE_SAMPLES` validation questions (official: 500 train rows).
-    Needs the **all-split** projected cache. Both GPUs run trials in parallel; rerunning resumes.
-    The result `best.json` is used in the benchmark notebook as `ratios='tpe:<path>'`.
+    Branch `{BRANCH}`. Enable **Internet + T4 x2**. Needs the **all-split** projected cache.
+    Paper Sec. 3.2 and Suppl. Table 8 (official code: `scripts/run_drive_nni.py`, `drive_nni.py`, commit af5b0ec):
+
+    * `TPE_SAMPLES = 500` rows sampled from the **training** split (`SPLIT = 'train'`, paper),
+    * `TPE_TRIALS = 100` TPE iterations, each view ratio ~ U[0.01, 1], first trial all 0.9 (= uniform split),
+    * reward = 0.5 * language + 0.5 * ACC (official weights; language = BLEU1-4/4/3 + ROUGE-L/3 + CIDEr/10/3 with
+      PTB, ACC = exact match on the closed-vocabulary rows of `drivevqa_eval`),
+    * ratios are normalised so the kept tokens equal `TOTAL_TOKENS` (fixed budget, so no lambda penalty),
+      pruning before decoder layer 1 (official inference `fastv_k=1`).
+
+    Run once per budget (153, then 76): each budget has its own OUTPUT and `best.json`.
+    Both GPUs run trials in parallel. **Splitting over several Kaggle versions**: attach the previous version's
+    output and set `PREVIOUS_OUTPUT` to the folder that contains `run.json` (e.g.
+    `/kaggle/input/<this-notebook>/internvl_driving_pruners_tpe/t0153`); finished trials are kept. Keep the same
+    commit and Kaggle environment between versions.
     '''
     codes = [header('internvl_driving_pruners_tpe'), INPUTS.format(cache='all-split, 4072 frames') + '''
-LAYER = 1             # official fastv_k
-TOKENS_PER_VIEW = 64  # budget = 6 * TOKENS_PER_VIEW
-TPE_SAMPLES = 500
-TPE_TRIALS = 100
+TOTAL_TOKENS = 153        # 153 or 76 kept visual tokens from layer 1 on (one search per budget)
+LAYER = 1                 # official fastv_k at inference
+TPE_SAMPLES = 500         # paper: dataset size 500
+TPE_TRIALS = 100          # paper: max iteration 100
+SEARCH_SPACE = (0.01, 1.0)  # paper: ratio lower/upper bound
+INITIAL_RATIO = 0.9       # paper: initial pruning ratio (all views equal -> uniform split)
+SPLIT = 'train'           # paper: sampled from the training set
 SEED = 2026
-OUTPUT = OUTPUT_ROOT
+PREVIOUS_OUTPUT = ''      # earlier version's OUTPUT for this budget (contains run.json); '' = none
+OUTPUT = OUTPUT_ROOT / f't{TOTAL_TOKENS:04d}'
 ''', '''
 from internvl_driving_pruners.runtime import prepare_tpe
-ROOT, RUN = prepare_tpe(OUTPUT, layer=LAYER, tokens_per_view=TOKENS_PER_VIEW, samples=TPE_SAMPLES, trials=TPE_TRIALS,
-                        seed=SEED, batch_size=BATCH_SIZE, **COMMON)
-print(ROOT, RUN['fingerprint'])
+ROOT, RUN = prepare_tpe(OUTPUT, layer=LAYER, total_tokens=TOTAL_TOKENS, samples=TPE_SAMPLES, trials=TPE_TRIALS,
+                        search_space=SEARCH_SPACE, initial_ratio=INITIAL_RATIO, split=SPLIT, seed=SEED,
+                        batch_size=BATCH_SIZE, previous_output=PREVIOUS_OUTPUT, **COMMON)
+from internvl_driving_pruners.tpe import finished_trials
+print(ROOT, RUN['fingerprint'], 'finished trials:', finished_trials(ROOT))
 ''', '''
 from internvl_driving_pruners.runtime import launch_tpe
 from internvl_driving_pruners.jobs import wait
@@ -153,9 +179,10 @@ if launch_tpe(ROOT) is not None:
     wait(ROOT)
 ''', '''
 from internvl_driving_pruners.tpe import write_best
-best = write_best(ROOT)
-print(best)
-print('Use in benchmark CONFIGS: ratios=' + repr('tpe:' + str(ROOT / 'best.json')))
+best = write_best(ROOT)  # also works on a partial study (best so far)
+print(json.dumps(best, indent=1))
+print('Benchmark config: ' + repr(dict(method='prune2drive', layer=LAYER, total_tokens=TOTAL_TOKENS,
+                                       ratios='tpe:' + str(ROOT / 'best.json'))))
 ''']
     return notebook(intro, codes)
 

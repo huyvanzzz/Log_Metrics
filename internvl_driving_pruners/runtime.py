@@ -136,6 +136,9 @@ def _resolve_config(config):
         best = read_json(path)
         if best.get('schema') != 'prune2drive-tpe-best-v1':
             raise ValueError(f'{path} is not a Prune2Drive TPE best.json')
+        if best['budget'] != c['budget'] or best['layer'] != c['layer']:
+            raise ValueError(f"{path} was searched for {best['budget']} tokens at layer {best['layer']}; config "
+                             f"{c['name']} uses {c['budget']} tokens at layer {c['layer']}. Use the matching TPE run.")
         c['ratios'] = [float(r) for r in best['ratios']]
         c['ratios_source'] = dict(path=str(path), sha256=digest(path), layer=best['layer'], budget=best['budget'])
     if c['method'] == 'map':
@@ -148,8 +151,13 @@ def _resolve_config(config):
 
 
 def prepare_benchmark(output, *, configs, batch_size=8, limit=None, projected_cache_input='', merged_model_input='',
-                      adapter_repo='', adapter_revision='main', base_input='', prepared_input='', source_identity=None):
+                      adapter_repo='', adapter_revision='main', base_input='', prepared_input='', source_identity=None,
+                      previous_output=''):
+    """`configs` are generated in this session; configs finished in earlier versions (restored from
+    `previous_output`) are kept and reported."""
     root = Path(output).resolve()
+    if previous_output:
+        restore_previous(previous_output, root)
     configs = [_resolve_config(c) for c in validate_configs(configs, batch_size)]
     artifact, cache = _common(root, merged_model_input, adapter_repo, adapter_revision, base_input,
                               projected_cache_input, need_all_splits=False)
@@ -171,6 +179,12 @@ def prepare_benchmark(output, *, configs, batch_size=8, limit=None, projected_ca
     atomic_json(root / 'requested.json', dict(configs=[c['name'] for c in configs]))
     atomic_json(root / 'provenance.json', dict(source=source_identity or {}, model_dir=artifact['path']))
     return root, run
+
+
+def completed_configs(root):
+    """Names of every finished config in this OUTPUT (this and earlier sessions), sorted."""
+    folder = Path(root) / 'configs'
+    return sorted(p.name for p in folder.iterdir() if p.is_dir() and config_complete(root, p.name)) if folder.exists() else []
 
 
 def config_complete(root, name):
@@ -305,25 +319,40 @@ def launch_direct(root, phase):
 
 # ------------------------------------------------------------------ Prune2Drive TPE
 
-def prepare_tpe(output, *, layer=1, tokens_per_view=64, samples=500, trials=100, seed=2026, batch_size=8,
+def prepare_tpe(output, *, layer=1, total_tokens=153, samples=500, trials=100, search_space=(0.01, 1.0),
+                initial_ratio=0.9, split='train', seed=2026, batch_size=8, previous_output='',
                 projected_cache_input='', merged_model_input='', adapter_repo='', adapter_revision='main',
                 base_input='', prepared_input='', source_identity=None):
+    """Prune2Drive view-ratio search, paper Suppl. Table 8: `samples` random rows of the training split, `trials`
+    TPE iterations, ratios in `search_space`, first trial all `initial_ratio` (= uniform after normalisation)."""
     from .config import normalize_config
-    normalize_config(dict(method='prune2drive', layer=layer, tokens_per_view=tokens_per_view))
+    normalize_config(dict(method='prune2drive', layer=layer, total_tokens=total_tokens))
     for value, name in ((samples, 'TPE_SAMPLES'), (trials, 'TPE_TRIALS'), (batch_size, 'BATCH_SIZE')):
         if type(value) is not int or value < 1:
             raise ValueError(f'{name} must be a positive integer')
+    low, high = (float(v) for v in search_space)
+    if not 0 < low < high or not low <= initial_ratio <= high:
+        raise ValueError('need 0 < low <= INITIAL_RATIO <= high')
+    if split not in ('train', 'val'):
+        raise ValueError("SPLIT must be 'train' (paper) or 'val'")
     root = Path(output).resolve()
+    if previous_output:
+        restore_previous(previous_output, root)
     artifact, cache = _common(root, merged_model_input, adapter_repo, adapter_revision, base_input,
                               projected_cache_input, need_all_splits=True)
+    from drivevqa_eval.build_key import assign_acc_types
     from .data import make_dataset, subset, tokenize
     dataset = make_dataset('drivelm', prepared_input)
-    # CHOICE: official code tunes on 500 *train* rows; we use validation rows (train is LoRA training data).
-    rows = tokenize(subset(dataset.rows('val'), samples, seed), artifact['path'], cache['index'], views=dataset.views)
+    pool = dataset.rows(split)
+    # Closed-vocabulary questions by the drivevqa_eval rule, applied to the whole split (templates and GT only).
+    types = assign_acc_types(pool)
+    chosen = [dict(r, acc_type=types[r['sample_id']]) for r in subset(pool, samples, seed)]
+    rows = tokenize(chosen, artifact['path'], cache['index'], views=dataset.views)
     experiment = dict(stage='tpe', model=artifact['identity'], cache=cache_fingerprint(cache), mapping=identity(rows),
-                      layer=layer, tokens_per_view=tokens_per_view, budget=tokens_per_view * dataset.views,
-                      search_space=[0.1, 1.0], trials=trials, seed=seed, batch_size=batch_size,
-                      score='0.5*language + 0.5*accuracy (official drive_nni.py weights; efficiency term constant)',
+                      split=split, layer=layer, budget=total_tokens, search_space=[low, high],
+                      initial_ratio=float(initial_ratio), trials=trials, seed=seed, batch_size=batch_size,
+                      score='0.5*language + 0.5*ACC (official drive_nni.py weights; ACC = exact match on '
+                            'drivevqa_eval closed-vocabulary rows; budget fixed, so no penalty term)',
                       code=code_identity())
     run = _init_run(root, experiment, {'inputs.jsonl': rows})
     atomic_json(root / 'provenance.json', dict(source=source_identity or {}, model_dir=artifact['path']))
@@ -333,11 +362,12 @@ def prepare_tpe(output, *, layer=1, tokens_per_view=64, samples=500, trials=100,
 def launch_tpe(root):
     root = Path(root)
     run = read_run(root)
-    from .tpe import finished_trials, mark_stale_running
+    from .tpe import enqueue_initial, finished_trials, mark_stale_running
     if not jobs.live_workers(root):
         mark_stale_running(root)
     if finished_trials(root) >= run['experiment']['trials']:
         return None
+    enqueue_initial(root)
     return jobs.launch(root, 'tpe', [['tpe'], ['tpe']])
 
 

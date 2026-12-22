@@ -42,7 +42,18 @@ def normalize_config(config):
         name = 'full'
     elif method == 'prune2drive':
         c['layer'] = _layer(c.get('layer', 1), 'layer')
-        c['tokens_per_view'] = _keep(c.get('tokens_per_view', 64))
+        visual = VIEWS * TOKENS_PER_VIEW
+        if c.get('total_tokens') is not None:
+            # Paper convention ("Retain 72 tokens per image"): kept visual tokens from `layer` onward, all views.
+            if 'tokens_per_view' in config:
+                raise ValueError('give either total_tokens or tokens_per_view, not both')
+            total = c['total_tokens']
+            if type(total) is not int or not VIEWS <= total <= visual:
+                raise ValueError(f'total_tokens must be an integer {VIEWS}..{visual}')
+            c['budget'], size = total, f't{total:04d}'
+        else:
+            c['tokens_per_view'] = _keep(c.get('tokens_per_view', 64))
+            c['budget'], size = c['tokens_per_view'] * VIEWS, f"k{c['tokens_per_view']:03d}"
         ratios = c.get('ratios', 'uniform')
         if ratios == 'uniform':
             ratios = [1.0] * VIEWS
@@ -55,7 +66,7 @@ def normalize_config(config):
                 raise ValueError('ratios must have 6 positive numbers')
         c['ratios'] = ratios
         tag = 'uniform' if ratios == [1.0] * VIEWS else 'tpe' if isinstance(ratios, str) else 'custom'
-        name = f"prune2drive_l{c['layer']:02d}_k{c['tokens_per_view']:03d}_{tag}"
+        name = f"prune2drive_l{c['layer']:02d}_{size}_{tag}"
     elif method == 'mvpruner':
         c['stage1_layer'] = _layer(c.get('stage1_layer', 0), 'stage1_layer')
         c['stage2_layer'] = _layer(c.get('stage2_layer', 12), 'stage2_layer')

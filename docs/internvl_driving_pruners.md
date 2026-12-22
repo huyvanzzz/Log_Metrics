@@ -40,25 +40,37 @@ Trước khi benchmark, mỗi GPU kiểm tra engine (giữ hết token) sinh **�
 
 Mức giữ mặc định: trung bình **64 token/camera** (384/1536). Đổi bằng `tokens_per_view`.
 
-## 1. Prune2Drive
+## 1. Prune2Drive (bảng chính, 153 / 76 token)
 
-Nguồn: [arXiv 2508.13305](https://arxiv.org/abs/2508.13305),
-[code chính thức](https://github.com/MinhaoXiong/Prune2Drive) commit `af5b0ec`. Theo **code** khi code ≠ paper:
+Nguồn: [arXiv 2508.13305](https://arxiv.org/abs/2508.13305) (kể cả phụ lục),
+[code chính thức](https://github.com/MinhaoXiong/Prune2Drive) commit `af5b0ec`.
 
-- Cắt trước decoder layer `layer` (mặc định 1 = `fastv_k` trong `inference.py`), trên hidden state vào layer đó.
-- T-FPS riêng từng camera, khoảng cách `1 − cos`, đường chéo = ∞. Điểm đầu là "điểm cô lập nhất"
-  (paper ghi random, code thì không). Có test so khớp với bản chép nguyên văn hàm `farway_point_sampling`.
-- Tỉ lệ từng camera: `ratios='uniform'`, 6 số, hoặc `'tpe:<best.json>'`. Tỉ lệ được chuẩn hóa để tổng
-  token = `6 × tokens_per_view`.
-- TPE: search space `[0.1, 1.0]`, score `0.5·language + 0.5·accuracy` như `drive_nni.py`; language =
-  BLEU1-4/4/3 + ROUGE-L/3 + CIDEr/10/3 (tokenize PTB). Mặc định 100 trial × 500 mẫu, 2 GPU song song.
+**Chọn token** (theo code, có test so khớp với bản chép nguyên văn `farway_point_sampling`):
+- Cắt trước decoder layer 1 (`fastv_k=1` trong `inference.py`), trên hidden state vào layer đó; layer 0 thấy đủ
+  1536 token. T-FPS riêng từng camera, khoảng cách `1 − cos`, đường chéo = ∞, điểm đầu là "điểm cô lập nhất".
+- **Ngân sách theo cách paper báo cáo** ("Retain 72 tokens per image"): `total_tokens=153` / `76` là số token giữ
+  từ layer 1 trở đi, cộng cả 6 camera. Số token từng camera tỉ lệ với `ratios`, tổng đúng bằng ngân sách
+  (code gốc dùng `int(729·r)`, tổng lệch vài token).
+- `ratios='tpe:<best.json>'` phải được tìm cho **cùng ngân sách và cùng layer**, nếu không sẽ báo lỗi.
 
-Khác với bản gốc (cố ý):
-- Mẫu tune lấy từ **validation** (gốc: `train[500:1000]`, nhưng train là dữ liệu LoRA).
-- Ngân sách cố định nên bỏ số hạng `−0.03·Σratio` (nó là hằng số).
-- Accuracy tính trên câu có **đáp án** là 1 chữ cái (code gốc tách prediction và đáp án độc lập nên có thể lệch).
-  Nếu không có câu nào như vậy thì score = language.
-- Khoảng cách tính FP32 thay vì FP16.
+**Tìm tỉ lệ từng camera** (notebook TPE, mỗi ngân sách một lần), theo Sec. 3.2 và Bảng 8 phụ lục:
+
+| | Paper (Bảng 8) | Code `run_drive_nni.py` / `drive_nni.py` | Dùng ở đây |
+|---|---|---|---|
+| Dữ liệu | 500 mẫu ngẫu nhiên từ **train** | `test_llama.json[500:1000]` | 500 câu train (seed 2026) |
+| Số vòng | 100 | 1000 | 100 |
+| Khoảng tỉ lệ | [0.01, 1] | [0.1, 1] | [0.01, 1] |
+| Khởi đầu | 0.9 | — | trial đầu: mọi camera 0.9, tức chia đều |
+| Phạt | λ = 0.05 | 0.03 | bỏ (ngân sách cố định nên hạng phạt không đổi số token) |
+| Tầng cắt khi tìm | — | 3 (suy luận dùng 1) | 1, giống lúc suy luận |
+| Reward | độ tương đồng ngôn ngữ, scale 0.5 | 0.5·language + 0.5·accuracy | 0.5·language + 0.5·ACC |
+
+- language = BLEU1-4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB), tính trên các câu không thuộc nhóm ACC, như code gốc.
+- ACC = khớp chính xác trên các câu nhãn đóng theo quy tắc của `drivevqa_eval` (áp lên toàn bộ split train).
+  Accuracy gốc chỉ đếm đáp án trắc nghiệm một chữ cái, mà tập DriveLM này không có.
+- TPE dùng Optuna (code gốc dùng NNI); 2 GPU chạy song song, có `constant_liar`. `best.json` ghi thêm điểm của
+  trial chia đều (`uniform_score`) để so.
+- Lệch nhỏ: khoảng cách tính FP32 thay vì FP16.
 
 ## 2. MVPruner
 

@@ -133,13 +133,17 @@ def test_config_validation_and_names():
         validate_configs([dict(method='full'), dict(method='full')], 8)
 
 
-def test_tpe_score_split_by_reference(monkeypatch):
+def test_tpe_score_split_by_acc_type(monkeypatch):
+    """0.5*language (non-ACC rows) + 0.5*exact-match ACC on drivevqa_eval closed-vocabulary rows."""
     from internvl_driving_pruners import tpe
-    monkeypatch.setattr(tpe, 'language_score', lambda p, r: 0.3)
-    value = tpe.score([dict(prediction='A', reference='A'), dict(prediction=' B', reference='C'),
-                       dict(prediction='x', reference='a car')])
-    assert value['accuracy'] == 0.5 and value['n_choice'] == 2 and abs(value['score'] - 0.4) < 1e-9
-    assert tpe.score([dict(prediction='x', reference='a car')])['score'] == 0.3
+    seen = {}
+    monkeypatch.setattr(tpe, 'language_score', lambda p, r: seen.update(p=p, r=r) or 0.3)
+    value = tpe.score([dict(prediction='Yes.', reference='Yes.', acc_type='yes_no'),
+                       dict(prediction='yes.', reference='Yes.', acc_type='yes_no'),  # exact match, case matters
+                       dict(prediction='x', reference='a car', acc_type=None)])
+    assert value['accuracy'] == 0.5 and value['n_acc'] == 2 and abs(value['score'] - 0.4) < 1e-9
+    assert seen == dict(p=['x'], r=['a car'])
+    assert tpe.score([dict(prediction='x', reference='a car', acc_type=None)])['score'] == 0.3
 
 
 def test_notebooks_are_built_and_parse():
@@ -168,7 +172,7 @@ def test_execute_config_resume_and_report(tiny, tmp_path, monkeypatch):
     cache = {i: f.astype(np.float16) for i, f in enumerate(feats)}
     experiment = dict(stage='benchmark', count=3, batch_size=2, code=runtime.code_identity())
     runtime._init_run(tmp_path, experiment, {'inputs.jsonl': rows})
-    config = dict(method='prune2drive', layer=1, tokens_per_view=16, ratios=[1.0] * 6, name='p2d')
+    config = dict(method='prune2drive', layer=1, tokens_per_view=16, budget=96, ratios=[1.0] * 6, name='p2d')
     atomic_json(tmp_path / 'configs' / 'p2d' / 'config.json', config)
     atomic_json(tmp_path / 'requested.json', dict(configs=['p2d']))
     original = bench.run_batch
@@ -230,8 +234,15 @@ def test_tpe_storage_resume_and_best(tmp_path):
     optuna = pytest.importorskip('optuna')
     from internvl_benchmark.store import atomic_json
     from internvl_driving_pruners import tpe
-    atomic_json(tmp_path / 'run.json', dict(experiment=dict(layer=1, budget=384, tokens_per_view=64, seed=0)))
+    atomic_json(tmp_path / 'run.json', dict(experiment=dict(layer=1, budget=153, split='train', seed=0,
+                                                            search_space=[0.01, 1.0], initial_ratio=0.9)))
+    tpe.enqueue_initial(tmp_path)
+    tpe.enqueue_initial(tmp_path)  # only once
     study = tpe._study(tmp_path, 0)
+    first = study.ask()
+    assert [first.suggest_float(f'view_{i + 1}', 0.01, 1.0) for i in range(6)] == [0.9] * 6  # uniform split
+    first.set_user_attr('counts', [26, 26, 26, 25, 25, 25])
+    study.tell(first, 0.3)
     for value in (0.2, 0.5):
         trial = study.ask()
         for i in range(6):
@@ -239,10 +250,31 @@ def test_tpe_storage_resume_and_best(tmp_path):
         trial.set_user_attr('counts', [64] * 6)
         study.tell(trial, value)
     study.ask()  # left RUNNING, as after a crash
-    assert tpe.finished_trials(tmp_path) == 2
+    assert tpe.finished_trials(tmp_path) == 3
     assert tpe.mark_stale_running(tmp_path) == 1
     best = tpe.write_best(tmp_path)
     assert best['score'] == 0.5 and best['schema'] == 'prune2drive-tpe-best-v1' and len(best['ratios']) == 6
+    assert best['uniform_score'] == 0.3 and best['budget'] == 153 and best['split'] == 'train'
+
+
+def test_prune2drive_total_tokens_and_tpe_budget_check(tmp_path):
+    from internvl_benchmark.store import atomic_json
+    from internvl_driving_pruners.config import validate_configs
+    from internvl_driving_pruners.prune2drive import view_counts
+    from internvl_driving_pruners.runtime import _resolve_config
+    c153, c76 = validate_configs([dict(method='prune2drive', total_tokens=153),
+                                  dict(method='prune2drive', total_tokens=76, ratios=[2, 1, 1, 1, 1, 1])], 8)
+    assert (c153['name'], c153['budget'], c76['name'], c76['budget']) == (
+        'prune2drive_l01_t0153_uniform', 153, 'prune2drive_l01_t0076_custom', 76)
+    assert sum(view_counts(c153['ratios'], 153)) == 153 and sum(view_counts(c76['ratios'], 76)) == 76
+    with pytest.raises(ValueError):
+        validate_configs([dict(method='prune2drive', total_tokens=153, tokens_per_view=64)], 8)
+    best = tmp_path / 'best.json'
+    atomic_json(best, dict(schema='prune2drive-tpe-best-v1', ratios=[1, 2, 1, 1, 1, 1], layer=1, budget=153))
+    ok = _resolve_config(validate_configs([dict(method='prune2drive', total_tokens=153, ratios=f'tpe:{best}')], 8)[0])
+    assert ok['ratios'] == [1.0, 2.0, 1.0, 1.0, 1.0, 1.0] and ok['ratios_source']['budget'] == 153
+    with pytest.raises(ValueError, match='searched for 153 tokens'):
+        _resolve_config(validate_configs([dict(method='prune2drive', total_tokens=76, ratios=f'tpe:{best}')], 8)[0])
 
 
 def test_preflight_engine_matches_native(tiny):
