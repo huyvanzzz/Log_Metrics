@@ -1,0 +1,21 @@
+{
+  "acc_count": 7525,
+  "acc_type_counts": {
+    "future_state": 672,
+    "moving_status": 354,
+    "observed_status": 672,
+    "target_action": 189,
+    "traffic_element_front": 189,
+    "traffic_signal": 189,
+    "traffic_signs_pair": 378,
+    "yes_no": 4882
+  },
+  "count": 16817,
+  "source": {
+    "file": "test.jsonl",
+    "repo": "huyvanzzz/prepared_data",
+    "revision": "d2a6914f681dbb9148c4ac11e6fa92452010506e",
+    "sha256": "0459b3120bcacd35044613ae89c653d01671344ae5bff28e701bd160cfc5c112"
+  },
+  "test_key_sha256": "714d0cfb2c21aaa17da14a8fabcae2eda901806c6605dca119c5b0338f6445d2"
+}
