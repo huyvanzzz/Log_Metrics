@@ -1,0 +1,338 @@
+"""Controller side of the three notebooks: resolve inputs, persist identities, schedule GPUs.
+
+Shared, unmodified helpers that are only *imported* here:
+  internvl_benchmark.artifacts.resolve_artifacts   pinned base model + prepared test file
+  internvl_analysis.checkpoint                     adapter download, FP32 merge, verification
+  internvl_analysis.runtime.find_cache / .cache    projected-cache discovery and validation
+  internvl_analysis.inputs.prepare_test_inputs     native prompt ids of the full test split
+"""
+import importlib.metadata
+from pathlib import Path
+
+from internvl_benchmark.store import atomic_json, atomic_jsonl, digest, identity, read_json, read_jsonl
+
+from . import jobs
+from .config import GENERATION, SCHEMA, assignments, validate_configs
+
+PACKAGE = Path(__file__).resolve().parent
+
+
+def code_identity():
+    root = PACKAGE.parent
+    files = sorted(str(p.relative_to(root)).replace('\\', '/') for p in PACKAGE.glob('*.py'))
+    files.append('internvl_benchmark/adapter.py')
+    versions = {}
+    for name in ('torch', 'transformers', 'numpy'):
+        try:
+            versions[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            versions[name] = None
+    return dict(sources={f: digest(root / f) for f in files}, versions=versions)
+
+
+# ------------------------------------------------------------------ resolution
+
+def resolve_model(work_root, *, merged_model_input='', adapter_repo='', adapter_revision='main', base_input=''):
+    """Merged FP16 LoRA model: explicit input, an existing verified merge, or a fresh merge."""
+    from internvl_analysis.checkpoint import MODEL_ID, REVISION, prepare_model, resolve_adapter, verify_artifact
+    if merged_model_input:
+        return verify_artifact(merged_model_input)
+    for search in (Path('/kaggle/working'), Path('/kaggle/input'), Path(work_root)):
+        if not search.exists():
+            continue
+        for path in sorted(search.rglob('manifest.json')):
+            try:
+                meta = read_json(path)
+            except (OSError, ValueError):
+                continue
+            if meta.get('schema') != 'internvl-analysis-merged-v1' or meta.get('status') != 'complete':
+                continue
+            ident = meta.get('identity', {})
+            if ident.get('base', {}).get('model_id') != MODEL_ID or ident.get('base', {}).get('revision') != REVISION:
+                continue
+            if adapter_repo and ident.get('adapter', {}).get('repo') != adapter_repo:
+                continue
+            try:
+                return verify_artifact(path.parent)
+            except (ValueError, KeyError):
+                continue
+    if not adapter_repo:
+        raise ValueError('Provide MERGED_MODEL_INPUT or ADAPTER_REPO (no verified merged model was found)')
+    from internvl_benchmark.artifacts import resolve_artifacts
+    adapter = resolve_adapter(adapter_repo, adapter_revision)
+    raw = resolve_artifacts(Path(work_root) / 'sources', checkpoint=base_input, prepared_input='')
+    destination = Path(work_root) / 'shared_models' / identity(
+        dict(base=raw['model_identity'], adapter=adapter['hashes'], commit=adapter['revision']))
+    return prepare_model(raw['model_dir'], adapter_repo, adapter['revision'], destination, adapter_input=adapter['path'])
+
+
+def resolve_cache(projected_cache_input, model_identity, *, need_all_splits=False):
+    from internvl_analysis.cache import ALL_SPLITS_SCHEMA, validate_analysis_cache
+    from internvl_analysis.runtime import find_cache
+    receipt = validate_analysis_cache(find_cache(projected_cache_input), model_identity=model_identity)
+    if need_all_splits and receipt['manifest'].get('schema') != ALL_SPLITS_SCHEMA:
+        raise ValueError('Train/validation rows need the LoRA all-split projected cache, not the test-only cache')
+    return receipt
+
+
+def cache_fingerprint(receipt):
+    from internvl_analysis.cache import cache_identity
+    return cache_identity(receipt)
+
+
+def _init_run(root, experiment, files):
+    """Create or resume a run directory; any identity change requires a new OUTPUT."""
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    if (root / 'run.json').exists():
+        run = read_json(root / 'run.json')
+        if run.get('schema') != SCHEMA or run['experiment'] != experiment:
+            changed = sorted(k for k in set(run.get('experiment', {})) | set(experiment)
+                             if run.get('experiment', {}).get(k) != experiment.get(k))
+            raise ValueError(f'Existing run differs in {changed}; choose a new OUTPUT (or restore the old code/inputs)')
+        for name, rows in files.items():
+            if digest(root / name) != run['files'][name]:
+                raise ValueError(f'{name} changed; choose a new OUTPUT')
+        return run
+    if jobs.live_workers(root):
+        raise RuntimeError('Workers still running in this OUTPUT')
+    hashes = {}
+    for name, rows in files.items():
+        atomic_jsonl(root / name, rows)
+        hashes[name] = digest(root / name)
+    run = dict(schema=SCHEMA, experiment=experiment, fingerprint=identity(experiment), files=hashes)
+    atomic_json(root / 'run.json', run)
+    return run
+
+
+def read_run(root):
+    root = Path(root)
+    run = read_json(root / 'run.json')
+    if run.get('schema') != SCHEMA or identity(run['experiment']) != run['fingerprint']:
+        raise ValueError('Run identity mismatch')
+    for name, value in run['files'].items():
+        if digest(root / name) != value:
+            raise ValueError(f'{name} checksum mismatch')
+    if run['experiment'].get('code') != code_identity():
+        raise ValueError('Package code or library versions changed since this run was prepared; choose a new OUTPUT')
+    return run
+
+
+def _common(root, merged_model_input, adapter_repo, adapter_revision, base_input, projected_cache_input, need_all_splits):
+    artifact = resolve_model(root, merged_model_input=merged_model_input, adapter_repo=adapter_repo,
+                             adapter_revision=adapter_revision, base_input=base_input)
+    cache = resolve_cache(projected_cache_input, artifact['identity']['base'], need_all_splits=need_all_splits)
+    atomic_json(Path(root) / 'execution.json', dict(model_dir=artifact['path'], cache_receipt=cache))
+    return artifact, cache
+
+
+# ------------------------------------------------------------------ benchmark
+
+def _resolve_config(config):
+    """Freeze external inputs (TPE ratios, MAP predictor) into the config identity."""
+    c = dict(config)
+    if c['method'] == 'prune2drive' and isinstance(c['ratios'], str):
+        path = Path(c['ratios'][4:])
+        best = read_json(path)
+        if best.get('schema') != 'prune2drive-tpe-best-v1':
+            raise ValueError(f'{path} is not a Prune2Drive TPE best.json')
+        c['ratios'] = [float(r) for r in best['ratios']]
+        c['ratios_source'] = dict(path=str(path), sha256=digest(path), layer=best['layer'], budget=best['budget'])
+    if c['method'] == 'map':
+        path = Path(c['predictor'] or '/kaggle/working/internvl_driving_pruners_map/predictor/best.pt')
+        if not path.is_file():
+            raise ValueError(f"MAP config {c['name']}: predictor not found at {path}; set 'predictor' to the trained best.pt")
+        c['predictor'] = str(path)
+        c['predictor_sha256'] = digest(path)
+    return c
+
+
+def prepare_benchmark(output, *, configs, batch_size=8, limit=None, projected_cache_input='', merged_model_input='',
+                      adapter_repo='', adapter_revision='main', base_input='', prepared_input='', source_identity=None):
+    root = Path(output).resolve()
+    configs = [_resolve_config(c) for c in validate_configs(configs, batch_size)]
+    artifact, cache = _common(root, merged_model_input, adapter_repo, adapter_revision, base_input,
+                              projected_cache_input, need_all_splits=False)
+    from internvl_analysis.inputs import prepare_test_inputs
+    from .data import make_dataset, subset
+    test_file = make_dataset('drivelm', prepared_input).file('test')
+    rows = prepare_test_inputs(dict(model_dir=artifact['path'], prepared_file=str(test_file)), cache)
+    if limit is not None:
+        rows = subset(rows, int(limit), 2026)
+    experiment = dict(stage='benchmark', model=artifact['identity'], cache=cache_fingerprint(cache),
+                      mapping=identity(rows), count=len(rows), batch_size=batch_size, generation=GENERATION,
+                      code=code_identity())
+    run = _init_run(root, experiment, {'inputs.jsonl': rows})
+    for c in configs:
+        folder = root / 'configs' / c['name']
+        if (folder / 'config.json').exists() and read_json(folder / 'config.json') != c:
+            raise ValueError(f"Config {c['name']} already exists with different settings; rename it or use a new OUTPUT")
+        atomic_json(folder / 'config.json', c)
+    atomic_json(root / 'requested.json', dict(configs=[c['name'] for c in configs]))
+    atomic_json(root / 'provenance.json', dict(source=source_identity or {}, model_dir=artifact['path']))
+    return root, run
+
+
+def config_complete(root, name):
+    folder = Path(root) / 'configs' / name
+    return (folder / 'complete.json').exists() and digest(folder / 'predictions.jsonl') == read_json(folder / 'complete.json')['predictions_sha256']
+
+
+def launch_benchmark(root):
+    root = Path(root)
+    read_run(root)
+    names = read_json(root / 'requested.json')['configs']
+    pending = [n for n in names if not config_complete(root, n)]
+    if not pending:
+        return None
+    return jobs.launch(root, 'benchmark', assignments(pending))
+
+
+# ------------------------------------------------------------------ direct (oracle) pruning
+
+def prepare_direct(output, *, total_tokens=(153, 76), k0=None, sum24_queries=('last',), qcts_queries=('mean',),
+                   reference_question='What is shown in these images?', attention_input='', batch_size=8, limit=None, projected_cache_input='', merged_model_input='', adapter_repo='',
+                   adapter_revision='main', base_input='', prepared_input='', source_identity=None):
+    """Sum24 / QCTS top-K / QCTS + Eq. 4 on the test split. Phases: teacher_ref, teacher, scores, benchmark."""
+    from .data import reference_rows, tokenize
+    from .direct import configs as direct_configs, needs_export, sources_needed
+    total_tokens = list(total_tokens)
+    if not total_tokens or any(type(t) is not int for t in total_tokens) or len(set(total_tokens)) != len(total_tokens):
+        raise ValueError('TOTAL_TOKENS must be a list of distinct integers')
+    configs = direct_configs(total_tokens, k0 if k0 is not None else {t: int(round(0.75 * t)) for t in total_tokens},
+                             tuple(sum24_queries), tuple(qcts_queries))
+    if not isinstance(reference_question, str) or not reference_question.strip():
+        raise ValueError('REFERENCE_QUESTION must be a non-empty string')
+    root, run = prepare_benchmark(output, configs=configs, batch_size=batch_size, limit=limit,
+                                  projected_cache_input=projected_cache_input, merged_model_input=merged_model_input,
+                                  adapter_repo=adapter_repo, adapter_revision=adapter_revision, base_input=base_input,
+                                  prepared_input=prepared_input, source_identity=source_identity)
+    normalized = validate_configs(configs, batch_size)
+    sources = sources_needed(normalized)
+    execution = read_json(root / 'execution.json')
+    rows = read_jsonl(root / 'inputs.jsonl')
+    refs = tokenize(reference_rows(rows, reference_question), execution['model_dir'],
+                    execution['cache_receipt']['index'])
+    if (root / 'ref.jsonl').exists() and read_jsonl(root / 'ref.jsonl') != refs:
+        raise ValueError('Reference question/rows changed; choose a new OUTPUT')
+    atomic_jsonl(root / 'ref.jsonl', refs)
+    spec = dict(sources=sources, names=[c['name'] for c in normalized], attention_input='', export=None,
+                reference_question=reference_question)
+    if needs_export(sources):
+        from internvl_analysis.cache import cache_identity
+        from internvl_topk_benchmark.data import align_rows, artifact_matches, find_export, open_export
+        path = find_export(attention_input)
+        reader = open_export(path)
+        measurement = reader.metadata['measurement']
+        if cache_identity(execution['cache_receipt']) != measurement['cache']:
+            raise ValueError('Projected cache differs from the one used for the prompt-attention export')
+        artifact_matches(resolve_model(root, merged_model_input=execution['model_dir']), measurement)
+        align_rows(rows, [reader.samples[r['eval_id']] for r in rows])
+        spec.update(attention_input=str(path), export=reader.manifest['fingerprint'])
+    if (root / 'direct.json').exists():  # adding configs (e.g. sum24 'mean') to an OUTPUT is allowed
+        old = read_json(root / 'direct.json')
+        if old['export'] and spec['export'] and old['export'] != spec['export']:
+            raise ValueError('A different prompt-attention export was given; choose a new OUTPUT')
+        spec = dict(sources=sorted(set(old['sources']) | set(sources)),
+                    names=sorted(set(old['names']) | set(spec['names'])),
+                    attention_input=spec['attention_input'] or old['attention_input'], export=spec['export'] or old['export'],
+                    reference_question=reference_question)
+    atomic_json(root / 'direct.json', spec)
+    return root, run
+
+
+def launch_direct(root, phase):
+    """phase: 'teacher_ref' -> 'teacher' -> (scores cell) -> 'benchmark'."""
+    root = Path(root)
+    read_run(root)
+    spec = read_json(root / 'direct.json')
+    if phase in ('teacher_ref', 'teacher'):
+        from .direct import needs_reference, needs_teacher
+        from .teacher import phase_complete, work_for
+        needed = needs_reference(spec['sources']) if phase == 'teacher_ref' else needs_teacher(spec['sources'])
+        if not needed or phase_complete(root, phase):
+            return None
+        return jobs.launch(root, phase, work_for(root, phase))
+    if phase == 'benchmark':
+        from .direct import scores_complete
+        if not scores_complete(root):
+            raise ValueError('Scores are not built; run the scores cell first')
+        return launch_benchmark(root)
+    raise ValueError(phase)
+
+
+# ------------------------------------------------------------------ Prune2Drive TPE
+
+def prepare_tpe(output, *, layer=1, tokens_per_view=64, samples=500, trials=100, seed=2026, batch_size=8,
+                projected_cache_input='', merged_model_input='', adapter_repo='', adapter_revision='main',
+                base_input='', prepared_input='', source_identity=None):
+    from .config import normalize_config
+    normalize_config(dict(method='prune2drive', layer=layer, tokens_per_view=tokens_per_view))
+    for value, name in ((samples, 'TPE_SAMPLES'), (trials, 'TPE_TRIALS'), (batch_size, 'BATCH_SIZE')):
+        if type(value) is not int or value < 1:
+            raise ValueError(f'{name} must be a positive integer')
+    root = Path(output).resolve()
+    artifact, cache = _common(root, merged_model_input, adapter_repo, adapter_revision, base_input,
+                              projected_cache_input, need_all_splits=True)
+    from .data import make_dataset, subset, tokenize
+    dataset = make_dataset('drivelm', prepared_input)
+    # CHOICE: official code tunes on 500 *train* rows; we use validation rows (train is LoRA training data).
+    rows = tokenize(subset(dataset.rows('val'), samples, seed), artifact['path'], cache['index'], views=dataset.views)
+    experiment = dict(stage='tpe', model=artifact['identity'], cache=cache_fingerprint(cache), mapping=identity(rows),
+                      layer=layer, tokens_per_view=tokens_per_view, budget=tokens_per_view * dataset.views,
+                      search_space=[0.1, 1.0], trials=trials, seed=seed, batch_size=batch_size,
+                      score='0.5*language + 0.5*accuracy (official drive_nni.py weights; efficiency term constant)',
+                      code=code_identity())
+    run = _init_run(root, experiment, {'inputs.jsonl': rows})
+    atomic_json(root / 'provenance.json', dict(source=source_identity or {}, model_dir=artifact['path']))
+    return root, run
+
+
+def launch_tpe(root):
+    root = Path(root)
+    run = read_run(root)
+    from .tpe import finished_trials, mark_stale_running
+    if not jobs.live_workers(root):
+        mark_stale_running(root)
+    if finished_trials(root) >= run['experiment']['trials']:
+        return None
+    return jobs.launch(root, 'tpe', [['tpe'], ['tpe']])
+
+
+# ------------------------------------------------------------------ MAP teacher + predictor
+
+def prepare_map(output, *, dataset='drivelm', train_samples=20000, val_samples=2000, seed=2026, batch_size=8,
+                predictor=None, epochs=3, learning_rate=1e-4, weight_decay=0.0, train_batch_size=16,
+                projected_cache_input='', merged_model_input='', adapter_repo='', adapter_revision='main',
+                base_input='', prepared_input='', source_identity=None):
+    from .map_method import DEFAULT_PREDICTOR
+    for value, name in ((train_samples, 'TRAIN_SAMPLES'), (val_samples, 'VAL_SAMPLES'), (batch_size, 'BATCH_SIZE'),
+                        (epochs, 'EPOCHS'), (train_batch_size, 'TRAIN_BATCH_SIZE')):
+        if type(value) is not int or value < 1:
+            raise ValueError(f'{name} must be a positive integer')
+    predictor = dict(DEFAULT_PREDICTOR, **(predictor or {}))
+    root = Path(output).resolve()
+    artifact, cache = _common(root, merged_model_input, adapter_repo, adapter_revision, base_input,
+                              projected_cache_input, need_all_splits=True)
+    from .data import make_dataset, reference_rows, subset, tokenize
+    source = make_dataset(dataset, prepared_input)
+    train = tokenize(subset(source.rows('train'), train_samples, seed), artifact['path'], cache['index'], views=source.views)
+    val = tokenize(subset(source.rows('val'), val_samples, seed), artifact['path'], cache['index'], views=source.views)
+    refs = tokenize(reference_rows(train + val), artifact['path'], cache['index'], views=source.views)
+    experiment = dict(stage='map', dataset=dataset, model=artifact['identity'], cache=cache_fingerprint(cache),
+                      mapping=identity(dict(train=train, val=val, ref=refs)), seed=seed, batch_size=batch_size,
+                      predictor=predictor, epochs=epochs, learning_rate=learning_rate, weight_decay=weight_decay,
+                      train_batch_size=train_batch_size, code=code_identity())
+    run = _init_run(root, experiment, {'train.jsonl': train, 'val.jsonl': val, 'ref.jsonl': refs})
+    atomic_json(root / 'provenance.json', dict(source=source_identity or {}, model_dir=artifact['path']))
+    return root, run
+
+
+def launch_map(root, phase):
+    """phase: 'teacher_ref' -> 'teacher' -> 'train' (run in this order)."""
+    root = Path(root)
+    read_run(root)
+    from .teacher import phase_complete, work_for
+    if phase_complete(root, phase):
+        return None
+    return jobs.launch(root, phase, work_for(root, phase))

@@ -1,72 +1,19 @@
-# InternVL2.5-2B: cache, LoRA and benchmark
+# InternVL2.5-2B (LoRA): driving-specific visual token pruning
 
-For frozen-projector LoRA training, start with the
-[Kaggle all-split cache notebook](notebooks/kaggle_internvl2_5_2b_projected_cache.ipynb),
-then the [Colab LoRA notebook](notebooks/colab_internvl2_5_2b_lora.ipynb).
-The [training guide](docs/internvl_lora.md) explains publish, profile approval,
-two-epoch rank-32 training, Drive resume and optional natural-EOS evaluation.
+Branch `duong-ablation`: a minimal branch with only the code the notebooks below need.
+Full guide: [docs/internvl_driving_pruners.md](docs/internvl_driving_pruners.md).
 
-After training, use the [analysis guide](docs/internvl_analysis.md) and the three
-Kaggle notebooks for [prompt attention](notebooks/kaggle_internvl_prompt_attention.ipynb),
-[generated-token attention](notebooks/kaggle_internvl_generated_attention.ipynb),
-and [causal/localization](notebooks/kaggle_internvl_causal_localization.ipynb).
-They load an HF LoRA adapter, merge FP32 in a separate CPU process, then run
-FP16 on T4 x2 using a compatible existing projected cache; analysis batch is configurable.
+Kaggle notebooks (Internet + T4 x2):
 
-For attention-guided Top-K evaluation after LoRA, use the
-[new Kaggle benchmark](notebooks/kaggle_internvl_attention_topk_benchmark.ipynb)
-and [guide](docs/internvl_attention_topk.md). Choose layer indices, K and batch;
-each layer runs a full-test config using the saved prompt attention export,
-natural EOS and original RoPE positions. No baseline is added automatically.
+1. [MAP predictor training](notebooks/kaggle_internvl_map_train.ipynb), producing `predictor/best.pt` (MAP baseline only).
+2. [Direct pruning](notebooks/kaggle_internvl_direct_pruning.ipynb): Sum24 vs MAP-QCTS top-K vs MAP-QCTS + Eq. 4 at 153 and 76 visual tokens (no predictor), with a smoke-test mode.
+3. [Prune2Drive TPE ratio search](notebooks/kaggle_internvl_prune2drive_tpe.ipynb) (optional).
+4. [Benchmark: Prune2Drive / MVPruner / MAP](notebooks/kaggle_internvl_driving_pruners_benchmark.ipynb).
+5. [SUM24 checks](notebooks/kaggle_internvl_sum24_checks.ipynb), kept unchanged from the main project
+   (guide: [docs/internvl_sum24.md](docs/internvl_sum24.md)); it still pulls source from its own branch.
 
-For a single combined Sum24 experiment, use the
-[Sum24 notebook](notebooks/kaggle_internvl_sum24_checks.ipynb) and
-[running guide](docs/internvl_sum24.md). It sums the existing prompt export,
-then evaluates Top-K on GPU0 and the same LoRA checkpoint with all visual tokens
-on GPU1, with separate production timing. Selected causal/localization checks
-run afterwards on the filtered subsets. Each task can be enabled independently;
-both benchmark configs cover the complete test set, with configurable K and batch.
+Shared infrastructure kept from the main project (used, not changed): `internvl_analysis` (merged LoRA model,
+projected cache, test prompts), `internvl_benchmark` (prompt template, fusion, scoring, storage),
+`internvl_lora` (pinned DriveLM sources, cache reader) and, for SUM24, `internvl_topk_benchmark` and `data/drivelm_attention_v1`.
 
-Benchmark the pinned pretrained InternVL2.5-2B with all visual tokens (Base)
-and fixed-random Top-32, using a reusable FP16 projected test cache.
-
-Start with [the Kaggle notebook](notebooks/kaggle_internvl2_5_2b_timing_benchmark.ipynb)
-and [the running guide](docs/internvl2_5_2b_benchmark.md).
-Push branch `internvl2-5-2b-benchmark`, enable Internet + T4 x2, and run cells
-in order. Attach an existing extracted cache and set `PROJECTED_CACHE_INPUT`
-to skip image download and vision/projector work. Keep CUDA Torch/torchvision
-provided by Kaggle.
-
-The benchmark uses batch 16/GPU, FP16, greedy generation, reference-derived
-output quotas capped at 512, original RoPE positions and two sequential
-configurations. These are controlled timing results, not natural-EOS accuracy.
-Cache ZIP and results ZIP are exported separately. Preserve the entire output
-directory for resume; never edit fingerprints to force compatibility.
-
-## Project layout
-
-- `internvl_benchmark/`: artifacts, cache, generation, runtime, metrics and ZIP.
-- `internvl_lora/`: all-split cache/publishing, native SFT inputs, LoRA and resume.
-- `internvl_analysis/`: post-LoRA attention, export, causal/localization and figures.
-- `internvl_sum24/`: isolated Sum24 reduction, probing and Top-K/base workflow.
-- `notebooks/` and `scripts/`: active Kaggle notebook/builder and source setup.
-- `data/drivelm_attention_v1/`: frozen causal/localization metadata and audit.
-- `reference/smolvlm/`: original attention, predictor/pruner and probing research,
-  with dependencies/tests/notebooks. Only the three approved measurement groups
-  have InternVL implementations; predictor/pruner/teacher work remains reference.
-- `tests/`: active InternVL, shared DriveLM and Kaggle-helper verification.
-
-Run active tests with `python -m pytest` in an environment with test dependencies.
-Notebook dependencies are pinned in `internvl_benchmark/requirements.txt`.
-Reference tests run separately; they are not collected by the active suite.
-
-## Cache compatibility
-
-The timing benchmark's old cache contains test frames only. The new LoRA cache
-contains train/validation/test groups with a separate schema. Both representations
-are after the projector: vision/projector must remain frozen. Training uses train
-only, best selection uses validation only; optional test is a separate step.
-
-See [the cleanup report](docs/cleanup_report.md) for file-level provenance and
-compatibility checks. Dashboard, old experiment logs and DINOv2 were removed
-from this branch; the original history remains in Git.
+Tests: `pytest tests -q` (CPU; transformers 4.46.3).

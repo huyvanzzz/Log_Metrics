@@ -1,2 +1,0 @@
--r ../smolvlm_attention/sample_requirements.txt
-pycocoevalcap==1.2

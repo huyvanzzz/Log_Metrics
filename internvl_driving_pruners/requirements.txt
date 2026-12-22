@@ -1,0 +1,4 @@
+# Inference/merge stack of the analysis notebooks + metrics + TPE. Keep Kaggle CUDA Torch.
+-r ../internvl_analysis/requirements.txt
+pycocoevalcap==1.2
+optuna>=4.0,<6

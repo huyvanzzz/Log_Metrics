@@ -1,0 +1,297 @@
+"""Build the four output-free Kaggle notebooks of internvl_driving_pruners.
+
+Reuses (imports, does not modify) the shared source-sync cell of the analysis notebooks.
+"""
+import ast
+import json
+from pathlib import Path
+import textwrap
+
+ROOT = Path(__file__).resolve().parents[1]
+BRANCH = 'duong-ablation'
+
+INPUTS = '''
+PROJECTED_CACHE_INPUT = ''  # unpacked projected cache folder ({cache})
+MERGED_MODEL_INPUT = ''     # optional: existing merged FP16 LoRA model folder
+ADAPTER_REPO = ''           # required if no merged model is attached/found
+ADAPTER_REVISION = 'main'
+BASE_INPUT = ''
+PREPARED_INPUT = ''         # optional local folder with train/val/test.jsonl
+BATCH_SIZE = 8              # per GPU
+if not os.environ.get('HF_TOKEN'):
+    try:
+        from kaggle_secrets import UserSecretsClient
+        _token = UserSecretsClient().get_secret('HF_TOKEN')
+        if _token:
+            os.environ['HF_TOKEN'] = _token
+        del _token
+    except Exception:
+        pass
+COMMON = dict(projected_cache_input=PROJECTED_CACHE_INPUT, merged_model_input=MERGED_MODEL_INPUT,
+              adapter_repo=ADAPTER_REPO, adapter_revision=ADAPTER_REVISION, base_input=BASE_INPUT,
+              prepared_input=PREPARED_INPUT, source_identity=SOURCE_IDENTITY)
+'''
+
+
+def header(output_dir):
+    from scripts.build_internvl_analysis_notebooks import setup
+    text = setup()
+    for old, new in (
+        ("SOURCE_BRANCH = 'internvl2-5-2b-benchmark'", f"SOURCE_BRANCH = '{BRANCH}'"),
+        ("OUTPUT_ROOT = Path('/kaggle/working/internvl_analysis_outputs')", f"OUTPUT_ROOT = Path('/kaggle/working/{output_dir}')"),
+        ("PACKAGES = ('internvl_benchmark', 'internvl_lora', 'internvl_analysis')",
+         "PACKAGES = ('internvl_benchmark', 'internvl_lora', 'internvl_analysis', 'internvl_topk_benchmark', 'internvl_sum24', 'internvl_driving_pruners', 'drivevqa_eval')"),
+        ("SOURCE/'internvl_analysis/requirements.txt'", "SOURCE/'internvl_driving_pruners/requirements.txt'"),
+    ):
+        if old not in text:
+            raise RuntimeError(f'Shared setup cell changed; cannot find {old!r}')
+        text = text.replace(old, new)
+    text += ('\nimport shutil\nif shutil.which("java") is None:  # METEOR and PTB tokenizer need Java\n'
+             '    subprocess.run(["apt-get", "update", "-qq"], check=True)\n'
+             '    subprocess.run(["apt-get", "install", "-y", "-qq", "openjdk-17-jre-headless"], check=True)\n')
+    return text
+
+
+def notebook(intro, codes):
+    cells = [dict(cell_type='markdown', metadata={}, source=textwrap.dedent(intro).strip().splitlines(keepends=True))]
+    for code in codes:
+        code = textwrap.dedent(code).strip('\n') + '\n'
+        ast.parse(code)
+        cells.append(dict(cell_type='code', metadata={}, source=code.splitlines(keepends=True),
+                          execution_count=None, outputs=[]))
+    return dict(cells=cells, metadata=dict(kernelspec=dict(display_name='Python 3', language='python', name='python3'),
+                                           language_info=dict(name='python', version='3.12')),
+                nbformat=4, nbformat_minor=5)
+
+
+def benchmark():
+    intro = f'''
+    # InternVL2.5-2B (LoRA): Prune2Drive / MVPruner / MAP on DriveLM test
+
+    New package `internvl_driving_pruners` (branch `{BRANCH}`). Enable **Internet + T4 x2**.
+    Each entry of `CONFIGS` is one experiment over the full test split (16,817 questions):
+    greedy natural-EOS (max 512 tokens), scored with `drivevqa_eval` (PTB COCOEvalCap BLEU1-4 / METEOR /
+    ROUGE-L / CIDEr + ACC on 7,525 closed-vocabulary questions). Smoke subsets are not scored.
+
+    * `prune2drive`: per-view T-FPS before decoder layer `layer` (official: 1).
+      `ratios='uniform'`, six numbers, or `'tpe:/path/best.json'` from the TPE notebook.
+    * `mvpruner`: stage 1 before `stage1_layer` (paper: 0), stage 2 before `stage2_layer` (team: 12 of 24).
+      `total_tokens` = visual tokens averaged over all 24 layers (paper's budget; stages keep r and r^2),
+      or explicit `r1`, `r2`. `relevance_norm='raw'` is the paper; `'minmax'` is an optional deviation.
+    * `map`: needs the predictor `best.pt` from the MAP training notebook; `mode` = `global` or `per_view`.
+    * `full`: no pruning (reference).
+
+    `tokens_per_view` = average kept tokens per camera (default 64 of 256).
+    Re-running resumes; adding new configs to an existing OUTPUT is allowed, changing one is not.
+    '''
+    codes = [header('internvl_driving_pruners_outputs'), INPUTS.format(cache='test-only or all-split') + '''
+CONFIGS = [
+    dict(method='prune2drive', layer=1, tokens_per_view=64, ratios='uniform'),
+    # dict(method='prune2drive', layer=1, tokens_per_view=64, ratios='tpe:/kaggle/working/internvl_driving_pruners_tpe/best.json'),
+    dict(method='mvpruner', stage1_layer=0, stage2_layer=12, total_tokens=153, relevance_norm='raw'),
+    dict(method='mvpruner', stage1_layer=0, stage2_layer=12, total_tokens=76, relevance_norm='raw'),
+    dict(method='map', tokens_per_view=64, mode='global', k0_ratio=0.5,
+         predictor='/kaggle/working/internvl_driving_pruners_map/predictor/best.pt'),
+    dict(method='map', tokens_per_view=64, mode='per_view', k0_ratio=0.5,
+         predictor='/kaggle/working/internvl_driving_pruners_map/predictor/best.pt'),
+    # dict(method='full'),
+]
+LIMIT = None  # e.g. 200 for a quick smoke run (use a separate OUTPUT)
+OUTPUT = OUTPUT_ROOT / 'benchmark'
+''', '''
+# 3. Resolve model/cache/test prompts and freeze every config.
+from internvl_driving_pruners.runtime import prepare_benchmark
+ROOT, RUN = prepare_benchmark(OUTPUT, configs=CONFIGS, batch_size=BATCH_SIZE, limit=LIMIT, **COMMON)
+print(ROOT, RUN['fingerprint'])
+''', '''
+# 4. Launch one worker per GPU (configs are split round-robin) and wait. Rerun to reconnect.
+from internvl_driving_pruners.runtime import launch_benchmark
+from internvl_driving_pruners.jobs import wait
+if launch_benchmark(ROOT) is not None:
+    wait(ROOT)
+''', '''
+# 5. Score and summarise.
+from internvl_driving_pruners.reporting import score_benchmark
+summary = score_benchmark(ROOT)
+import pandas as pd
+display(pd.DataFrame(summary).drop(columns=['params']))
+''', '''
+# 6. Result ZIP (predictions, metrics, summary; no model/cache).
+from internvl_driving_pruners.reporting import bundle
+from IPython.display import FileLink
+display(FileLink(str(bundle(ROOT))))
+''']
+    return notebook(intro, codes)
+
+
+def tpe():
+    intro = f'''
+    # Prune2Drive: view-adaptive ratio search (TPE)
+
+    Re-implements the official NNI TPE search (`scripts/run_drive_nni.py`, `drive_nni.py`) with Optuna:
+    view_i ~ U[0.1, 1.0], score = 0.5*language + 0.5*accuracy. Ratios are normalised so the total kept
+    tokens equal `TOKENS_PER_VIEW * 6`. Rows: `TPE_SAMPLES` validation questions (official: 500 train rows).
+    Needs the **all-split** projected cache. Both GPUs run trials in parallel; rerunning resumes.
+    The result `best.json` is used in the benchmark notebook as `ratios='tpe:<path>'`.
+    '''
+    codes = [header('internvl_driving_pruners_tpe'), INPUTS.format(cache='all-split, 4072 frames') + '''
+LAYER = 1             # official fastv_k
+TOKENS_PER_VIEW = 64  # budget = 6 * TOKENS_PER_VIEW
+TPE_SAMPLES = 500
+TPE_TRIALS = 100
+SEED = 2026
+OUTPUT = OUTPUT_ROOT
+''', '''
+from internvl_driving_pruners.runtime import prepare_tpe
+ROOT, RUN = prepare_tpe(OUTPUT, layer=LAYER, tokens_per_view=TOKENS_PER_VIEW, samples=TPE_SAMPLES, trials=TPE_TRIALS,
+                        seed=SEED, batch_size=BATCH_SIZE, **COMMON)
+print(ROOT, RUN['fingerprint'])
+''', '''
+from internvl_driving_pruners.runtime import launch_tpe
+from internvl_driving_pruners.jobs import wait
+if launch_tpe(ROOT) is not None:
+    wait(ROOT)
+''', '''
+from internvl_driving_pruners.tpe import write_best
+best = write_best(ROOT)
+print(best)
+print('Use in benchmark CONFIGS: ratios=' + repr('tpe:' + str(ROOT / 'best.json')))
+''']
+    return notebook(intro, codes)
+
+
+def map_train():
+    intro = f'''
+    # MAP ("MAPML", arXiv 2608.06411): teacher extraction + predictor training
+
+    1. `teacher_ref`: attention of the reference question "What is shown in this image?" at all 24 layers, once per frame.
+    2. `teacher`: attention of each real question at all layers; QCTS picks l* = argmax JS(p^l, p^l_ref).
+    3. `train`: AttentionPredictor (MLP + W_Q/W_K + RoPE) with KL(teacher || prediction); best epoch by validation KL.
+
+    The paper gives no predictor sizes, d, optimiser, epochs or K0: the defaults below are our choices.
+    `DATASET` selects the dataset adapter (only `drivelm` implemented). Needs the **all-split** cache.
+    Every phase resumes after interruption. Output: `predictor/best.pt` for the benchmark notebook.
+    '''
+    codes = [header('internvl_driving_pruners_map'), INPUTS.format(cache='all-split, 4072 frames') + '''
+DATASET = 'drivelm'
+TRAIN_SAMPLES = 20000
+VAL_SAMPLES = 2000
+SEED = 2026
+PREDICTOR = dict(hidden_dim=1024, proj_dim=128, rope_base=1_000_000.0)
+EPOCHS = 3
+LEARNING_RATE = 1e-4
+WEIGHT_DECAY = 0.0
+TRAIN_BATCH_SIZE = 16
+OUTPUT = OUTPUT_ROOT
+''', '''
+from internvl_driving_pruners.runtime import prepare_map
+ROOT, RUN = prepare_map(OUTPUT, dataset=DATASET, train_samples=TRAIN_SAMPLES, val_samples=VAL_SAMPLES, seed=SEED,
+                        batch_size=BATCH_SIZE, predictor=PREDICTOR, epochs=EPOCHS, learning_rate=LEARNING_RATE,
+                        weight_decay=WEIGHT_DECAY, train_batch_size=TRAIN_BATCH_SIZE, **COMMON)
+print(ROOT, RUN['fingerprint'])
+''', '''
+# Phases run in order; rerun this cell after any interruption.
+from internvl_driving_pruners.runtime import launch_map
+from internvl_driving_pruners.jobs import wait
+for PHASE in ('teacher_ref', 'teacher', 'train'):
+    print('phase', PHASE)
+    if launch_map(ROOT, PHASE) is not None:
+        wait(ROOT)
+''', '''
+from internvl_benchmark.store import read_json
+history = read_json(ROOT / 'predictor' / 'history.json')
+print(history)
+print('Predictor for the benchmark notebook:', ROOT / 'predictor' / 'best.pt')
+''']
+    return notebook(intro, codes)
+
+
+def direct_pruning():
+    intro = f'''
+    # Direct pruning on DriveLM test: Sum24 vs MAP-QCTS (top-K) vs MAP-QCTS + diversity (Eq. 4)
+
+    Branch `{BRANCH}`. Enable **Internet + T4 x2**. No predictor or learned scorer: every score comes from the
+    full post-LoRA model's own attention, then tokens are chosen over all 6 cameras together (1536 visual tokens)
+    and pruned before LLM layer 0. Greedy natural EOS (max 512), scored with `drivevqa_eval` (PTB + ACC; full split only).
+
+    | Config | Score per visual token | Selection |
+    |---|---|---|
+    | `direct_sum24-last_t0153` | sum over 24 layers of the last-prompt-token attention (existing prompt-attention export) | top-K |
+    | `direct_sum24-mean_t0153` | same sum with MAP Eq. 1 attention (only if `'mean'` in `SUM24_QUERIES`) | top-K |
+    | `direct_qcts-mean_t0153_topk` | MAP Eq. 1 attention at l* = argmax_l JS(p^l, p^l_ref) (Eq. 2) | top-K |
+    | `direct_qcts-mean_t0153_k0-0115` | same | MAP Eq. 4: top-K0, then greedy p_i * residual norm |
+    | `direct_qcts-last_t0153_topk` / `_k0-0115` | QCTS on the last-prompt-token attention (as Sum24; only if `'last'` in `QCTS_QUERIES`) | top-K / Eq. 4 |
+
+    Eq. 1 = head-averaged, then question-token-averaged text-to-vision attention, L1-normalised. The reference
+    question (`REFERENCE_QUESTION`, default plural "What is shown in these images?" for 6 cameras; the paper's
+    text is "What is shown in this image?") is run once per frame. The paper gives no K0: default round(0.75*K) like the team (K0=48 for K=64); set it per budget in `K0`.
+
+    Steps: teacher_ref (reference question per frame) -> teacher (Eq. 1 attention of all 24 layers on the test
+    rows; skipped if no 'mean' source) -> scores -> benchmark -> checks.
+    Run first with `SMOKE_ROWS = 200`, then `SMOKE_ROWS = None` (full 16,817 questions, separate OUTPUT).
+    Re-running resumes every step. Adding configs (e.g. `'mean'` to `SUM24_QUERIES`) to an OUTPUT is allowed.
+    '''
+    codes = [header('internvl_direct_pruning_outputs'), INPUTS.format(cache='test-only or all-split') + '''
+ATTENTION_INPUT = ''          # unpacked complete prompt-attention export (needed for any 'last'); '' = auto-find
+TOTAL_TOKENS = [153, 76]      # 90% and 95% pruning of 1536 visual tokens
+K0 = {153: 115, 76: 57}       # absolute K0 of the +diversity (Eq. 4) config, one per budget (default round(0.75*K), as the team's 48/64)
+SUM24_QUERIES = ['last']      # add 'mean' to also measure Sum24 with the MAP Eq. 1 query
+QCTS_QUERIES = ['mean']       # 'mean' = MAP Eq. 1 (paper); add 'last' for QCTS on the same query as Sum24
+REFERENCE_QUESTION = 'What is shown in these images?'
+SMOKE_ROWS = 200              # None = full test split
+OUTPUT = OUTPUT_ROOT / ('full' if SMOKE_ROWS is None else f'smoke{SMOKE_ROWS}')
+''', '''
+from internvl_driving_pruners.runtime import prepare_direct
+from internvl_benchmark.store import read_json
+ROOT, RUN = prepare_direct(OUTPUT, total_tokens=TOTAL_TOKENS, k0=K0, sum24_queries=SUM24_QUERIES,
+                           qcts_queries=QCTS_QUERIES, reference_question=REFERENCE_QUESTION,
+                           attention_input=ATTENTION_INPUT, batch_size=BATCH_SIZE, limit=SMOKE_ROWS, **COMMON)
+NAMES = read_json(ROOT / 'requested.json')['configs']
+print(ROOT, RUN['fingerprint'], NAMES)
+''', '''
+# Teacher: attention of all 24 layers for the reference question (per frame), then Eq. 1 for every test row.
+from internvl_driving_pruners.runtime import launch_direct
+from internvl_driving_pruners.jobs import wait
+for PHASE in ('teacher_ref', 'teacher'):
+    print('phase', PHASE)
+    if launch_direct(ROOT, PHASE) is not None:
+        wait(ROOT)
+''', '''
+# Scores per test row (CPU): '*-last' from the export, '*-mean' from the teacher.
+from internvl_driving_pruners.direct import build_scores
+manifest = build_scores(ROOT)
+for source, histogram in manifest['layer_histograms'].items():
+    print(f'{source}: l* histogram over layers 0..23:', histogram)
+''', '''
+# Generation: one worker per GPU; rerun to reconnect.
+if launch_direct(ROOT, 'benchmark') is not None:
+    wait(ROOT)
+''', '''
+# Checks: exact budget per row, top-K equals the stable top-K of its scores, Eq. 4 keeps the top-K0 and differs.
+from internvl_driving_pruners.direct import check
+import pandas as pd
+display(pd.DataFrame(check(ROOT, NAMES)))
+''', '''
+from internvl_driving_pruners.reporting import score_benchmark
+summary = score_benchmark(ROOT, names=NAMES)
+display(pd.DataFrame(summary).drop(columns=['params']))
+''', '''
+from internvl_driving_pruners.reporting import bundle
+from IPython.display import FileLink
+display(FileLink(str(bundle(ROOT))))
+''']
+    return notebook(intro, codes)
+
+
+NOTEBOOKS = {
+    'kaggle_internvl_driving_pruners_benchmark.ipynb': benchmark,
+    'kaggle_internvl_prune2drive_tpe.ipynb': tpe,
+    'kaggle_internvl_map_train.ipynb': map_train,
+    'kaggle_internvl_direct_pruning.ipynb': direct_pruning,
+}
+
+if __name__ == '__main__':
+    for name, build in NOTEBOOKS.items():
+        path = ROOT / 'notebooks' / name
+        path.write_text(json.dumps(build(), ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+        print(path)

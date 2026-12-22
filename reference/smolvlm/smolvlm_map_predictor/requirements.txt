@@ -1,3 +1,0 @@
--r ../smolvlm_attention/sample_requirements.txt
-accelerate==1.15.0
-pycocoevalcap==1.2
