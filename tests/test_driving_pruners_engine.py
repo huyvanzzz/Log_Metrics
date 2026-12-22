@@ -160,3 +160,15 @@ def test_await_exit_terminates_only_finished_lingering_workers(tmp_path):
     finally:
         q.kill()
         q.wait()
+
+
+def test_launch_puts_each_worker_on_the_requested_gpu(tmp_path, monkeypatch):
+    """TPE: one sequential worker per budget, each budget on its own GPU."""
+    import types
+    from internvl_driving_pruners import jobs
+    envs = []
+    monkeypatch.setattr(jobs.subprocess, 'Popen',
+                        lambda *a, **k: envs.append(k['env']['CUDA_VISIBLE_DEVICES']) or types.SimpleNamespace(pid=10 ** 7 + len(envs)))
+    jobs.launch(tmp_path / 'a', 'tpe', [['tpe']], gpus=[1])
+    jobs.launch(tmp_path / 'b', 'benchmark', [['x'], ['y']])
+    assert envs == ['1', '0', '1']

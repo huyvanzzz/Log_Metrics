@@ -8,9 +8,8 @@ transformers/.../llama/modeling_llama.py `farway_point_sampling` and `fastv_forw
 * distance = 1 - cosine, diagonal = +inf;
 * first token = "most isolated" token (argmax over rows of the row minimum), not random;
 * then greedily add the token farthest (max of min distance) from the selected set;
-* kept tokens are re-sorted into original order and keep original RoPE positions.
-
-Deviation (documented): distances are computed in FP32 instead of the FP16 hidden dtype.
+* kept tokens are re-sorted into original order and keep original RoPE positions;
+* distances are computed in the dtype of the hidden states (FP16 on GPU), as in the official code.
 """
 import torch
 from torch.nn import functional as F
@@ -24,7 +23,7 @@ def farthest_point_sampling(states, k):
     n = states.shape[0]
     if not 1 <= k <= n:
         raise ValueError(f'k={k} outside 1..{n}')
-    normalized = F.normalize(states.float(), p=2, dim=1)
+    normalized = F.normalize(states, p=2, dim=1)  # official: no upcast, same dtype as the hidden states
     dist = 1 - normalized @ normalized.T
     dist.fill_diagonal_(float('inf'))
     selected = torch.zeros(n, dtype=torch.bool, device=states.device)

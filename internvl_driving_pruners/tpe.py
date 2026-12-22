@@ -8,6 +8,9 @@ penalty term -lambda*sum(ratios) cannot change the token count and is dropped. T
 Pruning happens before decoder layer 1 in the search and at inference (official inference.py: fastv_k=1; the
 released search script used 3, a mismatch we do not copy).
 
+Trials run strictly one after another in a single worker (official trial_concurrency = 1); the notebook runs the
+two budgets at the same time, one per GPU.
+
 Reward (official drive_nni.py weights): 0.5*language + 0.5*accuracy.
   language = eval_language_score: BLEU-1..4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB tokenised) on the rows that are
              not accuracy rows (the official code also splits the two groups);
@@ -32,7 +35,8 @@ def _storage(root):
 
 def _study(root, seed, rank=0):
     import optuna
-    sampler = optuna.samplers.TPESampler(seed=seed + rank, constant_liar=True)
+    # One worker, one trial at a time (official run_drive_nni.py: trial_concurrency = 1).
+    sampler = optuna.samplers.TPESampler(seed=seed + rank)
     return optuna.create_study(study_name=STUDY, storage=_storage(root), direction='maximize', sampler=sampler,
                                load_if_exists=True)
 

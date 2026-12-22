@@ -87,8 +87,9 @@ def await_exit(root, timeout=180, poll_interval=1):
     return len(stuck)
 
 
-def launch(root, kind, work, *, extra=None):
-    """Start one worker per entry of `work` (list per rank). Reconnects if already running."""
+def launch(root, kind, work, *, extra=None, gpus=None):
+    """Start one worker per entry of `work` (list per rank). Reconnects if already running.
+    `gpus[rank]` is the GPU of each worker (default: GPU = rank)."""
     root = Path(root).resolve()
     root.mkdir(parents=True, exist_ok=True)
     alive = live_workers(root)
@@ -108,7 +109,8 @@ def launch(root, kind, work, *, extra=None):
     atomic_json(root / 'job.json', job)
     source = Path(__file__).resolve().parents[1]
     for rank in range(len(work)):
-        env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(rank), PYTHONUNBUFFERED='1')
+        gpu = rank if gpus is None else gpus[rank]
+        env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu), PYTHONUNBUFFERED='1')
         env['PYTHONPATH'] = str(source) + (os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
         atomic_json(root / f'status{rank}.json', dict(rank=rank, job=job['id'], state='launched', heartbeat=time.time()))
         log = attempt / f'worker{rank}.log'

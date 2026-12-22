@@ -359,7 +359,8 @@ def prepare_tpe(output, *, layer=1, total_tokens=153, samples=500, trials=100, s
     return root, run
 
 
-def launch_tpe(root):
+def launch_tpe(root, gpu=0):
+    """One sequential TPE worker on `gpu` (official trial_concurrency = 1)."""
     root = Path(root)
     run = read_run(root)
     from .tpe import enqueue_initial, finished_trials, mark_stale_running
@@ -368,7 +369,7 @@ def launch_tpe(root):
     if finished_trials(root) >= run['experiment']['trials']:
         return None
     enqueue_initial(root)
-    return jobs.launch(root, 'tpe', [['tpe'], ['tpe']])
+    return jobs.launch(root, 'tpe', [['tpe']], gpus=[gpu])
 
 
 # ------------------------------------------------------------------ MAP teacher + predictor

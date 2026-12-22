@@ -62,15 +62,21 @@ Nguồn: [arXiv 2508.13305](https://arxiv.org/abs/2508.13305) (kể cả phụ l
 | Khoảng tỉ lệ | [0.01, 1] | [0.1, 1] | [0.01, 1] |
 | Khởi đầu | 0.9 | — | trial đầu: mọi camera 0.9, tức chia đều |
 | Phạt | λ = 0.05 | 0.03 | bỏ (ngân sách cố định nên hạng phạt không đổi số token) |
-| Tầng cắt khi tìm | — | 3 (suy luận dùng 1) | 1, giống lúc suy luận |
+| Tầng cắt khi tìm | — | 3 (`fastv_k=3` trong `drive_nni.py`; `inference.py` dùng 1) | 1, giống lúc suy luận |
+| Chạy trial | — | tuần tự (`trial_concurrency = 1`), NNI | tuần tự, 1 worker, Optuna; 153 và 76 chạy cùng lúc trên 2 GPU |
 | Reward | độ tương đồng ngôn ngữ, scale 0.5 | 0.5·language + 0.5·accuracy | 0.5·language + 0.5·ACC |
 
 - language = BLEU1-4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB), tính trên các câu không thuộc nhóm ACC, như code gốc.
 - ACC = khớp chính xác trên các câu nhãn đóng theo quy tắc của `drivevqa_eval` (áp lên toàn bộ split train).
   Accuracy gốc chỉ đếm đáp án trắc nghiệm một chữ cái, mà tập DriveLM này không có.
-- TPE dùng Optuna (code gốc dùng NNI); 2 GPU chạy song song, có `constant_liar`. `best.json` ghi thêm điểm của
+- TPE dùng Optuna (code gốc dùng NNI; cùng thuật toán TPE, chi tiết cài đặt khác). `best.json` ghi thêm điểm của
   trial chia đều (`uniform_score`) để so.
-- Lệch nhỏ: khoảng cách tính FP32 thay vì FP16.
+- Khoảng cách T-FPS tính bằng dtype của hidden state (FP16 trên GPU), giống code gốc.
+- "Tầng cắt khi tìm": lúc tìm tỉ lệ, mỗi trial phải chạy model có cắt token để chấm điểm. Script tìm của họ
+  (`drive_nni.py`) cắt trước layer 3, còn script suy luận (`inference.py`) cắt trước layer 1. Script tìm như bản
+  phát hành cũng thiếu `fastv_r` và `prune_method` mà code model cần, nên có vẻ là bản cũ. Ở đây tìm và suy luận
+  cùng cắt trước layer 1, để tỉ lệ tìm được dùng đúng điều kiện lúc chạy thật.
+- Giữ khác code gốc để công bằng giữa các phương pháp: `max_new_tokens=512` (gốc 1024), batch 8 có padding (gốc 1).
 
 ## 2. MVPruner
 

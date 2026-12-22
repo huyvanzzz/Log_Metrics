@@ -148,14 +148,14 @@ def tpe():
     * ratios are normalised so the kept tokens equal `TOTAL_TOKENS` (fixed budget, so no lambda penalty),
       pruning before decoder layer 1 (official inference `fastv_k=1`).
 
-    Run once per budget (153, then 76): each budget has its own OUTPUT and `best.json`.
-    Both GPUs run trials in parallel. **Splitting over several Kaggle versions**: attach the previous version's
-    output and set `PREVIOUS_OUTPUT` to the folder that contains `run.json` (e.g.
-    `/kaggle/input/<this-notebook>/internvl_driving_pruners_tpe/t0153`); finished trials are kept. Keep the same
-    commit and Kaggle environment between versions.
+    Each budget is its own search (own OUTPUT and `best.json`). Trials run **one after another in one worker**,
+    as the official `trial_concurrency = 1`; the two budgets run at the same time, 153 on GPU 0 and 76 on GPU 1.
+    **Splitting over several Kaggle versions**: attach the previous version's output and set `PREVIOUS_OUTPUT[t]`
+    to the folder that contains `run.json` (e.g. `/kaggle/input/<this-notebook>/internvl_driving_pruners_tpe/t0153`);
+    finished trials are kept. Keep the same commit and Kaggle environment between versions.
     '''
     codes = [header('internvl_driving_pruners_tpe'), INPUTS.format(cache='all-split, 4072 frames') + '''
-TOTAL_TOKENS = 153        # 153 or 76 kept visual tokens from layer 1 on (one search per budget)
+TOTAL_TOKENS = [153, 76]  # one sequential search per budget; budget i runs on GPU i (at most 2)
 LAYER = 1                 # official fastv_k at inference
 TPE_SAMPLES = 500         # paper: dataset size 500
 TPE_TRIALS = 100          # paper: max iteration 100
@@ -163,26 +163,34 @@ SEARCH_SPACE = (0.01, 1.0)  # paper: ratio lower/upper bound
 INITIAL_RATIO = 0.9       # paper: initial pruning ratio (all views equal -> uniform split)
 SPLIT = 'train'           # paper: sampled from the training set
 SEED = 2026
-PREVIOUS_OUTPUT = ''      # earlier version's OUTPUT for this budget (contains run.json); '' = none
-OUTPUT = OUTPUT_ROOT / f't{TOTAL_TOKENS:04d}'
+PREVIOUS_OUTPUT = {153: '', 76: ''}  # earlier version's OUTPUT per budget (contains run.json); '' = none
 ''', '''
 from internvl_driving_pruners.runtime import prepare_tpe
-ROOT, RUN = prepare_tpe(OUTPUT, layer=LAYER, total_tokens=TOTAL_TOKENS, samples=TPE_SAMPLES, trials=TPE_TRIALS,
-                        search_space=SEARCH_SPACE, initial_ratio=INITIAL_RATIO, split=SPLIT, seed=SEED,
-                        batch_size=BATCH_SIZE, previous_output=PREVIOUS_OUTPUT, **COMMON)
 from internvl_driving_pruners.tpe import finished_trials
-print(ROOT, RUN['fingerprint'], 'finished trials:', finished_trials(ROOT))
+if len(TOTAL_TOKENS) > 2:
+    raise ValueError('At most two budgets at once (one GPU each)')
+ROOTS = {}
+for total in TOTAL_TOKENS:
+    ROOTS[total], run = prepare_tpe(OUTPUT_ROOT / f't{total:04d}', layer=LAYER, total_tokens=total,
+                                    samples=TPE_SAMPLES, trials=TPE_TRIALS, search_space=SEARCH_SPACE,
+                                    initial_ratio=INITIAL_RATIO, split=SPLIT, seed=SEED, batch_size=BATCH_SIZE,
+                                    previous_output=PREVIOUS_OUTPUT.get(total, ''), **COMMON)
+    print(total, ROOTS[total], run['fingerprint'], 'finished trials:', finished_trials(ROOTS[total]))
 ''', '''
+# One sequential worker per budget: budget i on GPU i. Both start before waiting; rerun to reconnect.
 from internvl_driving_pruners.runtime import launch_tpe
 from internvl_driving_pruners.jobs import wait
-if launch_tpe(ROOT) is not None:
-    wait(ROOT)
+running = [total for gpu, total in enumerate(TOTAL_TOKENS) if launch_tpe(ROOTS[total], gpu=gpu) is not None]
+for total in running:
+    print('budget', total)
+    wait(ROOTS[total])
 ''', '''
 from internvl_driving_pruners.tpe import write_best
-best = write_best(ROOT)  # also works on a partial study (best so far)
-print(json.dumps(best, indent=1))
-print('Benchmark config: ' + repr(dict(method='prune2drive', layer=LAYER, total_tokens=TOTAL_TOKENS,
-                                       ratios='tpe:' + str(ROOT / 'best.json'))))
+for total in TOTAL_TOKENS:
+    best = write_best(ROOTS[total])  # also works on a partial study (best so far)
+    print(json.dumps(best, indent=1))
+    print('Benchmark config: ' + repr(dict(method='prune2drive', layer=LAYER, total_tokens=total,
+                                           ratios='tpe:' + str(ROOTS[total] / 'best.json'))))
 ''']
     return notebook(intro, codes)
 

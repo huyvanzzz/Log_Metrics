@@ -43,9 +43,10 @@ def official_farway_point_sampling(hidden_states, k):
 def test_tfps_matches_official_code(seed):
     from internvl_driving_pruners.prune2drive import farthest_point_sampling
     torch.manual_seed(seed)
-    x = torch.randn(40, 16)
-    for k in (1, 5, 17, 40):
-        assert farthest_point_sampling(x, k).tolist() == official_farway_point_sampling(x, k).tolist()
+    for dtype in (torch.float32, torch.float16):  # FP16 = the hidden dtype on GPU, as in the official code
+        x = torch.randn(256, 64).to(dtype)
+        for k in (1, 5, 17, 64, 256):
+            assert farthest_point_sampling(x, k).tolist() == official_farway_point_sampling(x, k).tolist()
 
 
 def test_allocate_sums_caps_and_is_proportional():
