@@ -80,8 +80,13 @@ def select_smoke_frames(rows, count):
     return [r for r in rows if frame_key(r['camera_paths']) in chosen]
 
 
-def split_rows(rows, check_count=CHECK_COUNT, *, seed=0):
-    """generate: val rows + every multiple-choice row (+ check rows); reuse: test plain rows; check: seeded sample of reuse."""
+def split_rows(rows, check_count=CHECK_COUNT, *, seed=0, reuse_test_plain=True):
+    """generate: val rows + every multiple-choice row (+ check rows); reuse: test plain rows; check: seeded sample of reuse.
+
+    reuse_test_plain=False: every row is generated, nothing is reused and there is no check sample.
+    """
+    if not reuse_test_plain:
+        return dict(generate=list(rows), reuse=[], check=[])
     reuse = [r for r in rows if r['split'] == 'test' and not r['mc']]
     take = min(int(check_count), len(reuse))
     chosen = set()
@@ -230,9 +235,10 @@ def index_reused_predictions(predictions):
 
 
 def merge_predictions(rows, reused, generated):
+    """reused=None: every answer comes from `generated`."""
     output = []
     for r in rows:
-        if r['split'] == 'test' and not r['mc']:
+        if reused is not None and r['split'] == 'test' and not r['mc']:
             pred = reused.get(r['sample_id'])
             if pred is None:
                 raise ValueError(f'{r["sample_id"]}: no reused prediction')
@@ -290,10 +296,12 @@ def generation_report(rows, parts, generated, *, adapter, rows_source, reused_fi
     return dict(
         rows=len(rows), generated=len(parts['generate']), reused=len(parts['reuse']),
         stop_length=sum(v['stop_reason'] == 'length' for k, v in generated.items() if k in ids),
-        adapter=adapter, rows_source=rows_source, reused_file=str(reused_file), check=check,
+        adapter=adapter, rows_source=rows_source, reused_file=None if reused_file is None else str(reused_file), check=check,
         mc=mc_stats(rows, generated),
         generation='Full_1536, natural EOS, greedy, max_new_tokens=512 (internvl_topk_benchmark.config.GENERATION)',
-        note=('Test plain answers come from reused_file; its adapter commit and pruning config are NOT recorded in the file '
+        note=('Every answer was generated with the adapter above (no reused predictions). `leading_letter` counts are a non-official diagnostic.'
+              if reused_file is None else
+              'Test plain answers come from reused_file; its adapter commit and pruning config are NOT recorded in the file '
               'and are not verified by code. `check` compares a seeded sample regenerated with the adapter above. '
               '`leading_letter` counts are a non-official diagnostic.'))
 

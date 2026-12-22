@@ -366,6 +366,36 @@ def test_generation_report_counts_stop_reasons_and_provenance():
     assert 'NOT' in report['note'] or 'not' in report['note']
 
 
+# ---------- generate everything (no reused predictions) ----------
+
+def test_split_rows_without_reuse_generates_every_row_and_has_no_check():
+    rows = _toy_rows()
+    parts = run.split_rows(rows, check_count=50, reuse_test_plain=False)
+    assert [r['official_id'] for r in parts['generate']] == [r['official_id'] for r in rows]
+    assert parts['reuse'] == [] and parts['check'] == []
+
+
+def test_merge_predictions_without_reuse_takes_every_answer_from_generation():
+    rows = _toy_rows()
+    parts = run.split_rows(rows, reuse_test_plain=False)
+    generated = _generated_for(rows, parts)
+    out = run.merge_predictions(rows, None, generated)
+    assert [o['answer'] for o in out] == ['gen-' + r['official_id'] for r in rows]
+    generated.pop(rows[0]['official_id'])
+    with pytest.raises(ValueError, match='no generated answer'):
+        run.merge_predictions(rows, None, generated)
+
+
+def test_generation_report_without_reuse_says_everything_was_generated():
+    rows = _toy_rows()
+    parts = run.split_rows(rows, reuse_test_plain=False)
+    generated = _generated_for(rows, parts)
+    report = run.generation_report(rows, parts, generated, adapter='repo@abc', rows_source='src@def', reused_file=None,
+                                   check=run.compare_check([], {}, generated))
+    assert report['reused'] == 0 and report['reused_file'] is None and report['generated'] == len(rows)
+    assert 'NOT recorded' not in report['note'] and 'generated' in report['note']
+
+
 # ---------- real data ----------
 
 @pytest.mark.skipif(not ROWS_FILE.is_file(), reason='val_test.jsonl not available')
@@ -377,6 +407,8 @@ def test_real_rows_have_the_expected_counts_and_split_sizes():
     assert len(parts['reuse']) == 4339
     assert len(parts['generate']) == 6192 + 200
     assert len(parts['check']) == 200
+    everything = run.split_rows(rows, reuse_test_plain=False)
+    assert len(everything['generate']) == 10531 and everything['reuse'] == []
     kinds = run.mc_stats(rows, {r['official_id']: dict(answer='A') for r in rows if r['mc']})['by_kind']
     assert sum(v['count'] for v in kinds.values()) == 1222 and set(kinds) == {'moving_status', 'behavior'}
     assert kinds['behavior']['count'] == sum(r['category'] == 'behavior' for r in rows)
@@ -405,4 +437,4 @@ def test_notebook_is_valid_python_and_has_no_personal_data():
     text = path.read_text(encoding='utf-8')
     for banned in ('vanhuy', '@gmail', 'sk-', 'OPENAI_API_KEY ='):
         assert banned not in text
-    assert 'Full_1536' in text and 'SMOKE_FRAMES' in text and 'REUSED_PLAIN_PATH' in text
+    assert 'Full_1536' in text and 'SMOKE_FRAMES' in text and 'REUSED_PLAIN_PATH' in text and 'REUSE_TEST_PLAIN' in text

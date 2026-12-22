@@ -1,6 +1,6 @@
 # Danh sách Phương pháp So sánh & Ablation Chuẩn cho Paper
 
-> **Phạm vi:** Tổng hợp từ các PDF gốc trong `D:\AD\Paper\` (`SGPrune`, `Prune2Drive`, `LearnPruner`, ...) và đối chiếu web. **Quy tắc lọc:** chỉ nhận `training-free` hoặc `train module nhẹ` (scorer/router), **loại hoàn toàn** baseline phải train/fine-tune LLM. Bám đúng protocol 3 bộ **`DriveLM`**, **`DriveLMM-o1`**, **`MAPLM`** (mức cắt chuẩn `↓75%` và `↓90%` như `SGPrune` / `Prune2Drive` / `MVPruner`).
+> **Phạm vi:** Tổng hợp từ các PDF gốc trong `D:\AD\Paper\` (`Prune2Drive`, `LearnPruner`, ...) và đối chiếu web. **Quy tắc lọc:** chỉ nhận `training-free` hoặc `train module nhẹ` (scorer/router), **loại hoàn toàn** baseline phải train/fine-tune LLM. Bám đúng protocol 3 bộ **`DriveLM`**, **`DriveLMM-o1`**, **`MAPLM`** (mức cắt chuẩn `↓75%` và `↓90%` như `Prune2Drive` / `MVPruner`; riêng `DriveLM` có thể dùng `↓90%` và `↓95.8% / Mean K=64`).
 
 ---
 
@@ -9,10 +9,9 @@
 ### 1.1. Bài prune trước LLM có cần so với prune trong/sau LLM không?
 **Có — bắt buộc phải so, nhưng chỉ cần 1–2 đại diện mạnh nhất và phải tách cột hiệu năng.**
 * **Bằng chứng từ thông lệ các paper 2025–2026:**
-  * `SGPrune` *(ICLR 2027 submission, Pre-LLM)* so trực tiếp với cả 3 Pre-LLM (`HAWK`, `PruneSID`, `ZOO-Prune`) lẫn 2 In-LLM (`SparseVLM`, `Prune2Drive`) trên `DriveLMM-o1`, `MAPLM`, `DriveLM` ở cùng tỷ lệ cắt `↓75%` và `↓90%` `[PDF: 29933_SGPrune_Subspace_Guided_.pdf, Table 1, 2, 5]`.
   * `LearnPruner` *(ICLR 2026, train nhẹ 0.53M MLP)* và `Prune2Drive` *(CVPR 2026)* đều đặt chung `Pre-LLM` (`VisionZip`, `DivPrune`, `VisPruner`) và `In-LLM` (`FastV`, `SparseVLM`, `DART`, `PACT`) trong cùng Main Table ở cùng **average retained tokens** `[PDF: ICLR-2026-learnpruner, Table 1; Xiong_Prune2Drive, Table 1–2]`.
-* **Cách so công bằng (chuẩn Table 5 của `SGPrune`):**
-  1. Khóa cùng tỷ lệ giảm token trung bình (`↓75%`, `↓90%`).
+* **Cách so công bằng:**
+  1. Khóa cùng tỷ lệ giảm token trung bình (`↓75%`, `↓90%`, hoặc `↓95.8%` trên `DriveLM`).
   2. Đánh dấu rõ phương pháp In-LLM (`†: selection inside decoder`) và báo bảng hiệu năng gồm: **`Sel. (ms)`**, **`Prefill (ms)`**, **`TTFT (ms)`**, **`FLOPs (%)`**, **`KV Cache (MB)`** — để chứng minh lợi thế thực của Pre-LLM trước In-LLM (không phải gánh full sequence ở các tầng đầu).
 
 ### 1.2. Chốt **5 baseline chính** (đủ phủ cả Pre-LLM, Learned nhẹ, và AD Multi-view In-LLM)
@@ -20,8 +19,8 @@
 | # | Phương pháp | Loại / Vị trí | Train? | Lý do bắt buộc chọn | Nguồn |
 |---|---|---|---|---|---|
 | 1 | **MAP** *(arXiv:2608.06411)* | **Pre-LLM** (MLP predictor distill từ tầng giữa QCTS) | Train nhẹ (MLP) | **Đối thủ sát nhất về kiến trúc** với hướng `Target l* + MLP Scorer` của bạn | `[Web: arXiv:2608.06411]` |
-| 2 | **SGPrune** *(ICLR 2027)* **hoặc** **HAWK** *(CVPR 2026)* | **Pre-LLM** (text-guided subspace / layer-0 pre-RoPE QK) | Training-free | `SGPrune` là SOTA Pre-LLM mới nhất trên đúng 3 bộ `DriveLM`, `DriveLMM-o1`, `MAPLM`; `HAWK` là baseline Pre-LLM text-guided chuẩn | `[PDF: 29933_SGPrune]` / `[Web: HAWK CVPR26]` |
-| 3 | **PruneSID** *(ICLR 2026)* **hoặc** **DivPrune** *(CVPR 2025)* | **Pre-LLM** (Importance–Diversity / Max-Min Diversity) | Training-free | Đại diện nhánh **Pre-LLM diversity** (riêng `PruneSID` có thêm adaptive budget theo độ phức tạp ảnh, được dùng trong Main Table của `SGPrune`) | `[PDF: 29933_SGPrune]` / `[Web: PruneSID ICLR26]` |
+| 2 | **HAWK** *(CVPR 2026)* | **Pre-LLM** (layer-0 pre-RoPE QK attention × head importance) | Training-free | Baseline **Pre-LLM text-guided** chuẩn, cắt trước full LLM forward | `[Web: HAWK CVPR26]` |
+| 3 | **PruneSID** *(ICLR 2026)* **hoặc** **DivPrune** *(CVPR 2025)* | **Pre-LLM** (Importance–Diversity / Max-Min Diversity) | Training-free | Đại diện nhánh **Pre-LLM diversity** (riêng `PruneSID` có thêm cơ chế dynamic budget theo `1 - sim_mean` ở Section 3.4, Eq. 7) | `[Web: PruneSID ICLR26]` |
 | 4 | **Prune2Drive** *(CVPR 2026)* | **In-LLM / Decoder** (T-FPS + view-adaptive ratios) | Training-free (search tỷ lệ view) | **Đối thủ AD multi-view bắt buộc** trên `DriveLM` và `DriveLMM-o1` | `[PDF: Xiong_Prune2Drive]` |
 | 5 | **MVPruner** *(ECCV 2026)* | **Two-stage (L0 + L16 In-LLM)** | Training-free | **Đối thủ AD multi-view In-LLM mạnh nhất** trên cả `DriveLM`, `DriveLMM-o1`, `MAPLM` *(lưu ý kiểm tra `eager` vs `flash-attn` ở Stage 2)* | `[Web: MVPruner ECCV26]` |
 
@@ -72,7 +71,21 @@
 ---
 
 ## 4. Nguồn đối chiếu
-* `[PDF]` `D:\AD\Paper\29933_SGPrune_Subspace_Guided_.pdf` — *SGPrune* (ICLR 2027 submission, Tables 1, 2, 5).
 * `[PDF]` `D:\AD\Paper\Xiong_Prune2Drive_A_Plug-and-Play_Framework_for_Accelerating_Vision-Language_Models_in_Autonomous_CVPR_2026_paper.pdf` — *Prune2Drive* (CVPR 2026, Tables 1, 2, 4).
-* `[PDF]` `D:\AD\Paper\ICLR-2026-learnpruner-rethinking-attention-based-token-pruning-in-vision-language-models-Paper-Conference.pdf` — *LearnPruner* (ICLR 2026, Fig. 2c, Tables 1, 6, 7).
-* `[Web]` *MAP* (`arXiv:2608.06411`), *MVPruner* (ECCV 2026), *HAWK* (CVPR 2026), *PruneSID* (ICLR 2026), *PriorTR* (ECCV 2026), *E-AdaPrune* (2026).
+* `[PDF]` `D:\AD\Paper\ICLR-2026-learnpruner-rethinking-attention-based-token-pruning-in-vision-language-models-Paper-Conference.pdf` — *LearnPruner* (ICLR 2026, Fig. 2c, Tables 1, 5, 6, 7).
+* `[Web]` *MAP* (`arXiv:2608.06411`), *MVPruner* (ECCV 2026), *HAWK* (`arXiv:2604.07812`, CVPR 2026), *PruneSID* (`arXiv:2603.09480`, ICLR 2026), *PriorTR* (ECCV 2026), *E-AdaPrune* (`arXiv:2603.05950`, 2026).
+
+---
+
+## 5. Chỉ số đo Hiệu suất & Code công khai của từng Baseline
+
+| Phương pháp | Chỉ số đo trong paper | GPU / Cách đo | Code công khai? | Có sẵn script đo hiệu suất? |
+|---|---|---|---|---|
+| **MAP** (`arXiv:2608.06411`) | `Prefill (ms)`, `End-to-End (ms)`, `KV Cache (MB)` *(Table 7)* | Trung bình trên 10 benchmarks (`LLaVA-1.5/NeXT`) | **Chưa có link** trên trang arXiv abs | Không |
+| **HAWK** (`arXiv:2604.07812`, CVPR 2026) | `E2E latency (tổng phút trên MME)`, `KV Cache (MB)`, `GPU Memory (GB)` *(Table 5)* | Đo full benchmark `MME` trên `Qwen2.5-VL-7B` | **Có:** `peppery77/HAWK` | Không có script `FLOPs/KV` riêng (chỉ có `evaluate.py` / `infer.py`) |
+| **PruneSID** (`arXiv:2603.09480`, ICLR 2026) | `Prefilling Time (ms)`, `Inference Time (ms)` *(Table 8)* | 1× `NVIDIA A800-80GB` trên `POPE` (`LLaVA-NeXT-7B`) | **Có:** `ZhengyaoFang/PruneSID` | Không có script `FLOPs/KV` riêng (dùng `lmms-eval`) |
+| **Prune2Drive** (CVPR 2026) | `#Tokens`, `Speedup (Pre.)`, `Speedup (Dec.)`, `FLOPs (%)`, `KV Cache (MB)`, `Avg` *(Table 4, ↓90%)* | 1× `NVIDIA A100-80GB`, `torch.cuda.Event` trong `llava_llama.py` | **Có (clone local):** `D:\AD\Repo_code\Prune2Drive` *(chỉ DriveMM/LLaVA)* | **Có hook `cuda.Event`** (`prefill_latency`, `max_memory_allocated`) trong `llava_llama.py`; **không có script FLOPs** |
+| **MVPruner** (`arXiv:2606.27660v2`, ECCV 2026) | `Prefilling (ms & ×)`, `Decoding (ms & ×)`, `FLOPs (%)`, `GPU Peak Memory (GB)`, `Throughput (samples/s)`, `Performance` *(Table 5, ↓90%)* + breakdown module `DRA/CCTS/IRA/ITS/Total (ms)` *(Table 6)* | `torch.cuda.Event` trong `modeling_internlm2_mvpruner.py` & `llava_llama.py` | **Có (clone local):** `D:\AD\Repo_code\MVPruner` | **Có hook `cuda.Event`** (`self.measure_latency`, `prefill_latency`, `decode_latency`; dòng `max_mem` đang comment); **không có script FLOPs** |
+| **E-AdaPrune** (`arXiv:2603.05950`) | `Tổng runtime (s)` toàn `MMBench` & overhead rSVD (`~8 ms/ảnh`) | 1× `NVIDIA A6000` (`LLaVA-1.5-7B`, matched `Mean K`) | **Chưa có link** trên trang arXiv abs | Không |
+
+> **Kết luận thực tế:** **Không repo nào có sẵn công cụ đo `FLOPs` / `KV Cache` chuẩn hóa.** Mọi bảng hiệu năng trong paper của bạn nên **dùng 1 harness đo thống nhất duy nhất** (cùng GPU, cùng batch size, cùng FP16/BF16, `torch.cuda.Event` có warmup + synchronize cho `Sel./Router ms`, `Prefill ms`, `TTFT`, `Decode ms`, `Peak VRAM`, và công thức giải tích cho `FLOPs` / `KV Cache MB` như `internvl_router/flops.py`).

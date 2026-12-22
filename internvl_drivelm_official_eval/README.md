@@ -30,6 +30,6 @@ python -m internvl_drivelm_official_eval.report --results results.json --output-
 
 ## Sinh dự đoán + attention cho bộ gộp (`val_test_run.py`)
 - `notebooks/kaggle_internvl_drivelm_val_test_eval.ipynb` đọc `val_test.jsonl` (HF `main`, ghi commit đã resolve), rồi: dựng cache 399 frame (chép frame có sẵn, trích frame thiếu), trích attention 24 layer P_last + prior_q cho cả 10.531 câu, sinh Full_1536 cho val và mọi câu A–D, đối chiếu mẫu test, ghép `output.json` 10.531 id và `generation_report.json`.
-- Câu test thường (4.339) dùng lại `json/predictions.jsonl` (`REUSED_PLAIN_PATH`). File này không ghi adapter commit hay cấu hình cắt tỉa, nên notebook sinh lại `CHECK_COUNT` câu (có seed) và in tỉ lệ trùng. Phải xác nhận file này là Full_1536 trước khi chấm.
+- Mặc định `REUSE_TEST_PLAIN = False`: sinh cả 10.531 câu bằng cùng adapter. Nếu đặt `True`, câu test thường (4.339) dùng lại `json/predictions.jsonl` (`REUSED_PLAIN_PATH`). File này không ghi adapter commit hay cấu hình cắt tỉa, nên notebook sinh lại `CHECK_COUNT` câu (có seed) và in tỉ lệ trùng. Phải xác nhận file này là Full_1536 trước khi chấm.
 - `SMOKE_FRAMES = 4` chạy thử toàn bộ đường ống vào thư mục riêng. Phần GPU (dựng cache, attention, sinh) chưa được chạy thật khi viết; kiểm cục bộ chỉ gồm test giả lập, tokenize thật 10.531 câu, và chấm thử `output.json` với `--gpt-stub 50`.
 - Chấm: `python -m internvl_drivelm_official_eval.score --output-json output.json --test-eval internvl_drivelm_official_eval/data_val_test/test_eval.json --results results.json`.
