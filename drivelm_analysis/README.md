@@ -1,5 +1,7 @@
 # Router data generation · DriveLM α = 0,7
 
+Để đo latency trên official test, xem [lấy mẫu 2.000 QA theo bốn mức mean K](latency_sampling.md).
+
 Đăng file train JSON đã chọn lên cùng repo DriveLM tại
 `multi_frame/data-input-data-generation-router.json`. Giữ nguyên cấu trúc
 `[QA, camera_paths]` của EM‑VLM4AD. Nếu không đăng Hugging Face, gắn JSON

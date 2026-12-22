@@ -29,7 +29,7 @@ def plan(work, output, reader, name, classes, batch, checkpoint):
     atomic_json(root/'config.json', run)
 
 
-def generate(work, output, name):
+def generate(work, output, name, *, batch_worker=None, rank=0):
     import torch
     from transformers import AutoTokenizer
     from internvl_analysis.checkpoint import load_merged
@@ -57,7 +57,10 @@ def generate(work, output, name):
     cache = CacheReader(spec['cache'])
     report = numerical_preflight(model, tokenizer, rows, cache, selection_matrix(order, int(ks.max())),
                                  run['policy']['bench_batch'], name='top_k', stage='benchmark')
-    atomic_json(root/'preflight.json', report)
+    report_name = 'preflight.json' if batch_worker is None else f'preflight_gpu{rank}.json'
+    atomic_json(root/report_name, report)
+    if batch_worker is not None:
+        return batch_worker(store, batches, rows, order, ks, model, tokenizer, cache)
 
     def progress(**state):
         count = state.get('processed', 0)

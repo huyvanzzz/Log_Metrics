@@ -40,6 +40,7 @@ def experiment_overlay():
         '                               if policy.get("reference_source") == "full_generation"\n'
         '                               else "mean GT answer only; excludes EOS"),')
     patches['router_reference_experiment.py'] = (ROOT / 'drivelm_analysis/router_reference_experiment.py').read_text(encoding='utf-8')
+    patches['router_oracle.py'] = (ROOT / 'drivelm_analysis/router_oracle.py').read_text(encoding='utf-8')
     return patches
 
 
