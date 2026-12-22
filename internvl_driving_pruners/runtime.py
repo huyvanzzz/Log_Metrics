@@ -190,12 +190,36 @@ def launch_benchmark(root):
 
 # ------------------------------------------------------------------ direct (oracle) pruning
 
+def restore_previous(previous_output, output):
+    """Copy the OUTPUT folder of an earlier Kaggle version (attached read-only as an input) into `output`.
+
+    Only when `output` holds no run yet; worker/status/job records and ZIPs are not copied. Returns True if copied.
+    """
+    import shutil
+    previous, output = Path(previous_output), Path(output)
+    if (output / 'run.json').exists():
+        return False
+    if not (previous / 'run.json').is_file():
+        raise ValueError(f'PREVIOUS_OUTPUT {previous} has no run.json; give the folder that contains run.json')
+    skip = shutil.ignore_patterns('worker*.json', 'status*.json', 'job.json', '*.zip', '*.tmp', 'attempts')
+    shutil.copytree(previous, output, ignore=skip, dirs_exist_ok=True)
+    return True
+
+
 def prepare_direct(output, *, total_tokens=(153, 76), k0=None, sum24_queries=('last',), qcts_queries=('mean',),
-                   reference_question='What is shown in these images?', attention_input='', batch_size=8, limit=None, projected_cache_input='', merged_model_input='', adapter_repo='',
+                   reference_question='What is shown in these images?', attention_input='', batch_size=8, limit=None,
+                   run_configs=None, previous_output='', projected_cache_input='', merged_model_input='', adapter_repo='',
                    adapter_revision='main', base_input='', prepared_input='', source_identity=None):
-    """Sum24 / QCTS top-K / QCTS + Eq. 4 on the test split. Phases: teacher_ref, teacher, scores, benchmark."""
+    """Sum24 / QCTS top-K / QCTS + Eq. 4 on the test split. Phases: teacher_ref, teacher, scores, benchmark.
+
+    `run_configs`: names to generate in this session (None = all, [] = only teacher + scores). Other configs stay
+    registered and keep their results, so a long run can be split over several Kaggle versions, each continuing from
+    `previous_output` (the previous version's OUTPUT folder attached as an input).
+    """
     from .data import reference_rows, tokenize
     from .direct import configs as direct_configs, needs_export, sources_needed
+    if previous_output:
+        restore_previous(previous_output, output)
     total_tokens = list(total_tokens)
     if not total_tokens or any(type(t) is not int for t in total_tokens) or len(set(total_tokens)) != len(total_tokens):
         raise ValueError('TOTAL_TOKENS must be a list of distinct integers')
@@ -238,7 +262,24 @@ def prepare_direct(output, *, total_tokens=(153, 76), k0=None, sum24_queries=('l
                     attention_input=spec['attention_input'] or old['attention_input'], export=spec['export'] or old['export'],
                     reference_question=reference_question)
     atomic_json(root / 'direct.json', spec)
+    names = [c['name'] for c in normalized]
+    if run_configs is None:
+        selected = names
+    else:
+        if not isinstance(run_configs, (list, tuple)) or any(not isinstance(n, str) for n in run_configs):
+            raise ValueError('RUN_CONFIGS must be None or a list of config names')
+        unknown = sorted(set(run_configs) - set(names))
+        if unknown:
+            raise ValueError(f'Unknown RUN_CONFIGS {unknown}; choose from {names}')
+        selected = [n for n in names if n in run_configs]
+    atomic_json(root / 'requested.json', dict(configs=selected))
     return root, run
+
+
+def direct_status(root):
+    """[(name, done)] for every direct config registered in this OUTPUT."""
+    root = Path(root)
+    return [(n, config_complete(root, n)) for n in read_json(root / 'direct.json')['names']]
 
 
 def launch_direct(root, phase):
@@ -249,8 +290,9 @@ def launch_direct(root, phase):
     if phase in ('teacher_ref', 'teacher'):
         from .direct import needs_reference, needs_teacher
         from .teacher import phase_complete, work_for
+        from .direct import scores_complete
         needed = needs_reference(spec['sources']) if phase == 'teacher_ref' else needs_teacher(spec['sources'])
-        if not needed or phase_complete(root, phase):
+        if not needed or scores_complete(root) or phase_complete(root, phase):
             return None
         return jobs.launch(root, phase, work_for(root, phase))
     if phase == 'benchmark':

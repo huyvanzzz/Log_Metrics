@@ -134,6 +134,15 @@ chính mẫu test; chọn trên cả 1536 token của 6 camera; cắt trước l
 - Thứ tự cell: teacher_ref → teacher (bỏ qua nếu không có nguồn `mean`) → scores (CPU) → benchmark → checks → điểm → ZIP. Notebook in histogram l\* theo tầng cho từng nguồn QCTS.
 - Smoke: `SMOKE_ROWS = 200` (OUTPUT `smoke200`), kiểm tra mỗi mẫu giữ đúng K token, Top-K đúng bằng top-K của điểm,
   Eq. 4 chứa top-K0 và khác Top-K. Sau đó `SMOKE_ROWS = None` (OUTPUT `full`, 16,817 câu).
+- **Chia lần chạy đủ thành nhiều version Kaggle:**
+  - `RUN_CONFIGS`: các config sinh trong version này. `None` = tất cả, `[]` = chỉ teacher và điểm.
+    Cell 3 in tên mọi config kèm trạng thái `done` / `RUN` / `later`.
+  - `PREVIOUS_OUTPUT`: thư mục OUTPUT (có `run.json`) của version trước, gắn làm input. Thư mục này được chép
+    sang `/kaggle/working`, nên config đã xong, teacher và điểm không phải chạy lại.
+    Không chép bản ghi worker và ZIP; không bao giờ ghi đè một OUTPUT đã có run.
+  - Mỗi version kiểm tra, chấm và đóng ZIP mọi config đã xong tới lúc đó, nên version cuối có đủ bảng.
+  - Giữ nguyên commit và môi trường Kaggle giữa các version (Settings > Environment: pin to original), vì đổi
+    code hay phiên bản thư viện thì run từ chối chạy tiếp.
 - Thêm `'mean'` vào `SUM24_QUERIES` sau này vẫn dùng chung OUTPUT; teacher không phải chạy lại.
 - Notebook đồng bộ thêm `internvl_sum24` và `internvl_topk_benchmark` (đọc export, phép tính Sum24).
 

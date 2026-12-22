@@ -230,6 +230,15 @@ def direct_pruning():
     rows; skipped if no 'mean' source) -> scores -> benchmark -> checks.
     Run first with `SMOKE_ROWS = 200`, then `SMOKE_ROWS = None` (full 16,817 questions, separate OUTPUT).
     Re-running resumes every step. Adding configs (e.g. `'mean'` to `SUM24_QUERIES`) to an OUTPUT is allowed.
+
+    **Splitting the full run over several Kaggle versions** (Save Version > Save & Run All each time):
+    1. Version 1: `RUN_CONFIGS = []` builds only the teacher and the scores (or list one or two configs too).
+    2. Next version: attach the previous version's output as an input, set `PREVIOUS_OUTPUT` to the folder that
+       contains `run.json` (e.g. `/kaggle/input/<this-notebook>/internvl_direct_pruning_outputs/full`), and list the
+       configs to generate in `RUN_CONFIGS`. Finished configs, teacher and scores are copied over and never redone.
+    3. Every version scores and zips all configs finished so far, so the last version has the whole table.
+    Keep the same commit and Kaggle environment between versions (Settings > Environment: pin to original);
+    a code or library change makes the run refuse to continue.
     '''
     codes = [header('internvl_direct_pruning_outputs'), INPUTS.format(cache='test-only or all-split') + '''
 ATTENTION_INPUT = ''          # unpacked complete prompt-attention export (needed for any 'last'); '' = auto-find
@@ -240,14 +249,20 @@ QCTS_QUERIES = ['mean']       # 'mean' = MAP Eq. 1 (paper); add 'last' for QCTS 
 REFERENCE_QUESTION = 'What is shown in these images?'
 SMOKE_ROWS = 200              # None = full test split
 OUTPUT = OUTPUT_ROOT / ('full' if SMOKE_ROWS is None else f'smoke{SMOKE_ROWS}')
+RUN_CONFIGS = None            # configs to generate in THIS version: None = all, [] = teacher + scores only,
+                              # e.g. ['direct_sum24-last_t0153', 'direct_qcts-mean_t0153_topk'] (names printed by Cell 3)
+PREVIOUS_OUTPUT = ''          # earlier version's OUTPUT folder (contains run.json), attached as an input; '' = none
 ''', '''
-from internvl_driving_pruners.runtime import prepare_direct
+from internvl_driving_pruners.runtime import direct_status, prepare_direct
 from internvl_benchmark.store import read_json
 ROOT, RUN = prepare_direct(OUTPUT, total_tokens=TOTAL_TOKENS, k0=K0, sum24_queries=SUM24_QUERIES,
                            qcts_queries=QCTS_QUERIES, reference_question=REFERENCE_QUESTION,
-                           attention_input=ATTENTION_INPUT, batch_size=BATCH_SIZE, limit=SMOKE_ROWS, **COMMON)
-NAMES = read_json(ROOT / 'requested.json')['configs']
-print(ROOT, RUN['fingerprint'], NAMES)
+                           attention_input=ATTENTION_INPUT, batch_size=BATCH_SIZE, limit=SMOKE_ROWS,
+                           run_configs=RUN_CONFIGS, previous_output=PREVIOUS_OUTPUT, **COMMON)
+RUN_NOW = read_json(ROOT / 'requested.json')['configs']
+print(ROOT, RUN['fingerprint'])
+for name, done in direct_status(ROOT):
+    print(f"  {'done ' if done else ('RUN  ' if name in RUN_NOW else 'later')}  {name}")
 ''', '''
 # Teacher: attention of all 24 layers for the reference question (per frame), then Eq. 1 for every test row.
 from internvl_driving_pruners.runtime import launch_direct
@@ -263,9 +278,11 @@ manifest = build_scores(ROOT)
 for source, histogram in manifest['layer_histograms'].items():
     print(f'{source}: l* histogram over layers 0..23:', histogram)
 ''', '''
-# Generation: one worker per GPU; rerun to reconnect.
+# Generation of RUN_CONFIGS only: one worker per GPU; rerun to reconnect.
 if launch_direct(ROOT, 'benchmark') is not None:
     wait(ROOT)
+NAMES = [name for name, done in direct_status(ROOT) if done]  # every config finished so far (this and earlier versions)
+print('finished:', NAMES)
 ''', '''
 # Checks: exact budget per row, top-K equals the stable top-K of its scores, Eq. 4 keeps the top-K0 and differs.
 from internvl_driving_pruners.direct import check

@@ -398,6 +398,35 @@ def test_prepare_direct_writes_refs_spec_and_allows_added_configs(tmp_path, monk
                                                        manifest=dict(fingerprint='E2'), samples=list(range(99)))
     with pytest.raises(ValueError, match='different prompt-attention export'):
         runtime.prepare_direct(tmp_path, sum24_queries=('last',))
+    # Per-version selection: only RUN_CONFIGS are requested, all stay registered.
+    fake.open_export = lambda p: types.SimpleNamespace(metadata=dict(measurement=dict(cache='c')),
+                                                       manifest=dict(fingerprint='E1'), samples=list(range(99)))
+    runtime.prepare_direct(tmp_path, sum24_queries=('last',), run_configs=['direct_sum24-last_t0076'])
+    assert read_json(root / 'requested.json')['configs'] == ['direct_sum24-last_t0076']
+    assert len(runtime.direct_status(root)) == 8 and not any(done for _, done in runtime.direct_status(root))
+    runtime.prepare_direct(tmp_path, sum24_queries=('last',), run_configs=[])
+    assert read_json(root / 'requested.json')['configs'] == []
+    with pytest.raises(ValueError, match='Unknown RUN_CONFIGS'):
+        runtime.prepare_direct(tmp_path, sum24_queries=('last',), run_configs=['direct_nope'])
+
+
+def test_restore_previous_copies_a_run_once_without_worker_records(tmp_path):
+    from internvl_driving_pruners.runtime import restore_previous
+    prev = tmp_path / 'input' / 'full'
+    (prev / 'configs' / 'a').mkdir(parents=True)
+    (prev / 'run.json').write_text('{}')
+    (prev / 'configs' / 'a' / 'predictions.jsonl').write_text('x')
+    (prev / 'worker0.json').write_text('{}')
+    (prev / 'status0.json').write_text('{}')
+    (prev / 'results.zip').write_text('z')
+    out = tmp_path / 'working' / 'full'
+    assert restore_previous(prev, out)
+    assert (out / 'configs' / 'a' / 'predictions.jsonl').read_text() == 'x'
+    assert not (out / 'worker0.json').exists() and not (out / 'status0.json').exists()
+    assert not (out / 'results.zip').exists()
+    assert not restore_previous(prev, out)  # an existing run is never overwritten
+    with pytest.raises(ValueError, match='run.json'):
+        restore_previous(tmp_path / 'input', tmp_path / 'other')
 
 
 def test_reporting_uses_drivevqa_eval_on_the_full_split(tmp_path):
