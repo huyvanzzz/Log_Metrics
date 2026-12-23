@@ -1,0 +1,13 @@
+# Install CUDA torch and torchvision for your runtime before these packages.
+transformers==4.46.3
+tokenizers==0.20.3
+accelerate>=0.34
+einops
+huggingface-hub>=0.23,<1.0
+safetensors>=0.4.3
+numpy>=1.26
+Pillow>=10
+filelock>=3.13
+psutil
+tqdm>=4.66
+jinja2>=3.1

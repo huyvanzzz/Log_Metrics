@@ -34,3 +34,5 @@ internvl_analysis_outputs*/
 *.copying
 data/
 docs/router-result/
+
+cf.config
