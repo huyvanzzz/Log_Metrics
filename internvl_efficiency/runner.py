@@ -1,7 +1,7 @@
-"""Measurement harness: one sample at a time on one GPU, batch size 1, natural-EOS greedy decoding.
+"""Measurement harness: one sample at a time on one GPU, batch size 1, greedy decoding for a fixed number of steps.
 
 Per sample: stage the inputs (not timed) -> record(start) -> prefill -> record(end) -> ONE synchronize ->
-decode step by step, each step bracketed by its own event pair and synchronised. Nothing in here depends on which
+exactly ``decode_steps`` decode steps (EOS ignored), each bracketed by its own event pair and synchronised. Nothing in here depends on which
 method is measured; methods plug in through ``adapters``.
 """
 import argparse
@@ -47,11 +47,18 @@ def assert_kv_matches(past, layer_seq_lens, *, kv_heads, head_dim, dtype_bytes):
 
 # ------------------------------------------------------------------ one sample
 
-def measure_sample(session, row, cache, clock, *, eos_token_id=config.EOS_TOKEN_ID,
-                   max_new_tokens=config.MAX_NEW_TOKENS, check_kv=False, kv_geometry=None, flops_config=None):
-    """Measure prefill, selection and every decode step of one question."""
-    if max_new_tokens > session.max_new_tokens:
-        raise ValueError('max_new_tokens exceeds the session KV capacity')
+def check_decode_steps(decode_steps):
+    if type(decode_steps) is not int or decode_steps < 1:
+        raise ValueError(f'decode_steps must be an integer >= 1, got {decode_steps!r}')
+
+
+def measure_sample(session, row, cache, clock, *, decode_steps=config.DECODE_STEPS, check_kv=False, kv_geometry=None,
+                   flops_config=None):
+    """Measure prefill, selection and exactly ``decode_steps`` decode steps of one question (EOS is ignored)."""
+    check_decode_steps(decode_steps)
+    if decode_steps + 1 > session.max_new_tokens:
+        raise ValueError(f'decode_steps={decode_steps} exceeds the session KV capacity (max_new_tokens='
+                         f'{session.max_new_tokens}, needs decode_steps + 1)')
     kv_geometry = kv_geometry or dict(kv_heads=config.KV_HEADS, head_dim=config.HEAD_DIM,
                                       dtype_bytes=config.DTYPE_BYTES)
     projected = [np.asarray(cache[row['feature_index']])]       # cache read and host copy happen before any timer
@@ -73,15 +80,14 @@ def measure_sample(session, row, cache, clock, *, eos_token_id=config.EOS_TOKEN_
 
     token = logits[:, -1].argmax(-1)
     generated = [int(token.item())]
-    decode_ms, steps = 0.0, 0
-    while generated[-1] != eos_token_id and len(generated) < max_new_tokens:
+    decode_ms = 0.0
+    for _ in range(decode_steps):
         decode_start, decode_end = clock.event(), clock.event()
         decode_start.record()
         logits = session.decode(token)
         decode_end.record()
         clock.synchronize()
         decode_ms += decode_start.elapsed_time(decode_end)
-        steps += 1
         token = logits[:, -1].argmax(-1)
         generated.append(int(token.item()))
 
@@ -89,10 +95,8 @@ def measure_sample(session, row, cache, clock, *, eos_token_id=config.EOS_TOKEN_
     return dict(
         sample_id=row['sample_id'], feature_index=row['feature_index'], prompt_length=prompt_length,
         prefill_ms=prefill_ms, selection_ms=selection_ms,
-        decode_steps=steps, decode_ms_total=decode_ms,
-        decode_ms_per_token=(decode_ms / steps) if steps else None,
-        generated_length=len(generated), generated_ids=generated,
-        stop_reason='eos' if generated[-1] == eos_token_id else 'length',
+        decode_steps=decode_steps, decode_ms_total=decode_ms, decode_ms_per_token=decode_ms / decode_steps,
+        generated_length=len(generated), generated_ids=generated, stop_reason='fixed_steps',
         layer_counts=counts, avg_visual_tokens=sum(counts) / len(counts),
         prefill_flops=layer_prefill_flops(layer_seq_lens, config=flops_config or config.LLM),
         kv_cache_mb=kv_cache_mb(layer_seq_lens, **kv_geometry))
@@ -114,10 +118,11 @@ def _write_json(path, value):
 
 
 def run_config(name, model, rows, cache, clock, output_dir, *, sample, warmup=config.WARMUP,
-               max_new_tokens=config.MAX_NEW_TOKENS, eos_token_id=config.EOS_TOKEN_ID, resume=True,
-               log=lambda message: None):
+               decode_steps=config.DECODE_STEPS, resume=True, log=lambda message: None):
     """Measure one configuration on the shared sample. A finished configuration is skipped under ``resume``;
-    an unfinished one is measured again from the first sample."""
+    an unfinished one is measured again from the first sample. A finished result made with another
+    ``decode_steps`` (or without one: natural-EOS) is refused, never mixed."""
+    check_decode_steps(decode_steps)
     folder = Path(output_dir) / name
     result_path, partial, final = folder / 'result.json', folder / 'samples.partial.jsonl', folder / 'samples.jsonl'
     if resume and result_path.exists():
@@ -125,6 +130,9 @@ def run_config(name, model, rows, cache, clock, output_dir, *, sample, warmup=co
         if done.get('sample_sha256') != sample['sha256']:
             raise ValueError(f'{name}: result was measured on a different sample '
                              f'({done.get("sample_sha256")} vs {sample["sha256"]}); use a new output directory')
+        if done.get('decode_steps') != decode_steps:
+            raise ValueError(f'{name}: result was measured with decode_steps={done.get("decode_steps")!r}, not '
+                             f'{decode_steps} (natural-EOS results have none); use a new output directory or --no-resume')
         if done.get('status') == 'complete' and final.exists():
             log(f'[{name}] already complete, skipping')
             return dict(done, skipped=True)
@@ -137,9 +145,8 @@ def run_config(name, model, rows, cache, clock, output_dir, *, sample, warmup=co
     ordered = select_rows(sample['sample_ids'], rows)
     kv_geometry, flops_config = model_geometry(model)
     session = adapter.build_session(model, max_prompt_length=max(len(r['input_ids']) for r in ordered),
-                                    max_new_tokens=max_new_tokens, clock=clock)
-    kw = dict(eos_token_id=eos_token_id, max_new_tokens=max_new_tokens, kv_geometry=kv_geometry,
-              flops_config=flops_config)
+                                    max_new_tokens=decode_steps + 1, clock=clock)   # prefill token + decode_steps
+    kw = dict(decode_steps=decode_steps, kv_geometry=kv_geometry, flops_config=flops_config)
     records = []
     try:
         for row in [ordered[i % len(ordered)] for i in range(warmup)]:
@@ -158,20 +165,21 @@ def run_config(name, model, rows, cache, clock, output_dir, *, sample, warmup=co
         release_memory(clock)
     os.replace(partial, final)
     result = dict(config=name, status='complete', schema=config.SCHEMA, sample_sha256=sample['sha256'],
-                  warmup=warmup, max_new_tokens=max_new_tokens, eos_token_id=eos_token_id,
-                  kv_geometry=kv_geometry, **aggregate(records))
+                  warmup=warmup, decode_steps=decode_steps, kv_geometry=kv_geometry, **aggregate(records))
     _write_json(result_path, result)
     return result
 
 
-def collect_results(output_dir, sample, configs=None):
-    """Completed results on disk for ``sample`` (every registered method), in canonical order."""
+def collect_results(output_dir, sample, configs=None, decode_steps=config.DECODE_STEPS):
+    """Completed results on disk for ``sample`` and ``decode_steps`` (every registered method), in canonical order.
+    Results of another sample, another ``decode_steps`` or natural-EOS (no ``decode_steps``) are left out."""
     results = {}
     for name in configs or config.known_configs():
         path = Path(output_dir) / name / 'result.json'
         if path.exists():
             value = json.loads(path.read_text(encoding='utf-8'))
-            if value.get('status') == 'complete' and value.get('sample_sha256') == sample['sha256']:
+            if (value.get('status') == 'complete' and value.get('sample_sha256') == sample['sha256']
+                    and value.get('decode_steps') == decode_steps):
                 results[name] = value
     return results
 
@@ -241,12 +249,13 @@ def collect_environment(args, device, sample):
                cudnn=torch.backends.cudnn.version(), device=device, dtype='float16', batch_size=1,
                tf32_matmul=torch.backends.cuda.matmul.allow_tf32, tf32_cudnn=torch.backends.cudnn.allow_tf32,
                sdpa_backends=['FLASH_ATTENTION', 'EFFICIENT_ATTENTION'], warmup=args.warmup,
-               max_new_tokens=args.max_new_tokens, eos_token_id=config.EOS_TOKEN_ID,
+               decode_steps=args.decode_steps, eos_token_id_ignored=config.EOS_TOKEN_ID,
                git_commit=run(['git', 'rev-parse', 'HEAD']),
                sample=dict(sha256=sample['sha256'], count=sample['count'], seed=sample['seed']),
                prefill_scope='LLM only: cached projected visual features, ViT/MLP excluded; includes final norm and '
                              'last-token lm_head; token-selection host synchronisations of the engine are kept',
-               decode_scope='every decode step until EOS or max_new_tokens, one event pair + synchronize per step')
+               decode_scope=f'fixed {args.decode_steps} decode steps per sample (EOS ignored, unified across datasets), '
+                            'one event pair + synchronize per step')
     try:
         import transformers
         env['transformers'] = transformers.__version__
@@ -262,6 +271,16 @@ def collect_environment(args, device, sample):
 
 # ------------------------------------------------------------------ CLI
 
+def _positive_int(text):
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'{text!r} is not an integer') from None
+    if value < 1:
+        raise argparse.ArgumentTypeError('must be >= 1')
+    return value
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(prog='python -m internvl_efficiency', description=__doc__.split('\n')[0])
     p.add_argument('--output-dir', required=True)
@@ -276,7 +295,8 @@ def parse_args(argv=None):
     p.add_argument('--resume', action=argparse.BooleanOptionalAction, default=True)
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--warmup', type=int, default=config.WARMUP)
-    p.add_argument('--max-new-tokens', type=int, default=config.MAX_NEW_TOKENS)
+    p.add_argument('--decode-steps', type=_positive_int, default=config.DECODE_STEPS,
+                   help='fixed decode steps measured per sample after the prefill token (EOS ignored)')
     return p.parse_args(argv)
 
 
@@ -297,8 +317,12 @@ def main(argv=None):
     environment = collect_environment(args, args.device, sample)
     for name in configs:
         run_config(name, model, rows, cache, clock, output, sample=sample, warmup=args.warmup,
-                   max_new_tokens=args.max_new_tokens, resume=args.resume, log=log)
+                   decode_steps=args.decode_steps, resume=args.resume, log=log)
     from .reporting import write_reports
-    write_reports(output, collect_results(output, sample), environment=environment, sample=dict(
+    results = collect_results(output, sample, decode_steps=args.decode_steps)
+    left_out = [n for n in config.known_configs() if (output / n / 'result.json').exists() and n not in results]
+    if left_out:
+        log(f'Not in the summary (other sample or other decode protocol): {left_out}')
+    write_reports(output, results, environment=environment, sample=dict(
         sha256=sample['sha256'], count=sample['count'], seed=sample['seed']))
     log(f'Reports written to {output}')

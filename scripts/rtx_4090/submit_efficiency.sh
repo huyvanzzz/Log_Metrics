@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-contained single-command RTX 4090 efficiency benchmark runner for `submit`.
 # Usage on login node (after pushing to GitHub):
-#   curl -fL -o ~/run_4090.sh https://raw.githubusercontent.com/huyvanzzz/Log_Metrics/internvl2-5-2b-benchmark/scripts/submit_efficiency_4090.sh && chmod +x ~/run_4090.sh && submit ~/run_4090.sh --gpu-memory 20000
+#   curl -fL -o ~/run_4090.sh https://raw.githubusercontent.com/huyvanzzz/Log_Metrics/internvl2-5-2b-benchmark/scripts/rtx_4090/submit_efficiency.sh && chmod +x ~/run_4090.sh && submit ~/run_4090.sh --gpu-memory 20000
 # Optional env overrides: CONFIGS, OUT_HOME, CONDA_BIN, REPO_URL, REPO_BRANCH, ADAPTER_REPO, ADAPTER_REF.
 set -euo pipefail
 

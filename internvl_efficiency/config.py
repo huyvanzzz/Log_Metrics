@@ -9,8 +9,10 @@ SAMPLE_COUNT = 2000
 SAMPLE_SEED = 42
 SAMPLE_FILE = 'efficiency_sample_ids.json'
 WARMUP = 10
-MAX_NEW_TOKENS = 512
-EOS_TOKEN_ID = 92542          # <|im_end|>, the EOS of the generation policy used by every benchmark in the repo
+# Decode is a fixed micro-benchmark: exactly DECODE_STEPS decode steps per sample after the prefill token, EOS ignored,
+# so that every dataset (DriveLM, DriveLMM-o1, MAPLM, ...) reports Decode (ms/tok) under one identical protocol.
+DECODE_STEPS = 32
+EOS_TOKEN_ID = 92542          # <|im_end|>; ignored while timing decode, only recorded in environment.json
 VISUAL_TOKENS = 1536
 LAYERS = 24
 # InternVL2.5-2B language model (InternLM2-1.8B) KV geometry, FP16.

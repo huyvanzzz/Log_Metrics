@@ -23,7 +23,8 @@ def test_config_constants_and_the_five_configurations():
     from internvl_efficiency import config
     from internvl_baseline_bench.config import METHODS
     assert list(config.CONFIGS) == CONFIGS == [m['name'] for m in METHODS]
-    assert (config.SAMPLE_COUNT, config.SAMPLE_SEED, config.WARMUP, config.MAX_NEW_TOKENS) == (2000, 42, 10, 512)
+    assert (config.SAMPLE_COUNT, config.SAMPLE_SEED, config.WARMUP, config.DECODE_STEPS) == (2000, 42, 10, 32)
+    assert not hasattr(config, 'MAX_NEW_TOKENS')                       # natural-EOS decoding is gone
     assert config.EOS_TOKEN_ID == 92542 and config.VISUAL_TOKENS == 1536 and config.LAYERS == 24
     assert (config.KV_HEADS, config.HEAD_DIM, config.DTYPE_BYTES) == (8, 128, 2)
     assert config.SAMPLE_FILE == 'efficiency_sample_ids.json'
@@ -280,11 +281,16 @@ def test_a_newly_registered_adapter_is_accepted_by_the_cli_and_the_reports(tmp_p
         config.validate_configs(['nope', future_adapter])
     assert parse_args(['--output-dir', 'o', '--configs', future_adapter]).configs == [future_adapter]
     assert parse_args(['--output-dir', 'o']).configs == CONFIGS          # the default run stays the five baselines
-    for name, sha in (('base', 'x'), (future_adapter, 'x'), ('fastv_76', 'other')):
+    for name, sha, steps in (('base', 'x', 32), (future_adapter, 'x', 32), ('fastv_76', 'other', 32),
+                             ('fastv_153', 'x', 16), ('mvpruner_76', 'x', None)):
         (tmp_path / name).mkdir()
-        (tmp_path / name / 'result.json').write_text(json.dumps(dict(status='complete', sample_sha256=sha, config=name)),
-                                                     encoding='utf-8')
+        value = dict(status='complete', sample_sha256=sha, config=name)
+        if steps is not None:
+            value['decode_steps'] = steps
+        (tmp_path / name / 'result.json').write_text(json.dumps(value), encoding='utf-8')
+    # other sample, other decode_steps and legacy natural-EOS results are never mixed into the summary
     assert list(collect_results(tmp_path, dict(sha256='x'))) == ['base', future_adapter]
+    assert list(collect_results(tmp_path, dict(sha256='x'), decode_steps=16)) == ['fastv_153']
 
 
 def test_unregistered_names_are_rejected_again_after_the_adapter_is_removed():
@@ -380,39 +386,51 @@ def test_timed_prefill_logits_equal_the_untimed_baseline_session(tiny24, name):
     reference.close()
 
 
-def test_measure_sample_base_has_no_selection_time_and_decode_steps_match_length(tiny24):
+def test_measure_sample_runs_exactly_the_fixed_decode_steps(tiny24):
     from internvl_efficiency.metrics import make_clock
     from internvl_efficiency.runner import measure_sample
     rows, cache = tiny_rows(1), FakeCache()
     clock = make_clock('cpu')
-    adapter, session = build('base', tiny24, rows, clock, new=8)
-    # find the greedy continuation, then use its 3rd token as the EOS so generation ends naturally
-    never = measure_sample(session, rows[0], cache, clock, eos_token_id=-1, max_new_tokens=8)
-    assert never['generated_length'] == 8 and never['decode_steps'] == 7 and never['stop_reason'] == 'length'
-    tokens = never['generated_ids']
-    eos = tokens[2] if tokens[2] not in tokens[:2] else None
-    if eos is None:
-        pytest.skip('greedy continuation repeats too early to pick an EOS')
-    result = measure_sample(session, rows[0], cache, clock, eos_token_id=eos, max_new_tokens=8)
-    assert result['generated_length'] == 3 and result['decode_steps'] == 2 and result['stop_reason'] == 'eos'
-    assert result['decode_steps'] == result['generated_length'] - 1
-    assert result['selection_ms'] == 0.0
-    assert result['prefill_ms'] >= 0.0 and result['decode_ms_total'] >= 0.0
-    assert result['decode_ms_per_token'] == pytest.approx(result['decode_ms_total'] / 2)
+    _, session = build('base', tiny24, rows, clock, new=5)           # capacity = decode_steps + 1
+    result = measure_sample(session, rows[0], cache, clock, decode_steps=4)
+    assert result['decode_steps'] == 4 and result['generated_length'] == 5 and len(result['generated_ids']) == 5
+    assert result['stop_reason'] == 'fixed_steps'
+    assert result['decode_ms_per_token'] == pytest.approx(result['decode_ms_total'] / 4)
+    assert result['selection_ms'] == 0.0 and result['prefill_ms'] >= 0.0 and result['decode_ms_total'] >= 0.0
     assert result['layer_counts'] == [1536] * 24 and result['avg_visual_tokens'] == 1536.0
     session.close()
 
 
-def test_measure_sample_first_token_eos_means_zero_decode_steps(tiny24):
+def test_eos_is_ignored_while_timing_decode(tiny24, monkeypatch):
+    from internvl_efficiency import config
     from internvl_efficiency.metrics import make_clock
     from internvl_efficiency.runner import measure_sample
     rows, cache = tiny_rows(1), FakeCache()
     clock = make_clock('cpu')
-    _, session = build('base', tiny24, rows, clock)
-    first = measure_sample(session, rows[0], cache, clock, eos_token_id=-1, max_new_tokens=1)['generated_ids'][0]
-    result = measure_sample(session, rows[0], cache, clock, eos_token_id=first, max_new_tokens=6)
-    assert result['generated_length'] == 1 and result['decode_steps'] == 0
-    assert result['decode_ms_per_token'] is None and result['decode_ms_total'] == 0.0
+    _, session = build('base', tiny24, rows, clock, new=5)
+    first = measure_sample(session, rows[0], cache, clock, decode_steps=1)['generated_ids'][0]
+    monkeypatch.setattr(config, 'EOS_TOKEN_ID', first)                # the very first prediction is now "the EOS"
+    calls = []
+    original = session.decode
+    monkeypatch.setattr(session, 'decode', lambda token, *a, **k: (calls.append(int(token.item())), original(token, *a, **k))[1])
+    result = measure_sample(session, rows[0], cache, clock, decode_steps=4)
+    assert result['generated_ids'][0] == first and calls[0] == first   # decoding went on past that token
+    assert len(calls) == 4 and result['decode_steps'] == 4 and result['generated_length'] == 5
+    session.close()
+
+
+def test_measure_sample_rejects_more_steps_than_the_kv_capacity(tiny24):
+    from internvl_efficiency.metrics import make_clock
+    from internvl_efficiency.runner import measure_sample
+    rows, cache = tiny_rows(1), FakeCache()
+    clock = make_clock('cpu')
+    _, session = build('base', tiny24, rows, clock, new=4)           # room for 3 decode steps only
+    with pytest.raises(ValueError, match='capacity'):
+        measure_sample(session, rows[0], cache, clock, decode_steps=4)
+    assert measure_sample(session, rows[0], cache, clock, decode_steps=3)['decode_steps'] == 3
+    for bad in (0, -1):
+        with pytest.raises(ValueError):
+            measure_sample(session, rows[0], cache, clock, decode_steps=bad)
     session.close()
 
 
@@ -425,8 +443,8 @@ def test_measure_sample_pruned_configs_report_selection_flops_and_kv(tiny24, nam
     from internvl_efficiency.runner import measure_sample
     rows, cache = tiny_rows(1), FakeCache()
     clock = make_clock('cpu')
-    _, session = build(name, tiny24, rows, clock)
-    result = measure_sample(session, rows[0], cache, clock, eos_token_id=-1, max_new_tokens=4, check_kv=True,
+    _, session = build(name, tiny24, rows, clock, new=4)
+    result = measure_sample(session, rows[0], cache, clock, decode_steps=3, check_kv=True,
                             kv_geometry=dict(kv_heads=2, head_dim=8, dtype_bytes=4), flops_config=TINY_LLM)
     n = len(rows[0]['input_ids'])
     lens = [n - 1536 + c for c in counts]
@@ -435,7 +453,7 @@ def test_measure_sample_pruned_configs_report_selection_flops_and_kv(tiny24, nam
     assert result['selection_ms'] > 0.0 and result['prefill_ms'] > 0.0
     assert result['prefill_flops'] == pytest.approx(layer_prefill_flops(lens, config=TINY_LLM))
     assert result['kv_cache_mb'] == pytest.approx(kv_cache_mb(lens, kv_heads=2, head_dim=8, dtype_bytes=4))
-    assert result['decode_steps'] == result['generated_length'] - 1 == 3
+    assert result['decode_steps'] == result['generated_length'] - 1 == 3 and result['stop_reason'] == 'fixed_steps'
     session.close()
 
 
@@ -469,30 +487,30 @@ def test_prefill_has_one_sync_and_the_input_transfer_happens_before_the_timer_st
     from internvl_efficiency.runner import measure_sample
     rows, cache, log = tiny_rows(1), FakeCache(), []
     clock = RecordingClock(log)
-    _, session = build('fastv_153', tiny24, rows, clock)
+    _, session = build('fastv_153', tiny24, rows, clock, new=3)
     original_stage, original_prefill = session.stage, session.prefill_staged
     monkeypatch.setattr(session, 'stage', lambda *a, **k: (log.append('stage'), original_stage(*a, **k))[1])
     monkeypatch.setattr(session, 'prefill_staged', lambda *a, **k: (log.append('prefill'), original_prefill(*a, **k))[1])
-    measure_sample(session, rows[0], cache, clock, eos_token_id=-1, max_new_tokens=1)
+    measure_sample(session, rows[0], cache, clock, decode_steps=2)
     head = log[:log.index('sync') + 1]
     assert head[0] == 'stage'
     start = head.index('prefill')
     assert head[start - 1] == 'record'                          # prefill_start.record() directly before prefill
-    assert log.count('sync') == 1                               # a single synchronize closes prefill (none inside it)
+    assert log.count('sync') == 1 + 2                           # one for prefill (none inside it) + one per decode step
     assert log.count('record') >= 2 + 2 * 2                     # prefill pair + question_attention pair + compact pair
     session.close()
 
 
 # ------------------------------------------------------------------ run_config: resume, validation
 
-def fake_adapter_run(tmp_path, tiny24, name, **kw):
+def fake_adapter_run(tmp_path, tiny24, name, decode_steps=3, **kw):
     from internvl_efficiency.metrics import make_clock
     from internvl_efficiency.runner import run_config
     from internvl_efficiency.sampling import sample_checksum
     rows = tiny_rows(3)
     sample = dict(sample_ids=[r['sample_id'] for r in rows], sha256=sample_checksum([r['sample_id'] for r in rows]))
     return run_config(name, tiny24, rows, FakeCache(), make_clock('cpu'), tmp_path, sample=sample, warmup=1,
-                      max_new_tokens=3, eos_token_id=-1, **kw)
+                      decode_steps=decode_steps, **kw)
 
 
 def test_run_config_writes_samples_and_result_then_resume_skips_it(tmp_path, tiny24, monkeypatch):
@@ -526,7 +544,35 @@ def test_run_config_refuses_a_result_made_on_a_different_sample(tmp_path, tiny24
     other = dict(sample_ids=['s0', 's1', 's2'], sha256='f' * 64)
     with pytest.raises(ValueError, match='sample'):
         run_config('base', tiny24, rows, FakeCache(), make_clock('cpu'), tmp_path, sample=other, warmup=1,
-                   max_new_tokens=3, resume=True)
+                   decode_steps=3, resume=True)
+
+
+def test_run_config_records_decode_steps_and_sizes_the_kv_for_them(tmp_path, tiny24, monkeypatch):
+    from internvl_efficiency import adapters
+    seen = []
+    adapter = adapters.get_adapter('base')
+    original = type(adapter).build_session
+    monkeypatch.setattr(type(adapter), 'build_session',
+                        lambda self, model, **kw: (seen.append(kw['max_new_tokens']), original(self, model, **kw))[1])
+    result = fake_adapter_run(tmp_path, tiny24, 'base')
+    assert result['decode_steps'] == 3 and 'max_new_tokens' not in result and 'eos_token_id' not in result
+    assert seen == [3 + 1]                                             # prefill + decode_steps decode steps
+    lines = [json.loads(x) for x in (tmp_path / 'base' / 'samples.jsonl').read_text(encoding='utf-8').splitlines()]
+    assert {x['decode_steps'] for x in lines} == {3} and {x['stop_reason'] for x in lines} == {'fixed_steps'}
+
+
+def test_resume_rejects_a_result_measured_with_other_decode_steps_or_natural_eos(tmp_path, tiny24):
+    fake_adapter_run(tmp_path, tiny24, 'base')                          # decode_steps = 3
+    with pytest.raises(ValueError, match='decode_steps'):
+        fake_adapter_run(tmp_path, tiny24, 'base', decode_steps=5, resume=True)
+    path = tmp_path / 'base' / 'result.json'
+    legacy = json.loads(path.read_text(encoding='utf-8'))
+    legacy.pop('decode_steps')                                          # a natural-EOS result has no decode_steps
+    path.write_text(json.dumps(legacy), encoding='utf-8')
+    with pytest.raises(ValueError, match='decode_steps'):
+        fake_adapter_run(tmp_path, tiny24, 'base', resume=True)
+    again = fake_adapter_run(tmp_path, tiny24, 'base', resume=False)    # --no-resume measures from scratch
+    assert again['decode_steps'] == 3 and not again.get('skipped')
 
 
 # ------------------------------------------------------------------ reporting
@@ -639,10 +685,29 @@ def test_cli_options():
     args = parse_args(['--output-dir', 'o', '--merged-model-dir', 'm', '--projected-cache-dir', 'c',
                        '--prepared-file', 'p', '--configs', 'base', 'fastv_76'])
     assert args.configs == ['base', 'fastv_76'] and args.resume is True and args.device == 'cuda:0'
-    assert args.warmup == 10 and args.max_new_tokens == 512 and args.inputs_jsonl is None
+    assert args.warmup == 10 and args.decode_steps == 32 and args.inputs_jsonl is None
+    assert not hasattr(args, 'max_new_tokens')
     args = parse_args(['--output-dir', 'o', '--no-resume', '--inputs-jsonl', 'i.jsonl', '--sample-ids', 's.json'])
     assert args.resume is False and args.inputs_jsonl == 'i.jsonl' and args.sample_ids == 's.json'
     assert args.configs == CONFIGS
+    assert parse_args(['--output-dir', 'o', '--decode-steps', '8']).decode_steps == 8
+    for bad in ('0', '-3', 'x'):
+        with pytest.raises(SystemExit):
+            parse_args(['--output-dir', 'o', '--decode-steps', bad])
+
+
+def test_environment_and_notes_describe_the_fixed_decode_protocol():
+    from internvl_efficiency.reporting import NOTES
+    from internvl_efficiency.runner import collect_environment, parse_args
+    env = collect_environment(parse_args(['--output-dir', 'o', '--decode-steps', '16']), 'cpu',
+                              dict(sha256='abc', count=2000, seed=42))
+    assert env['decode_steps'] == 16 and env['eos_token_id_ignored'] == 92542
+    assert env['decode_scope'] == ('fixed 16 decode steps per sample (EOS ignored, unified across datasets), '
+                                   'one event pair + synchronize per step')
+    assert 'max_new_tokens' not in env and 'eos_token_id' not in env
+    assert ('Decode (ms/tok): mean over fixed decode steps per sample (EOS ignored, unified across datasets).'
+            in NOTES)
+    assert not any('until EOS' in note for note in NOTES)
 
 
 def test_package_stays_in_scope():

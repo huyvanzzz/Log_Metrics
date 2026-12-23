@@ -12,7 +12,7 @@ COLUMNS = ['Config', '#Tokens', 'Prefill (ms)', 'Speedup (Pre.)', 'Sel. (ms)', '
 NOTES = [
     '#Tokens: visual tokens per layer, averaged over the 24 layers and the samples (from the real layer counts).',
     'Prefill (ms): LLM only on cached projected features (ViT and MLP excluded); Sel. (ms) is part of it.',
-    'Decode (ms/tok): token-weighted mean over every decode step until EOS (or 512 tokens).',
+    'Decode (ms/tok): mean over fixed decode steps per sample (EOS ignored, unified across datasets).',
     'FLOPs (%): LLM layers only (24 layers + last-token lm_head), selection overhead excluded, relative to base.',
     'KV Cache (MB): K+V after prefill, batch size 1.',
     'Prefill of the pruned methods includes the host synchronisations inside the engine\'s token selection.',
