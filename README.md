@@ -150,3 +150,6 @@ Commands: `python -m drivelmm_o1_select {reference,select,generate}` (see `--hel
 
 RTX 4090, one command (after pushing this branch): `scripts/rtx_4090/submit_select_quality.sh` (the usage lines are at its top). Run `LIMIT=10` first.
 Results: `~/my_drivelmmo1/outputs_quality/<config>/`; reference attention and selections: `~/my_drivelmmo1/selection/`.
+
+Latency (efficiency benchmark, Prune2Drive 153 only): `scripts/rtx_4090/submit_efficiency_p2d.sh`, results in `~/my_drivelmmo1/outputs_eff_p2d/`.
+`Sel. (ms)` covers T-FPS (all six cameras at once) and the compaction.
