@@ -1,7 +1,11 @@
 """Read the pinned MAPLM annotation and resolve its selected views."""
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import json
 from pathlib import Path, PurePosixPath
+import re
+import time
 
 from drivemm_cache.sources import sha256
 
@@ -41,12 +45,41 @@ class Frame:
 def resolve_file(name, root=None):
     if root is None:
         from huggingface_hub import hf_hub_download
+        from huggingface_hub.errors import HfHubHTTPError
 
-        return Path(hf_hub_download(DATASET, name, repo_type='dataset', revision=REVISION))
+        for attempt in range(5):
+            try:
+                return Path(hf_hub_download(DATASET, name, repo_type='dataset', revision=REVISION))
+            except HfHubHTTPError as exc:
+                response = exc.response
+                if response is None or response.status_code != 429:
+                    raise
+                if attempt == 4:
+                    raise RuntimeError(f'Hugging Face still rate-limits {name}; set HF_TOKEN or attach the dataset locally') from exc
+                delay = retry_delay(response.headers, attempt)
+                print(f'Hugging Face HTTP 429 for {name}. Retrying in {delay:g}s.', flush=True)
+                time.sleep(delay)
     path = root / name
     if not path.resolve().is_relative_to(root.resolve()) or not path.is_file():
         raise FileNotFoundError(f'Expected {name} under {root}')
     return path
+
+
+def retry_delay(headers, attempt):
+    wait = 30 * 2**attempt
+    retry_after = headers.get('Retry-After', '').strip()
+    if retry_after.isdigit():
+        wait = max(wait, int(retry_after))
+    elif retry_after:
+        try:
+            deadline = parsedate_to_datetime(retry_after).astimezone(timezone.utc)
+            wait = max(wait, (deadline - datetime.now(timezone.utc)).total_seconds())
+        except (ValueError, TypeError, OverflowError):
+            pass
+    reset = re.search(r'\bt=(\d+)', headers.get('RateLimit', ''))
+    if reset:
+        wait = max(wait, int(reset.group(1)) + 1)
+    return wait
 
 
 def load_frames(annotation, split, mode, *, limit=None):

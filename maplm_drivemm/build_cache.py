@@ -38,7 +38,8 @@ def encode_shard(path, frames, encoder, image_paths):
         del output
 
 
-def build(output, split, frames, make_encoder, *, dataset_dir=None, work_dir=None, shard_frames=32):
+def build(output, split, frames, make_encoder, *, dataset_dir=None, work_dir=None, shard_frames=32,
+          download_workers=2):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     if work_dir is not None:
@@ -72,7 +73,7 @@ def build(output, split, frames, make_encoder, *, dataset_dir=None, work_dir=Non
                 image_paths = local_images
                 if not image_paths:
                     names = [image for frame in selected for image in frame.images]
-                    with ThreadPoolExecutor(max_workers=8) as pool:
+                    with ThreadPoolExecutor(max_workers=download_workers) as pool:
                         image_paths = dict(zip(names, pool.map(resolve_file, names), strict=True))
                 image_hashes = {name: plan['local_image_hashes'].get(name) or sha256(image_paths[name])
                                 for frame in selected for name in frame.images}
@@ -102,12 +103,15 @@ def main():
     parser.add_argument('--output', type=Path, required=True, help='Persistent cache directory')
     parser.add_argument('--work-dir', type=Path, help='Fast local disk for staging one shard')
     parser.add_argument('--shard-frames', type=int, default=32)
+    parser.add_argument('--download-workers', type=int, default=2, help='Concurrent Hub image downloads per process')
     parser.add_argument('--start-frame', type=int, default=0, help='Zero-based starting row in the pinned annotation')
     parser.add_argument('--limit', type=int, help='Build at most N frames from --start-frame')
     args = parser.parse_args()
     count = SPLIT_FRAMES[args.split]
     if args.shard_frames < 1 or not 0 <= args.start_frame < count:
         parser.error('Use a positive --shard-frames and a --start-frame within the split')
+    if args.download_workers < 1:
+        parser.error('--download-workers must be positive')
     remaining = count - args.start_frame
     if args.limit is not None and not 1 <= args.limit <= remaining:
         parser.error('--limit must fit within the selected split from --start-frame')
@@ -124,7 +128,7 @@ def main():
         return VisionEncoder.from_files(resolve_model_files(args.model_dir), device='cuda:0')
 
     manifest = build(args.output, args.split, frames, make_encoder, dataset_dir=args.dataset_dir,
-                     work_dir=args.work_dir, shard_frames=args.shard_frames)
+                     work_dir=args.work_dir, shard_frames=args.shard_frames, download_workers=args.download_workers)
     print(f'Complete: {len(frames)} frames, {len(manifest["shards"])} shards at {args.output.resolve()}')
 
 
