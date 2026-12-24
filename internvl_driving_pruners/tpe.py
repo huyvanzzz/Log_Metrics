@@ -5,9 +5,9 @@ Settings agreed with the user (2026-12-24), each with its source:
 * rows: the training split in file order, rows [500, 1000) (official drive_nni.py: data_all[500:1000]; the paper
   says "randomly sampled from the training set", and this file is already shuffled: 475 frames in these 500 rows);
 * 100 TPE iterations, ratios in [0.01, 1], first trial all 0.9 (paper Table 8);
-* tokens kept per view in a trial = int(256 * alpha_v), NOT normalised: the paper defines alpha as the per-view
-  token retention ratio (Sec. 3.2). (The official llava_arch.py, in a disabled branch, scales by 0.1 * 6; not used,
-  the paper wins.) So sum(alpha) sets the total and the penalty acts on it;
+* tokens kept per view in a trial = int(256 * alpha_v * 0.1 * 6), NOT normalised, as the official code
+  (llava_arch.py: fastv_r = fused * 0.1 * len(fused); kept = int(tokens * fastv_r)). So sum(alpha) sets the total
+  and the penalty acts on it;
 * score = 0.5 * language + 0.5 * ACC - penalty * sum(alpha), penalty = 0.05 (paper Eq. 2 + Table 8; the code
   uses 0.03). ACC = exact match on the yes/no rows only (drivevqa_eval `yes_no` template rule); every other row is
   scored by language. Deviation: the paper has no ACC; drive_nni.py counts single-letter answers, which this
@@ -72,13 +72,14 @@ def enqueue_initial(root):
         study.enqueue_trial({f'view_{i + 1}': exp['initial_ratio'] for i in range(6)})
 
 
-SEARCH_RULE = 'int(256*alpha)'
+SEARCH_RULE = 'int(256*alpha*0.1*6)'
 
 
 def search_counts(ratios, tokens_per_view=256):
-    """Kept tokens per view during the search: int(tokens * alpha_v), not normalised (paper Sec. 3.2: alpha is the
-    per-view token retention ratio). At least 1."""
-    return [max(1, min(tokens_per_view, int(tokens_per_view * float(a)))) for a in ratios]
+    """Kept tokens per view during the search: int(tokens * alpha_v * 0.1 * views), not normalised, as the official
+    llava_arch.py (fastv_r = fused * 0.1 * len(fused); kept = int(tokens * fastv_r)). At least 1."""
+    views = len(ratios)
+    return [max(1, min(tokens_per_view, int(tokens_per_view * float(a) * 0.1 * views))) for a in ratios]
 
 
 def is_choice(text):

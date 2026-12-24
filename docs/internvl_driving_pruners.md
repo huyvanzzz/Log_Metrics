@@ -64,7 +64,7 @@ Nguồn: [arXiv 2508.13305](https://arxiv.org/abs/2508.13305) (kể cả phụ l
 | Khoảng tỉ lệ | [0.01, 1] | [0.1, 1] | [0.01, 1] |
 | Khởi đầu | 0.9 | — | trial đầu: mọi camera 0.9, tức chia đều |
 | Phạt | λ = 0.05 | 0.03 | 0.05 · Σα |
-| Số token lúc tìm | α là tỉ lệ giữ từng camera | `int(729·α·0.1·6)` (`llava_arch.py`, đoạn bị tắt) | `int(256·α)`, không chuẩn hóa (theo paper) |
+| Số token lúc tìm | α là tỉ lệ giữ từng camera | `int(729·α·0.1·6)` (`llava_arch.py`, đoạn bị tắt) | `int(256·α·0.1·6)`, không chuẩn hóa (theo code) |
 | Tầng cắt khi tìm | — | 3 (`fastv_k=3` trong `drive_nni.py`; `inference.py` dùng 1) | 1, giống lúc suy luận |
 | Chạy trial | — | tuần tự (`trial_concurrency = 1`), NNI | tuần tự, 1 worker, Optuna |
 | Reward | độ tương đồng ngôn ngữ, scale 0.5 | 0.5·language + 0.5·accuracy (câu đáp án 1 chữ cái) | 0.5·language + 0.5·ACC (câu yes/no) |

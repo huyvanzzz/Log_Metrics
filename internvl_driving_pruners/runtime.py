@@ -332,7 +332,7 @@ def prepare_tpe(output, *, layer=1, rows=(500, 1000), penalty=0.05, trials=100,
     """Prune2Drive view-ratio search (settings and sources: see tpe.py docstring).
 
     `rows`: [start, end) of the split in file order (official drive_nni.py: data_all[500:1000]).
-    Kept tokens per view in a trial = int(256 * alpha), not normalised (paper: alpha = retention ratio per view).
+    Kept tokens per view in a trial = int(256 * alpha * 0.1 * 6), not normalised (official llava_arch.py fastv_r).
     `penalty`: lambda of score = 0.5*language + 0.5*ACC(yes/no rows) - lambda*sum(alpha) (paper Table 8: 0.05)."""
     if type(layer) is not int or not 0 <= layer < 24:
         raise ValueError('LAYER must be an integer decoder layer in [0, 24)')
@@ -365,11 +365,11 @@ def prepare_tpe(output, *, layer=1, rows=(500, 1000), penalty=0.05, trials=100,
     chosen = [dict(r, acc_type='yes_no' if types[r['sample_id']] == 'yes_no' else None) for r in pool[start:end]]
     rows_ = tokenize(chosen, artifact['path'], cache['index'], views=dataset.views)
     experiment = dict(stage='tpe', model=artifact['identity'], cache=cache_fingerprint(cache), mapping=identity(rows_),
-                      split=split, rows=[start, end], layer=layer, search_rule='int(256*alpha)', penalty=float(penalty),
+                      split=split, rows=[start, end], layer=layer, search_rule='int(256*alpha*0.1*6)', penalty=float(penalty),
                       search_space=[low, high], initial_ratio=float(initial_ratio), trials=trials, seed=seed,
                       batch_size=batch_size,
                       score='0.5*language + 0.5*ACC - penalty*sum(alpha); ACC = exact match on drivevqa_eval yes/no '
-                            'rows, language on the others; kept per view = int(256*alpha), not normalised',
+                            'rows, language on the others; kept per view = int(256*alpha*0.1*6), not normalised',
                       code=code_identity())
     run = _init_run(root, experiment, {'inputs.jsonl': rows_})
     atomic_json(root / 'provenance.json', dict(source=source_identity or {}, model_dir=artifact['path']))
