@@ -1,0 +1,95 @@
+"""Select a DriveMM FP16 batch size using four original images per MAPLM test frame."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+from huggingface_hub import snapshot_download
+
+from drivemm_baseline.model import download_model
+from maplm_drivemm.cache_benchmark import run_trial, save_summary
+from maplm_drivemm.data import DATASET, REVISION, load_frames, resolve_file
+
+
+def stage_dataset(directory, patterns):
+    snapshot_download(DATASET, repo_type='dataset', revision=REVISION, local_dir=directory,
+                      allow_patterns=patterns, max_workers=4)
+
+
+def log_disk(directory, stage):
+    try:
+        free = shutil.disk_usage(directory).free
+    except OSError as exc:
+        print(f'MAPLM_DISK {stage}: {exc}', flush=True)
+    else:
+        print(f'MAPLM_DISK {stage}: {free / 1e9:.2f} GB available ({free} bytes)', flush=True)
+
+
+def select_batch(args, model, output, report):
+    def smoke(batch_size):
+        row = run_trial(args, model, None, output / f'smoke_b{batch_size}', batch_size, frames=args.smoke_frames)
+        report['runs'].append(row)
+        report['status'] = f'smoke_b{batch_size}_{row["status"]}'
+        save_summary(output, report)
+        return row['status']
+
+    if smoke(2) != 'ok':
+        return 1 if smoke(1) == 'ok' else None
+    batch_four = smoke(4)
+    if batch_four == 'ok':
+        return 4
+    if batch_four == 'oom':
+        return 2
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('work', type=Path)
+    args = parser.parse_args()
+    args.smoke_frames = 8
+    args.max_new_tokens = 48
+    model_dir = os.environ.get('MAPLM_MODEL_DIR')
+    output = args.work / 'results'
+    output.mkdir()
+    gpu = subprocess.check_output(
+        ['nvidia-smi', '--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits'],
+        text=True,
+    ).strip()
+    report = dict(status='running', gpu=gpu, precision='fp16', vision_input='images',
+                  views='all', max_new_tokens=args.max_new_tokens, runs=[])
+    print(f'GPU (name, total MiB, free MiB): {gpu}', flush=True)
+    try:
+        args.dataset_dir = args.work / 'dataset'
+        stage_dataset(args.dataset_dir, ['data/test/test.json'])
+        annotation = resolve_file('data/test/test.json', args.dataset_dir)
+        frames = load_frames(annotation, 'test', 'all', limit=args.smoke_frames)
+        report.update(dataset_revision=REVISION, smoke_frame_ids=[frame.id for frame in frames])
+        print('Staging the same 32 source images for both smoke trials', flush=True)
+        stage_dataset(args.dataset_dir, [image for frame in frames for image in frame.images])
+        log_disk(args.work, 'after_smoke_images')
+        model = Path(model_dir).resolve() if model_dir else download_model(args.work / 'model')
+        log_disk(args.work, 'after_checkpoint')
+        selected_batch = select_batch(args, model, output, report)
+        if selected_batch is None:
+            return 1
+        report['selected_batch_size'] = selected_batch
+        save_summary(output, report)
+
+        print('Staging all MAPLM test source images in the same local dataset directory', flush=True)
+        stage_dataset(args.dataset_dir, ['data/test/images/*'])
+        log_disk(args.work, 'after_full_test_images')
+        full = run_trial(args, model, None, output / 'full', selected_batch)
+        report['runs'].append(full)
+        report['status'] = f'full_{full["status"]}'
+        return 0 if full['status'] == 'ok' else 1
+    except Exception as exc:
+        report.update(status='error', error=str(exc))
+        raise
+    finally:
+        save_summary(output, report)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

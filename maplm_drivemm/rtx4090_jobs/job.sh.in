@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+JOB_SCRATCH="${MAPLM_JOB_SCRATCH:-${SLURM_TMPDIR:-}}"
+if [[ -z "$JOB_SCRATCH" ]]; then
+    printf 'Set MAPLM_JOB_SCRATCH to the scheduler-managed per-job directory on the GPU node.\n' >&2
+    exit 2
+fi
+JOB_SCRATCH="$(realpath -e -- "$JOB_SCRATCH")"
+if [[ "$JOB_SCRATCH" != /tmp/* || ! -d "$JOB_SCRATCH" || ! -w "$JOB_SCRATCH" ]]; then
+    printf 'Expected a writable per-job directory under /tmp, got %s\n' "$JOB_SCRATCH" >&2
+    exit 2
+fi
+gpu="$(nvidia-smi --query-gpu=name --format=csv,noheader)"
+if [[ "$gpu" != *"RTX 4090"* ]]; then
+    printf 'Expected RTX 4090, got %s\n' "$gpu" >&2
+    exit 2
+fi
+WORK="$(mktemp -d "$JOB_SCRATCH/maplm-fp16.XXXXXXXX")"
+REPORT_BASE="${MAPLM_REPORT_DIR:-/home/uet/maplm-fp16-results}"
+mkdir -p -- "$REPORT_BASE" "$WORK"/{home,tmp,cache,packages,source}
+REPORT="$(mktemp -d "$REPORT_BASE/maplm-fp16.XXXXXXXX")"
+printf 'MAPLM_JOB scratch=%s report=%s\n' "$WORK" "$REPORT"
+free -h
+printf 'MAPLM_DISK start\n'
+df -h -- "$WORK" "$REPORT" || true
+
+export HOME="$WORK/home" TMPDIR="$WORK/tmp" XDG_CACHE_HOME="$WORK/cache"
+export HF_HOME="$WORK/cache/hf" HF_HUB_CACHE="$WORK/cache/hf/hub" HF_HUB_DISABLE_XET=1
+export TORCH_HOME="$WORK/cache/torch" CUDA_CACHE_PATH="$WORK/cache/cuda" TRITON_CACHE_DIR="$WORK/cache/triton"
+export PATH="/home/uet/miniconda3/envs/rg-lora/bin:$PATH" PYTHONPATH="$WORK/packages"
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PIP_USER=0 PYTHONUNBUFFERED=1
+export USE_TF=0 USE_FLAX=0 TOKENIZERS_PARALLELISM=false
+cd "$WORK/source"
+
+python -c 'import torch; assert torch.cuda.is_available() and "RTX 4090" in torch.cuda.get_device_name(0)'
+base64 --decode <<'MAPLM_SOURCE_ZIP' > "$WORK/source.zip"
+@SOURCE_ZIP@
+MAPLM_SOURCE_ZIP
+python -m zipfile -e "$WORK/source.zip" "$WORK/source"
+
+if python -m pip install -q --no-cache-dir --no-deps --target "$WORK/packages" \
+    transformers==4.46.3 tokenizers==0.20.3 'accelerate>=0.34,<2' 'huggingface-hub>=0.34,<1' \
+    'jinja2>=3.1' 'MarkupSafe>=2.0' 'Pillow>=10' einops psutil \
+    'git+https://github.com/zhijian11/RoboTron-Drive.git@d384f4363f1a882c8e92e96eb60268c84f879eac' \
+    > "$REPORT/setup.log" 2>&1; then
+    status=0
+    python -m maplm_drivemm.rtx4090_jobs.run "$WORK" > "$REPORT/job.log" 2>&1 || status=$?
+else
+    status=$?
+fi
+for relative in summary.json summary.csv \
+                smoke_b1/metrics.json smoke_b1/resources.json smoke_b1/worker.log \
+                smoke_b2/metrics.json smoke_b2/resources.json smoke_b2/worker.log \
+                smoke_b4/metrics.json smoke_b4/resources.json smoke_b4/worker.log \
+                full/metrics.json full/resources.json full/predictions.jsonl full/worker.log; do
+    if [[ -f "$WORK/results/$relative" ]]; then
+        mkdir -p -- "$(dirname "$REPORT/$relative")"
+        cp --no-clobber -- "$WORK/results/$relative" "$REPORT/$relative"
+    fi
+done
+printf 'MAPLM_DISK exit\n'
+df -h -- "$WORK" "$REPORT" || true
+printf 'MAPLM_JOB_EXIT %s report=%s\n' "$status" "$REPORT"
+exit "$status"
