@@ -151,13 +151,13 @@ def test_tpe_score_split_by_acc_type(monkeypatch):
     assert abs(penalised['score'] - 0.5) < 1e-9
 
 
-def test_tpe_search_counts_follow_official_fastv_r():
-    """kept = int(256 * alpha * retention * 6), not normalised (official fastv_r = fused * 0.1 * 6)."""
+def test_tpe_search_counts_use_alpha_as_retention_ratio():
+    """Paper Sec. 3.2: alpha = per-view token retention ratio -> kept = int(256 * alpha), not normalised."""
     from internvl_driving_pruners.tpe import search_counts
-    assert search_counts([0.9] * 6, 0.1) == [138] * 6           # int(256 * 0.54)
-    assert search_counts([1 / 6] * 6, 0.1) == [25] * 6          # sum(alpha) = 1 -> about 10% (153.6)
-    assert search_counts([0.01, 1, 0.5, 0.2, 0.3, 0.4], 0.05) == [1, 76, 38, 15, 23, 30]
-    assert search_counts([0.001] * 6, 0.1) == [1] * 6           # at least one token per view
+    assert search_counts([0.9] * 6) == [230] * 6                # int(256 * 0.9), first trial
+    assert search_counts([0.1] * 6) == [25] * 6                 # 10% per view
+    assert search_counts([0.01, 1, 0.5, 0.2, 0.3, 0.4]) == [2, 256, 128, 51, 76, 102]
+    assert search_counts([0.001] * 6) == [1] * 6                # at least one token per view
 
 
 def test_prepare_tpe_takes_rows_500_to_1000_and_yes_no_acc(tmp_path, monkeypatch):
@@ -184,7 +184,7 @@ def test_prepare_tpe_takes_rows_500_to_1000_and_yes_no_acc(tmp_path, monkeypatch
     assert {r['acc_type'] for r in rows} == {'yes_no', None}
     assert all((r['acc_type'] == 'yes_no') == r['question'].startswith('Is it') for r in rows)
     exp = run['experiment']
-    assert (exp['rows'], exp['retention'], exp['penalty'], exp['layer']) == ([500, 1000], 0.1, 0.05, 1)
+    assert (exp['rows'], exp['search_rule'], exp['penalty'], exp['layer']) == ([500, 1000], 'int(256*alpha)', 0.05, 1)
     with pytest.raises(ValueError, match='exceeds'):
         runtime.prepare_tpe(tmp_path / 'other', rows=(500, 5000))
 
@@ -305,18 +305,18 @@ def test_tpe_best_v2_keeps_raw_ratios(tmp_path):
     from internvl_benchmark.store import atomic_json
     from internvl_driving_pruners import tpe
     atomic_json(tmp_path / 'run.json', dict(experiment=dict(layer=1, split='train', seed=0, rows=[500, 1000],
-                                                            retention=0.1, penalty=0.05, search_space=[0.01, 1.0],
+                                                            search_rule='int(256*alpha)', penalty=0.05, search_space=[0.01, 1.0],
                                                             initial_ratio=0.9)))
     study = tpe._study(tmp_path, 0)
     trial = study.ask()
     ratios = [trial.suggest_float(f'view_{i + 1}', 0.01, 1.0) for i in range(6)]
-    trial.set_user_attr('counts', tpe.search_counts(ratios, 0.1))
+    trial.set_user_attr('counts', tpe.search_counts(ratios))
     trial.set_user_attr('reward', 0.7)
     study.tell(trial, 0.7 - 0.05 * sum(ratios))
     best = tpe.write_best(tmp_path)
     assert best['schema'] == 'prune2drive-tpe-best-v2' and best['budget'] is None and best['ratios'] == ratios
-    assert best['search_tokens'] == sum(tpe.search_counts(ratios, 0.1)) and abs(best['sum_ratios'] - sum(ratios)) < 1e-12
-    assert (best['retention'], best['penalty'], best['rows']) == (0.1, 0.05, [500, 1000])
+    assert best['search_tokens'] == sum(tpe.search_counts(ratios)) and abs(best['sum_ratios'] - sum(ratios)) < 1e-12
+    assert (best['search_rule'], best['penalty'], best['rows']) == ('int(256*alpha)', 0.05, [500, 1000])
 
 
 def test_prune2drive_total_tokens_and_tpe_budget_check(tmp_path):
@@ -340,7 +340,7 @@ def test_prune2drive_total_tokens_and_tpe_budget_check(tmp_path):
     # v2: raw ratios of one search serve every budget, normalised to the config's budget
     raw = tmp_path / 'best_v2.json'
     atomic_json(raw, dict(schema='prune2drive-tpe-best-v2', ratios=[0.9, 0.5, 0.1, 0.8, 0.2, 0.1], layer=1,
-                          budget=None, retention=0.1))
+                          budget=None, search_rule='int(256*alpha)'))
     for total in (153, 76):
         c = _resolve_config(validate_configs([dict(method='prune2drive', total_tokens=total, ratios=f'tpe:{raw}')], 8)[0])
         assert c['ratios'] == [0.9, 0.5, 0.1, 0.8, 0.2, 0.1] and sum(view_counts(c['ratios'], c['budget'])) == total

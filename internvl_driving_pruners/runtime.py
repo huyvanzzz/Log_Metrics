@@ -146,7 +146,7 @@ def _resolve_config(config):
                              f"{c['name']} uses {c['budget']} tokens at layer {c['layer']}. Use the matching TPE run.")
         c['ratios'] = [float(r) for r in best['ratios']]
         c['ratios_source'] = dict(path=str(path), sha256=digest(path), layer=best['layer'], budget=best.get('budget'),
-                                  schema=best['schema'], retention=best.get('retention'))
+                                  schema=best['schema'], search_rule=best.get('search_rule'))
     if c['method'] == 'map':
         path = Path(c['predictor'] or '/kaggle/working/internvl_driving_pruners_map/predictor/best.pt')
         if not path.is_file():
@@ -325,14 +325,14 @@ def launch_direct(root, phase):
 
 # ------------------------------------------------------------------ Prune2Drive TPE
 
-def prepare_tpe(output, *, layer=1, rows=(500, 1000), retention=0.1, penalty=0.05, trials=100,
+def prepare_tpe(output, *, layer=1, rows=(500, 1000), penalty=0.05, trials=100,
                 search_space=(0.01, 1.0), initial_ratio=0.9, split='train', seed=2026, batch_size=8,
                 previous_output='', projected_cache_input='', merged_model_input='', adapter_repo='',
                 adapter_revision='main', base_input='', prepared_input='', source_identity=None):
     """Prune2Drive view-ratio search (settings and sources: see tpe.py docstring).
 
     `rows`: [start, end) of the split in file order (official drive_nni.py: data_all[500:1000]).
-    `retention`: the official hard-coded 0.1; kept tokens per view = int(256 * alpha * retention * 6), not normalised.
+    Kept tokens per view in a trial = int(256 * alpha), not normalised (paper: alpha = retention ratio per view).
     `penalty`: lambda of score = 0.5*language + 0.5*ACC(yes/no rows) - lambda*sum(alpha) (paper Table 8: 0.05)."""
     if type(layer) is not int or not 0 <= layer < 24:
         raise ValueError('LAYER must be an integer decoder layer in [0, 24)')
@@ -342,8 +342,8 @@ def prepare_tpe(output, *, layer=1, rows=(500, 1000), retention=0.1, penalty=0.0
     start, end = (int(v) for v in rows)
     if not 0 <= start < end:
         raise ValueError('ROWS must be (start, end) with 0 <= start < end')
-    if not 0 < float(retention) <= 1 or float(penalty) < 0:
-        raise ValueError('need 0 < RETENTION <= 1 and PENALTY >= 0')
+    if float(penalty) < 0:
+        raise ValueError('PENALTY must be >= 0')
     low, high = (float(v) for v in search_space)
     if not 0 < low < high or not low <= initial_ratio <= high:
         raise ValueError('need 0 < low <= INITIAL_RATIO <= high')
@@ -365,11 +365,11 @@ def prepare_tpe(output, *, layer=1, rows=(500, 1000), retention=0.1, penalty=0.0
     chosen = [dict(r, acc_type='yes_no' if types[r['sample_id']] == 'yes_no' else None) for r in pool[start:end]]
     rows_ = tokenize(chosen, artifact['path'], cache['index'], views=dataset.views)
     experiment = dict(stage='tpe', model=artifact['identity'], cache=cache_fingerprint(cache), mapping=identity(rows_),
-                      split=split, rows=[start, end], layer=layer, retention=float(retention), penalty=float(penalty),
+                      split=split, rows=[start, end], layer=layer, search_rule='int(256*alpha)', penalty=float(penalty),
                       search_space=[low, high], initial_ratio=float(initial_ratio), trials=trials, seed=seed,
                       batch_size=batch_size,
                       score='0.5*language + 0.5*ACC - penalty*sum(alpha); ACC = exact match on drivevqa_eval yes/no '
-                            'rows, language on the others; kept per view = int(256*alpha*retention*6), not normalised',
+                            'rows, language on the others; kept per view = int(256*alpha), not normalised',
                       code=code_identity())
     run = _init_run(root, experiment, {'inputs.jsonl': rows_})
     atomic_json(root / 'provenance.json', dict(source=source_identity or {}, model_dir=artifact['path']))

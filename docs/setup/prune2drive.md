@@ -20,20 +20,20 @@ Ký hiệu: 6 camera, mỗi camera `M = 256` token ảnh (InternVL2.5-2B; DriveM
 Ngân sách `K` (153 hoặc 76) = tổng số token ảnh giữ lại, cộng cả 6 camera.
 
 ### 1.1 Số token mỗi camera: lúc tìm và lúc benchmark khác nhau
-Code gốc `llava_arch.py` (đoạn `Use_redundancy`, **bị tắt** trong bản phát hành): `fastv_r[p] = fused[p]·0.1·6`,
-camera `p` giữ `int(729·fastv_r[p])`. Code ở đây: `tpe.search_counts` (lúc tìm), `prune2drive.view_counts` →
-`common.allocate` (lúc benchmark).
+Paper Sec. 3.2: α = {α_1..α_6} là "token retention ratios" của từng camera. Code ở đây: `tpe.search_counts`
+(lúc tìm), `prune2drive.view_counts` → `common.allocate` (lúc benchmark).
 
-- **Lúc tìm (TPE), không chuẩn hóa:** `k_p = int(256 · α_p · RETENTION · 6)`, `RETENTION = 0.1` (số viết cứng
-  0.1 của code gốc), tối thiểu 1. Tổng `= 153.6·Σα`, thay đổi theo `α`, nên phạt `λ·Σα` có tác dụng thật.
-  Ví dụ trial đầu (mọi `α = 0.9`): 138 token/camera, 828 token.
+- **Lúc tìm (TPE), không chuẩn hóa:** `k_p = int(256 · α_p)`, tối thiểu 1. Tổng `= 256·Σα` (cộng phần làm
+  tròn), thay đổi theo `α`, nên phạt `λ·Σα` có tác dụng thật. Ví dụ trial đầu (mọi `α = 0.9`): 230 token/camera,
+  1380 token. Paper không viết công thức đổi α ra số token; `int(256·α)` là cách đọc sát chữ "retention ratio".
 - **Lúc benchmark, chuẩn hóa:** `k_p ∝ α_p`, `k_p ≥ 1`, `k_p ≤ 256`, `Σ k_p = K` đúng tuyệt đối (153 hoặc 76).
   Mỗi camera nhận trước 1 token, phần còn lại chia tỉ lệ `α`, làm tròn theo phần dư lớn nhất. Cùng một
-  `best.json` dùng cho cả 153 và 76 (tương đương đổi 0.1 thành 0.05 khi `Σα = 1`).
+  `best.json` dùng cho cả 153 và 76.
 
-Cách "chuẩn hóa `fused` về tổng 1 rồi nhân `0.1·6`" là **suy luận** từ code gốc: phần entropy có chuẩn hóa tổng 1,
-còn `view_importance` thì không, và đoạn code bị tắt. Hệ quả: tỉ lệ được tìm ở tổng `153.6·Σα` token nhưng dùng ở
-153 / 76 token; nếu `Σα` của bộ tốt nhất khác 1 nhiều thì có lệch (xem mục 3).
+Không dùng hệ số `0.1·6` của code gốc (`llava_arch.py`, đoạn `Use_redundancy`, **bị tắt**:
+`fastv_r = fused·0.1·6`) vì paper không có hệ số này. Hệ quả của cách tìm không chuẩn hóa: tỉ lệ được tìm ở tổng
+`256·Σα` token nhưng dùng ở 153 / 76 token; nếu `Σα` của bộ tốt nhất khác 0.6 (≈ 153 token) nhiều thì có lệch
+(xem mục 3).
 
 ### 1.2 T-FPS trong một camera
 Paper Sec. 3.1 (Fig. 3a); code gốc `farway_point_sampling`; code ở đây `prune2drive.farthest_point_sampling`.
@@ -90,7 +90,7 @@ Paper: `α* = argmax_α M(α; D_val, W)`, `M(α) = R(α) − λ·Σα`. Ở đâ
 | Khoảng cách T-FPS | `1 − cos`, FP16, đường chéo ∞ | Code gốc |
 | Điểm đầu T-FPS | điểm cô lập nhất | Code gốc (paper ghi ngẫu nhiên) |
 | Ngân sách benchmark | `K` token từ layer 1, cộng 6 camera; 153 (↓90%), 76 (↓95%) | Cách báo cáo của paper ("Retain 72 tokens per image"); mức 76 là lựa chọn của nhóm |
-| Số token lúc tìm | `int(256·α·0.1·6)`, không chuẩn hóa | Code gốc `llava_arch.py` (đoạn bị tắt) |
+| Số token lúc tìm | `int(256·α)`, không chuẩn hóa | Paper Sec. 3.2 (α là tỉ lệ giữ của từng camera); code gốc có thêm `0.1·6` trong đoạn bị tắt, không dùng |
 | Dữ liệu tìm | `train-500` … `train-999` (thứ tự file) | Code gốc `data_all[500:1000]` (paper: lấy ngẫu nhiên từ train) |
 | Số vòng / khoảng / khởi đầu | 100 / [0.01, 1] / 0.9 | Paper Bảng 8 |
 | Reward | `0.5·language + 0.5·ACC`, ACC = câu yes/no | Trọng số code gốc; chọn câu ACC là lựa chọn của nhóm (xem mục 3) |
@@ -103,8 +103,9 @@ Paper: `α* = argmax_α M(α; D_val, W)`, `M(α) = R(α) − λ·Σα`. Ở đâ
 
 | | Paper / code gốc | Ở đây | Lý do |
 |---|---|---|---|
-| Số token benchmark | `int(729·r_p)`, tổng tự do | Chuẩn hóa `Σ k_p = K` đúng, mỗi camera ≥ 1 | So công bằng với phương pháp khác ở cùng số token. Lệch: tỉ lệ tìm ở tổng `153.6·Σα` nhưng dùng ở 153 / 76 |
+| Số token benchmark | `int(729·r_p)`, tổng tự do | Chuẩn hóa `Σ k_p = K` đúng, mỗi camera ≥ 1 | So công bằng với phương pháp khác ở cùng số token. Lệch: tỉ lệ tìm ở tổng `256·Σα` nhưng dùng ở 153 / 76 |
 | Phạt | Paper `λ = 0.05`, code `0.03` | 0.05 | Theo paper |
+| Ý nghĩa của α | Sec. 3.2 gọi α là "retention ratios"; Bảng 8 gọi là "pruning ratio" (khởi đầu 0.9, khoảng [0.01, 1]); code gốc nhân thêm `0.1·6` | α = tỉ lệ **giữ**, `int(256·α)` | Paper tự mâu thuẫn; theo định nghĩa ở Sec. 3.2. Nếu hiểu 0.9 là tỉ lệ cắt thì trial đầu chỉ giữ 10% |
 | Dữ liệu tìm | Paper: ngẫu nhiên từ train; code: `test_llama.json[500:1000]` | `train-500` … `train-999` của bộ này | Theo cách cắt của code; nội dung câu khác file của họ |
 | Vòng / khoảng | Code: 1000 / [0.1, 1] | 100 / [0.01, 1] | Theo paper Bảng 8 |
 | Tầng cắt khi tìm | Code tìm: `fastv_k = 3` | 1 | Script tìm phát hành thiếu `fastv_r`, `prune_method` mà code model cần, nên không chạy được; tìm và suy luận cùng điều kiện |
@@ -126,7 +127,7 @@ cắt trước layer 0. Cách tính này **có lợi cho Prune2Drive**.
 | Chia ngân sách: tổng đúng, có trần, tỉ lệ | `test_allocate_sums_caps_and_is_proportional` |
 | Engine không cắt khớp `model.generate`; cắt giữa LLM rồi decode có cache khớp tính lại từ đầu | `test_driving_pruners_engine.py::test_keep_all_plan_matches_native_generate`, `test_mid_layer_cached_decode_matches_recompute` |
 | `total_tokens`, tên config; `best.json` v1 phải cùng ngân sách và layer; v2 dùng cho mọi ngân sách, phải cùng layer | `test_driving_pruners_integration.py::test_prune2drive_total_tokens_and_tpe_budget_check` |
-| Số token lúc tìm = `int(256·α·0.1·6)`, không chuẩn hóa | `test_tpe_search_counts_follow_official_fastv_r` |
+| Số token lúc tìm = `int(256·α)`, không chuẩn hóa | `test_tpe_search_counts_use_alpha_as_retention_ratio` |
 | Lấy đúng câu `train-500` … `train-999`; chỉ câu yes/no vào ACC | `test_prepare_tpe_takes_rows_500_to_1000_and_yes_no_acc` |
 | Điểm TPE: language trên câu không ACC, ACC khớp chính xác, trừ `λ·Σα` | `test_tpe_score_split_by_acc_type` |
 | TPE: trial đầu, chạy tiếp sau khi ngắt, `best.json` v1 và v2 (tỉ lệ thô) | `test_tpe_storage_resume_and_best`, `test_tpe_best_v2_keeps_raw_ratios` |
@@ -147,7 +148,6 @@ Thứ tự camera: `camera_paths` trong dataset là dict có tên (`Front`, `Fro
 ```python
 LAYER = 1
 ROWS = (500, 1000)
-RETENTION = 0.1
 PENALTY = 0.05
 TPE_TRIALS = 100
 SEARCH_SPACE = (0.01, 1.0)
@@ -158,7 +158,7 @@ PREVIOUS_OUTPUT = ''
 ```
 
 **Chạy:** Save Version → Save & Run All. Một lần tìm, một GPU. Cell 3 phải in `rows train-500 ... train-999 |
-yes/no (ACC): 139 | language: 361`. Thời gian: chưa đo; các trial đầu giữ nhiều token hơn (trial 0 giữ 828) nên
+yes/no (ACC): 139 | language: 361`. Thời gian: chưa đo; các trial đầu giữ nhiều token hơn (trial 0 giữ 1380) nên
 mỗi trial có thể lâu hơn lần chạy trước (khoảng 2.5 phút/trial ở 153 token).
 
 **Kết quả** ở `/kaggle/working/internvl_driving_pruners_tpe/search/`:
@@ -166,7 +166,7 @@ mỗi trial có thể lâu hơn lần chạy trước (khoảng 2.5 phút/trial 
   `language`, `accuracy`, `uniform_score`. Cell 4 in thêm số token mỗi camera sau khi chuẩn hóa về 153 và 76.
 - `trials.json`, `tpe_journal.log`, `inputs.jsonl` (500 câu, có `acc_type`), `run.json`.
 
-**Kiểm tra lệch tìm/dùng:** nếu `sum_ratios` khác 1 nhiều, tỉ lệ được tìm ở số token khác xa 153 / 76. Nên chấm
+**Kiểm tra lệch tìm/dùng:** nếu `sum_ratios` khác 0.6 nhiều (`search_tokens` khác 153 nhiều), tỉ lệ được tìm ở số token khác xa 153 / 76. Nên chấm
 lại bộ tỉ lệ đã chuẩn hóa trên chính 500 câu này để biết mức lệch (chỉ dùng train).
 
 **Lần chạy cũ** (hai lần tìm riêng ở 153 và 76, tỉ lệ chuẩn hóa, không phạt, ACC trên 225 câu nhãn đóng của 500

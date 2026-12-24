@@ -145,8 +145,8 @@ def tpe():
 
     * rows `ROWS = (500, 1000)` of the training split in file order (official `data_all[500:1000]`),
     * `TPE_TRIALS = 100`, each view ratio alpha ~ U[0.01, 1], first trial all 0.9 (paper Table 8),
-    * kept tokens of view v in a trial = int(256 * alpha_v * `RETENTION` * 6), **not normalised**
-      (official `fastv_r = fused * 0.1 * 6`, `RETENTION` = the hard-coded 0.1), so sum(alpha) sets the total,
+    * kept tokens of view v in a trial = int(256 * alpha_v), **not normalised** (paper Sec. 3.2: alpha is the
+      per-view token retention ratio), so sum(alpha) sets the total and the penalty acts on it,
     * score = 0.5 * language + 0.5 * ACC - `PENALTY` * sum(alpha), `PENALTY = 0.05` (paper Eq. 2 + Table 8);
       ACC = exact match on the **yes/no** rows only (deviation: the paper has no ACC, the official code counts
       single-letter answers, which this dataset lacks); language = BLEU1-4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB)
@@ -163,7 +163,6 @@ def tpe():
     codes = [header('internvl_driving_pruners_tpe'), INPUTS.format(cache='all-split, 4072 frames') + '''
 LAYER = 1                 # official fastv_k at inference
 ROWS = (500, 1000)        # official drive_nni.py: data_all[500:1000] (training split, file order)
-RETENTION = 0.1           # official hard-coded 0.1 in fastv_r = fused * 0.1 * 6 (not normalised in the search)
 PENALTY = 0.05            # paper Eq. 2 / Table 8: score - 0.05 * sum(alpha)
 TPE_TRIALS = 100          # paper: max iteration 100
 SEARCH_SPACE = (0.01, 1.0)  # paper: ratio lower/upper bound
@@ -174,7 +173,7 @@ PREVIOUS_OUTPUT = ''      # earlier version's OUTPUT (contains run.json); '' = n
 ''', '''
 from internvl_driving_pruners.runtime import prepare_tpe
 from internvl_driving_pruners.tpe import finished_trials
-ROOT, run = prepare_tpe(OUTPUT_ROOT / 'search', layer=LAYER, rows=ROWS, retention=RETENTION, penalty=PENALTY,
+ROOT, run = prepare_tpe(OUTPUT_ROOT / 'search', layer=LAYER, rows=ROWS, penalty=PENALTY,
                         trials=TPE_TRIALS, search_space=SEARCH_SPACE, initial_ratio=INITIAL_RATIO, split=SPLIT,
                         seed=SEED, batch_size=BATCH_SIZE, previous_output=PREVIOUS_OUTPUT, **COMMON)
 from internvl_benchmark.store import read_jsonl
