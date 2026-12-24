@@ -39,7 +39,7 @@ def encode_shard(path, frames, encoder, image_paths):
 
 
 def build(output, split, frames, make_encoder, *, dataset_dir=None, work_dir=None, shard_frames=32,
-          download_workers=2):
+          download_workers=2, single_file=False):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     if work_dir is not None:
@@ -49,6 +49,8 @@ def build(output, split, frames, make_encoder, *, dataset_dir=None, work_dir=Non
                         if dataset_dir is not None}
         plan = dict(source=cache_source(split), frames=frame_entries(frames), shard_frames=shard_frames,
                     local_image_hashes={name: sha256(path) for name, path in local_images.items()})
+        if single_file:
+            plan.update(shard_frames=len(frames), single_file=True)
         ranges = shard_ranges(plan)
         plan_path = output / 'plan.json'
         if plan_path.exists() and read_json(plan_path) != plan:
@@ -103,6 +105,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True, help='Persistent cache directory')
     parser.add_argument('--work-dir', type=Path, help='Fast local disk for staging one shard')
     parser.add_argument('--shard-frames', type=int, default=32)
+    parser.add_argument('--single-file', action='store_true', help='Write one features.npy for this part')
     parser.add_argument('--download-workers', type=int, default=2, help='Concurrent Hub image downloads per process')
     parser.add_argument('--start-frame', type=int, default=0, help='Zero-based starting row in the pinned annotation')
     parser.add_argument('--limit', type=int, help='Build at most N frames from --start-frame')
@@ -128,7 +131,8 @@ def main():
         return VisionEncoder.from_files(resolve_model_files(args.model_dir), device='cuda:0')
 
     manifest = build(args.output, args.split, frames, make_encoder, dataset_dir=args.dataset_dir,
-                     work_dir=args.work_dir, shard_frames=args.shard_frames, download_workers=args.download_workers)
+                     work_dir=args.work_dir, shard_frames=args.shard_frames, download_workers=args.download_workers,
+                     single_file=args.single_file)
     print(f'Complete: {len(frames)} frames, {len(manifest["shards"])} shards at {args.output.resolve()}')
 
 

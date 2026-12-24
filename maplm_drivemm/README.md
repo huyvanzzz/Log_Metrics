@@ -19,15 +19,18 @@ The checkpoint needs about 16.9 GB on disk, plus space for source images in the 
 
 ## Four-view feature cache
 
-Open [the Kaggle cache notebook](kaggle_maplm_test_cache.ipynb), enable Internet and select a GPU. Use two separate saved runs with `PART_GROUP=1` and `PART_GROUP=2`. Each run writes two 375-frame parts to `/kaggle/working`, about **16.7 GiB** total per run. With two T4s, the parts run in parallel. Attach both saved outputs to the benchmark and pass a `--feature-cache` argument for each of the four part directories. [Kaggle notebook output limit](https://www.kaggle.com/docs/notebooks)
+Open [the Kaggle cache notebook](kaggle_maplm_test_cache.ipynb), enable Internet and select a GPU. Use two separate saved runs with `PART_GROUP=1` and `PART_GROUP=2`. Each run writes two 375-frame parts to `/kaggle/working`, about **16.7 GiB** total per run. By default each part contains one `features.npy` of about **8.34 GiB** plus metadata. With two T4s, the parts run in parallel. Attach both saved outputs to the benchmark and pass a `--feature-cache` argument for each of the four part directories. [Kaggle notebook output limit](https://www.kaggle.com/docs/notebooks)
 
 The [Colab version](colab_maplm_test_cache.ipynb) saves the full `test` cache to `MyDrive/MAPLM_DriveMM/cache_test_all` in one run. Both notebooks use the pinned MAPLM annotation and the same DriveMM SigLIP and projector as the DriveLM cache. The Kaggle version accepts an attached MAPLM snapshot under `DATASET_DIR` or downloads the pinned images from Hugging Face. Only the vision checkpoint shard is needed when building the cache.
 
-The full cache takes about **33.4 GiB**. Each shard contains up to 32 frames, with features shaped `[frames, 4, 729, 4096]` in FP16 and ordered front, rear-left, rear-right, LiDAR BEV. The output includes a manifest with model, dataset and view order, and a SHA-256 receipt for every shard. Rerun with the same output folder and settings to resume. An interruption can repeat the current shard.
+The full cache takes about **33.4 GiB**. Feature arrays have shape `[frames, 4, 729, 4096]` in FP16 and are ordered front, rear-left, rear-right, LiDAR BEV. The manifest records model, dataset, view order and SHA-256 checksums. The Colab notebook and the CLI default to 32-frame shards. A single-file Kaggle part is committed once it is complete, so an interruption can repeat that part. To finish an existing sharded Kaggle run, set `SINGLE_FILE=False` and keep the same `SHARD_FRAMES`. You can then pack the finished part into one file without encoding again.
 
 ```sh
 # Build the cache from the pinned Hub data. Use a persistent output path.
 python -m maplm_drivemm.build_cache --split test --output /path/to/cache --work-dir /path/to/scratch
+
+# Pack an existing part on scratch disk, leaving the original shards in place.
+python -m maplm_drivemm.pack_cache /path/to/sharded_part /path/to/new_single_file_part
 
 # Smoke test two cached test frames, then use a fresh output folder for the full run.
 python -m maplm_drivemm --split test --feature-cache /path/to/cache --limit 2 --output inference_outputs/maplm-cached-smoke

@@ -33,6 +33,10 @@ def shard_ranges(plan):
     step = plan['shard_frames']
     if type(step) is not int or step < 1 or not count:
         raise ValueError('Invalid MAPLM feature cache shard layout')
+    if plan.get('single_file'):
+        if step != count:
+            raise ValueError('A single-file MAPLM cache must cover the whole part')
+        return [('features.npy', 0, count)]
     return [(f'shard-{start:06d}.npy', start, min(start + step, count)) for start in range(0, count, step)]
 
 
