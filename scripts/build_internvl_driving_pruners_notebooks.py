@@ -75,7 +75,9 @@ def benchmark():
 
     * `prune2drive`: per-view T-FPS before decoder layer `layer` (official: 1), keeping `total_tokens`
       visual tokens from that layer on (paper convention, e.g. 153 / 76). `ratios='tpe:/path/best.json'` from the
-      TPE notebook (must be searched for the same budget and layer), `'uniform'` or six numbers.
+      TPE notebook, `'uniform'` or six numbers. The TPE `best.json` holds raw ratios of ONE search; here they are
+      normalised so the kept tokens equal `total_tokens` (official: change the hard-coded 0.1), so the same file
+      serves 153 and 76.
     * `mvpruner`: stage 1 before `stage1_layer` (paper: 0), stage 2 before `stage2_layer` (team: 12 of 24).
       `total_tokens` = visual tokens averaged over all 24 layers (paper's budget; stages keep r and r^2),
       or explicit `r1`, `r2`. `relevance_norm='raw'` is the paper; `'minmax'` is an optional deviation.
@@ -86,13 +88,12 @@ def benchmark():
     Re-running resumes; adding new configs to an existing OUTPUT is allowed, changing one is not.
     '''
     codes = [header('internvl_driving_pruners_outputs'), INPUTS.format(cache='test-only or all-split') + '''
-# best.json of the Prune2Drive TPE notebook, one per budget (attach its output as an input).
-TPE_BEST = {153: '/kaggle/input/<tpe-notebook>/internvl_driving_pruners_tpe/t0153/best.json',
-            76: '/kaggle/input/<tpe-notebook>/internvl_driving_pruners_tpe/t0076/best.json'}
+# best.json of the Prune2Drive TPE notebook (one search; attach its output as an input).
+TPE_BEST = '/kaggle/input/<tpe-notebook>/internvl_driving_pruners_tpe/search/best.json'
 # Configs generated in THIS version; configs finished in earlier versions stay in OUTPUT and are reported.
 CONFIGS = [
-    dict(method='prune2drive', layer=1, total_tokens=153, ratios='tpe:' + TPE_BEST[153]),
-    dict(method='prune2drive', layer=1, total_tokens=76, ratios='tpe:' + TPE_BEST[76]),
+    dict(method='prune2drive', layer=1, total_tokens=153, ratios='tpe:' + TPE_BEST),
+    dict(method='prune2drive', layer=1, total_tokens=76, ratios='tpe:' + TPE_BEST),
     # dict(method='prune2drive', layer=1, total_tokens=153, ratios='uniform'),
     # dict(method='mvpruner', stage1_layer=0, stage2_layer=12, total_tokens=153, relevance_norm='raw'),
     # dict(method='full'),
@@ -136,61 +137,66 @@ display(FileLink(str(bundle(ROOT, NAMES))))
 
 def tpe():
     intro = f'''
-    # Prune2Drive: view-adaptive ratio search (TPE), as in the paper
+    # Prune2Drive: view-adaptive ratio search (TPE)
 
-    Branch `{BRANCH}`. Enable **Internet + T4 x2**. Needs the **all-split** projected cache.
-    Paper Sec. 3.2 and Suppl. Table 8 (official code: `scripts/run_drive_nni.py`, `drive_nni.py`, commit af5b0ec):
+    Branch `{BRANCH}`. Enable **Internet + T4 x2** (the search uses one GPU). Needs the **all-split** projected
+    cache. Paper Sec. 3.2 + Suppl. Table 8; official code `scripts/run_drive_nni.py`, `drive_nni.py`,
+    `llava_arch.py` (commit af5b0ec). Settings and where they come from:
 
-    * `TPE_SAMPLES = 500` rows sampled from the **training** split (`SPLIT = 'train'`, paper),
-    * `TPE_TRIALS = 100` TPE iterations, each view ratio ~ U[0.01, 1], first trial all 0.9 (= uniform split),
-    * reward = 0.5 * language + 0.5 * ACC (official weights; language = BLEU1-4/4/3 + ROUGE-L/3 + CIDEr/10/3 with
-      PTB, ACC = exact match on the closed-vocabulary rows of `drivevqa_eval`),
-    * ratios are normalised so the kept tokens equal `TOTAL_TOKENS` (fixed budget, so no lambda penalty),
-      pruning before decoder layer 1 (official inference `fastv_k=1`).
+    * rows `ROWS = (500, 1000)` of the training split in file order (official `data_all[500:1000]`),
+    * `TPE_TRIALS = 100`, each view ratio alpha ~ U[0.01, 1], first trial all 0.9 (paper Table 8),
+    * kept tokens of view v in a trial = int(256 * alpha_v * `RETENTION` * 6), **not normalised**
+      (official `fastv_r = fused * 0.1 * 6`, `RETENTION` = the hard-coded 0.1), so sum(alpha) sets the total,
+    * score = 0.5 * language + 0.5 * ACC - `PENALTY` * sum(alpha), `PENALTY = 0.05` (paper Eq. 2 + Table 8);
+      ACC = exact match on the **yes/no** rows only (deviation: the paper has no ACC, the official code counts
+      single-letter answers, which this dataset lacks); language = BLEU1-4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB)
+      on all other rows,
+    * pruning before decoder layer 1 (official inference `fastv_k=1`).
 
-    Each budget is its own search (own OUTPUT and `best.json`). Trials run **one after another in one worker**,
-    as the official `trial_concurrency = 1`; the two budgets run at the same time, 153 on GPU 0 and 76 on GPU 1.
-    **Splitting over several Kaggle versions**: attach the previous version's output and set `PREVIOUS_OUTPUT[t]`
-    to the folder that contains `run.json` (e.g. `/kaggle/input/<this-notebook>/internvl_driving_pruners_tpe/t0153`);
+    `best.json` keeps the **raw** ratios found here. The benchmark notebook normalises them so the kept tokens
+    equal 153 or 76 (one search for both budgets, as changing the official 0.1).
+    Trials run one after another in one worker (official `trial_concurrency = 1`).
+    **Splitting over several Kaggle versions**: attach the previous version's output and set `PREVIOUS_OUTPUT` to
+    the folder that contains `run.json` (e.g. `/kaggle/input/<this-notebook>/internvl_driving_pruners_tpe/search`);
     finished trials are kept. Keep the same commit and Kaggle environment between versions.
     '''
     codes = [header('internvl_driving_pruners_tpe'), INPUTS.format(cache='all-split, 4072 frames') + '''
-TOTAL_TOKENS = [153, 76]  # one sequential search per budget; budget i runs on GPU i (at most 2)
 LAYER = 1                 # official fastv_k at inference
-TPE_SAMPLES = 500         # paper: dataset size 500
+ROWS = (500, 1000)        # official drive_nni.py: data_all[500:1000] (training split, file order)
+RETENTION = 0.1           # official hard-coded 0.1 in fastv_r = fused * 0.1 * 6 (not normalised in the search)
+PENALTY = 0.05            # paper Eq. 2 / Table 8: score - 0.05 * sum(alpha)
 TPE_TRIALS = 100          # paper: max iteration 100
 SEARCH_SPACE = (0.01, 1.0)  # paper: ratio lower/upper bound
-INITIAL_RATIO = 0.9       # paper: initial pruning ratio (all views equal -> uniform split)
-SPLIT = 'train'           # paper: sampled from the training set
-SEED = 2026
-PREVIOUS_OUTPUT = {153: '', 76: ''}  # earlier version's OUTPUT per budget (contains run.json); '' = none
+INITIAL_RATIO = 0.9       # paper: initial pruning ratio (first trial, all views)
+SPLIT = 'train'
+SEED = 2026               # TPE sampler seed
+PREVIOUS_OUTPUT = ''      # earlier version's OUTPUT (contains run.json); '' = none
 ''', '''
 from internvl_driving_pruners.runtime import prepare_tpe
 from internvl_driving_pruners.tpe import finished_trials
-if len(TOTAL_TOKENS) > 2:
-    raise ValueError('At most two budgets at once (one GPU each)')
-ROOTS = {}
-for total in TOTAL_TOKENS:
-    ROOTS[total], run = prepare_tpe(OUTPUT_ROOT / f't{total:04d}', layer=LAYER, total_tokens=total,
-                                    samples=TPE_SAMPLES, trials=TPE_TRIALS, search_space=SEARCH_SPACE,
-                                    initial_ratio=INITIAL_RATIO, split=SPLIT, seed=SEED, batch_size=BATCH_SIZE,
-                                    previous_output=PREVIOUS_OUTPUT.get(total, ''), **COMMON)
-    print(total, ROOTS[total], run['fingerprint'], 'finished trials:', finished_trials(ROOTS[total]))
+ROOT, run = prepare_tpe(OUTPUT_ROOT / 'search', layer=LAYER, rows=ROWS, retention=RETENTION, penalty=PENALTY,
+                        trials=TPE_TRIALS, search_space=SEARCH_SPACE, initial_ratio=INITIAL_RATIO, split=SPLIT,
+                        seed=SEED, batch_size=BATCH_SIZE, previous_output=PREVIOUS_OUTPUT, **COMMON)
+from internvl_benchmark.store import read_jsonl
+inputs = read_jsonl(ROOT / 'inputs.jsonl')
+print(ROOT, run['fingerprint'], 'finished trials:', finished_trials(ROOT))
+print('rows', inputs[0]['sample_id'], '...', inputs[-1]['sample_id'], '| yes/no (ACC):',
+      sum(r['acc_type'] == 'yes_no' for r in inputs), '| language:', sum(r['acc_type'] is None for r in inputs))
 ''', '''
-# One sequential worker per budget: budget i on GPU i. Both start before waiting; rerun to reconnect.
+# One sequential worker on GPU 0; rerun to reconnect.
 from internvl_driving_pruners.runtime import launch_tpe
 from internvl_driving_pruners.jobs import wait
-running = [total for gpu, total in enumerate(TOTAL_TOKENS) if launch_tpe(ROOTS[total], gpu=gpu) is not None]
-for total in running:
-    print('budget', total)
-    wait(ROOTS[total])
+if launch_tpe(ROOT, gpu=0) is not None:
+    wait(ROOT)
 ''', '''
 from internvl_driving_pruners.tpe import write_best
-for total in TOTAL_TOKENS:
-    best = write_best(ROOTS[total])  # also works on a partial study (best so far)
-    print(json.dumps(best, indent=1))
-    print('Benchmark config: ' + repr(dict(method='prune2drive', layer=LAYER, total_tokens=total,
-                                           ratios='tpe:' + str(ROOTS[total] / 'best.json'))))
+from internvl_driving_pruners.prune2drive import view_counts
+best = write_best(ROOT)  # also works on a partial study (best so far)
+print(json.dumps(best, indent=1))
+print('kept tokens in the search:', best['search_tokens'], '(sum of ratios', round(best['sum_ratios'], 3), ')')
+for total in (153, 76):
+    print(total, 'tokens in the benchmark -> per view', view_counts(best['ratios'], total))
+print('Benchmark ratios: ' + repr('tpe:' + str(ROOT / 'best.json')))
 ''']
     return notebook(intro, codes)
 

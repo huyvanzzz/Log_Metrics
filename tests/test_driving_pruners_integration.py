@@ -144,6 +144,49 @@ def test_tpe_score_split_by_acc_type(monkeypatch):
     assert value['accuracy'] == 0.5 and value['n_acc'] == 2 and abs(value['score'] - 0.4) < 1e-9
     assert seen == dict(p=['x'], r=['a car'])
     assert tpe.score([dict(prediction='x', reference='a car', acc_type=None)])['score'] == 0.3
+    # paper Eq. 2: minus lambda * sum(alpha)
+    rows = [dict(prediction='Yes.', reference='Yes.', acc_type='yes_no'), dict(prediction='x', reference='y', acc_type=None)]
+    penalised = tpe.score(rows, [0.5] * 6, 0.05)
+    assert abs(penalised['reward'] - 0.65) < 1e-9 and abs(penalised['penalty'] - 0.15) < 1e-9
+    assert abs(penalised['score'] - 0.5) < 1e-9
+
+
+def test_tpe_search_counts_follow_official_fastv_r():
+    """kept = int(256 * alpha * retention * 6), not normalised (official fastv_r = fused * 0.1 * 6)."""
+    from internvl_driving_pruners.tpe import search_counts
+    assert search_counts([0.9] * 6, 0.1) == [138] * 6           # int(256 * 0.54)
+    assert search_counts([1 / 6] * 6, 0.1) == [25] * 6          # sum(alpha) = 1 -> about 10% (153.6)
+    assert search_counts([0.01, 1, 0.5, 0.2, 0.3, 0.4], 0.05) == [1, 76, 38, 15, 23, 30]
+    assert search_counts([0.001] * 6, 0.1) == [1] * 6           # at least one token per view
+
+
+def test_prepare_tpe_takes_rows_500_to_1000_and_yes_no_acc(tmp_path, monkeypatch):
+    from internvl_driving_pruners import data, runtime
+    pool = [dict(sample_id=f'train-{i}', question='Is it a car?' if i % 3 == 0 else f'What is {i}?',
+                 answer=('Yes.' if i % 2 else 'No.') if i % 3 == 0 else 'A car.', feature_index=0)
+            for i in range(1200)]
+    pool[700]['question'], pool[700]['answer'] = 'What is the moving status of object <c1,CAM_BACK,1.0,2.0>?', 'Going ahead.'
+
+    class Dataset:
+        views = 6
+        def rows(self, split):
+            return pool
+    monkeypatch.setattr(runtime, '_common', lambda *a, **k: (dict(path='m', identity={}), dict(index={})))
+    monkeypatch.setattr(runtime, 'cache_fingerprint', lambda cache: 'c')
+    monkeypatch.setattr(runtime, 'identity', lambda rows: 'i')
+    monkeypatch.setattr(runtime, 'code_identity', lambda: 'code')
+    monkeypatch.setattr(data, 'make_dataset', lambda name, prepared_input='': Dataset())
+    monkeypatch.setattr(data, 'tokenize', lambda rows, *a, **k: rows)
+    root, run = runtime.prepare_tpe(tmp_path / 'search')
+    from internvl_benchmark.store import read_jsonl
+    rows = read_jsonl(root / 'inputs.jsonl')
+    assert [r['sample_id'] for r in rows] == [f'train-{i}' for i in range(500, 1000)]
+    assert {r['acc_type'] for r in rows} == {'yes_no', None}
+    assert all((r['acc_type'] == 'yes_no') == r['question'].startswith('Is it') for r in rows)
+    exp = run['experiment']
+    assert (exp['rows'], exp['retention'], exp['penalty'], exp['layer']) == ([500, 1000], 0.1, 0.05, 1)
+    with pytest.raises(ValueError, match='exceeds'):
+        runtime.prepare_tpe(tmp_path / 'other', rows=(500, 5000))
 
 
 def test_notebooks_are_built_and_parse():
@@ -257,6 +300,25 @@ def test_tpe_storage_resume_and_best(tmp_path):
     assert best['uniform_score'] == 0.3 and best['budget'] == 153 and best['split'] == 'train'
 
 
+def test_tpe_best_v2_keeps_raw_ratios(tmp_path):
+    pytest.importorskip('optuna')
+    from internvl_benchmark.store import atomic_json
+    from internvl_driving_pruners import tpe
+    atomic_json(tmp_path / 'run.json', dict(experiment=dict(layer=1, split='train', seed=0, rows=[500, 1000],
+                                                            retention=0.1, penalty=0.05, search_space=[0.01, 1.0],
+                                                            initial_ratio=0.9)))
+    study = tpe._study(tmp_path, 0)
+    trial = study.ask()
+    ratios = [trial.suggest_float(f'view_{i + 1}', 0.01, 1.0) for i in range(6)]
+    trial.set_user_attr('counts', tpe.search_counts(ratios, 0.1))
+    trial.set_user_attr('reward', 0.7)
+    study.tell(trial, 0.7 - 0.05 * sum(ratios))
+    best = tpe.write_best(tmp_path)
+    assert best['schema'] == 'prune2drive-tpe-best-v2' and best['budget'] is None and best['ratios'] == ratios
+    assert best['search_tokens'] == sum(tpe.search_counts(ratios, 0.1)) and abs(best['sum_ratios'] - sum(ratios)) < 1e-12
+    assert (best['retention'], best['penalty'], best['rows']) == (0.1, 0.05, [500, 1000])
+
+
 def test_prune2drive_total_tokens_and_tpe_budget_check(tmp_path):
     from internvl_benchmark.store import atomic_json
     from internvl_driving_pruners.config import validate_configs
@@ -275,6 +337,16 @@ def test_prune2drive_total_tokens_and_tpe_budget_check(tmp_path):
     assert ok['ratios'] == [1.0, 2.0, 1.0, 1.0, 1.0, 1.0] and ok['ratios_source']['budget'] == 153
     with pytest.raises(ValueError, match='searched for 153 tokens'):
         _resolve_config(validate_configs([dict(method='prune2drive', total_tokens=76, ratios=f'tpe:{best}')], 8)[0])
+    # v2: raw ratios of one search serve every budget, normalised to the config's budget
+    raw = tmp_path / 'best_v2.json'
+    atomic_json(raw, dict(schema='prune2drive-tpe-best-v2', ratios=[0.9, 0.5, 0.1, 0.8, 0.2, 0.1], layer=1,
+                          budget=None, retention=0.1))
+    for total in (153, 76):
+        c = _resolve_config(validate_configs([dict(method='prune2drive', total_tokens=total, ratios=f'tpe:{raw}')], 8)[0])
+        assert c['ratios'] == [0.9, 0.5, 0.1, 0.8, 0.2, 0.1] and sum(view_counts(c['ratios'], c['budget'])) == total
+        assert c['ratios_source']['schema'] == 'prune2drive-tpe-best-v2'
+    with pytest.raises(ValueError, match='searched at layer 1'):
+        _resolve_config(validate_configs([dict(method='prune2drive', layer=2, total_tokens=153, ratios=f'tpe:{raw}')], 8)[0])
 
 
 def test_preflight_engine_matches_native(tiny):

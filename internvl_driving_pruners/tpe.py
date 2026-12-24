@@ -1,21 +1,22 @@
 """Prune2Drive view-adaptive ratio search (paper Sec. 3.2 + Suppl. Table 8; official NNI TPE in
 scripts/run_drive_nni.py + drive_nni.py, commit af5b0ec).
 
-Paper Table 8 (agreed with the user): 500 rows sampled from the training split, 100 TPE iterations, ratios in
-[0.01, 1], initial ratio 0.9. Ratios are normalised so the kept tokens equal the fixed budget (153 / 76), so the
-penalty term -lambda*sum(ratios) cannot change the token count and is dropped. The first trial is all
-`initial_ratio`, i.e. the uniform split, so the search can only end at or above uniform on its own rows.
-Pruning happens before decoder layer 1 in the search and at inference (official inference.py: fastv_k=1; the
-released search script used 3, a mismatch we do not copy).
+Settings agreed with the user (2026-12-24), each with its source:
+* rows: the training split in file order, rows [500, 1000) (official drive_nni.py: data_all[500:1000]; the paper
+  says "randomly sampled from the training set", and this file is already shuffled: 475 frames in these 500 rows);
+* 100 TPE iterations, ratios in [0.01, 1], first trial all 0.9 (paper Table 8);
+* tokens kept per view in a trial = int(256 * alpha_v * retention * 6), NOT normalised (official llava_arch.py:
+  fastv_r = fused * 0.1 * len(views), with the hard-coded 0.1 = `retention`), so sum(alpha) sets the total;
+* score = 0.5 * language + 0.5 * ACC - penalty * sum(alpha), penalty = 0.05 (paper Eq. 2 + Table 8; the code
+  uses 0.03). ACC = exact match on the yes/no rows only (drivevqa_eval `yes_no` template rule); every other row is
+  scored by language. Deviation: the paper has no ACC; drive_nni.py counts single-letter answers, which this
+  dataset does not have (0 of 341,381 train rows); the DriveLM evaluation scores yes/no rows by accuracy.
+  language = eval_language_score: BLEU-1..4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB tokenised).
+* pruning before decoder layer 1 (official inference.py fastv_k=1; the released search script used 3).
 
-Trials run strictly one after another in a single worker (official trial_concurrency = 1); the notebook runs the
-two budgets at the same time, one per GPU.
-
-Reward (official drive_nni.py weights): 0.5*language + 0.5*accuracy.
-  language = eval_language_score: BLEU-1..4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB tokenised) on the rows that are
-             not accuracy rows (the official code also splits the two groups);
-  accuracy = exact match prediction == reference on the rows with a drivevqa_eval closed-vocabulary `acc_type`
-             (the official accuracy counts single-letter multiple-choice answers, which this DriveLM split lacks).
+The search keeps the raw alphas. The benchmark normalises them so the kept tokens equal its fixed budget
+(153 / 76), the same way for every budget (official: change the hard-coded 0.1). One search serves all budgets.
+Trials run strictly one after another in a single worker (official trial_concurrency = 1).
 """
 from pathlib import Path
 
@@ -70,6 +71,13 @@ def enqueue_initial(root):
         study.enqueue_trial({f'view_{i + 1}': exp['initial_ratio'] for i in range(6)})
 
 
+def search_counts(ratios, retention, tokens_per_view=256):
+    """Kept tokens per view during the search: int(tokens * alpha_v * retention * views), not normalised
+    (official llava_arch.py: fastv_r = fused * 0.1 * len(fused); kept = int(tokens * fastv_r)). At least 1."""
+    views = len(ratios)
+    return [max(1, min(tokens_per_view, int(tokens_per_view * float(a) * retention * views))) for a in ratios]
+
+
 def is_choice(text):
     """Official accuracy rows (single-letter answers); kept for reference, not used for DriveLM."""
     t = text.strip()
@@ -93,14 +101,17 @@ def language_score(predictions, references):
     return sum(b / 4.0 / 3.0 for b in bleu) + rouge / 3.0 + cider / 10.0 / 3.0
 
 
-def score(rows):
-    """rows: dicts with prediction, reference and acc_type. Returns dict(score, language, accuracy, n_acc, ...)."""
+def score(rows, ratios=(), penalty=0.0):
+    """rows: dicts with prediction, reference and acc_type (truthy = ACC row).
+    score = 0.5*language + 0.5*ACC - penalty*sum(ratios); language only if there are no ACC rows."""
     acc = [r for r in rows if r.get('acc_type')]
     text = [r for r in rows if not r.get('acc_type')]
     accuracy = sum(r['prediction'] == r['reference'] for r in acc) / len(acc) if acc else None
     language = language_score([r['prediction'] for r in text], [r['reference'] for r in text])
-    value = 0.5 * language + 0.5 * accuracy if accuracy is not None else language
-    return dict(score=value, language=language, accuracy=accuracy, n_acc=len(acc), n_language=len(text))
+    reward = 0.5 * language + 0.5 * accuracy if accuracy is not None else language
+    cost = float(penalty) * float(sum(ratios))
+    return dict(score=reward - cost, reward=reward, penalty=cost, language=language, accuracy=accuracy,
+                n_acc=len(acc), n_language=len(text))
 
 
 def run(root, model, tokenizer, cache, rank, *, update, check):
@@ -117,7 +128,10 @@ def run(root, model, tokenizer, cache, rank, *, update, check):
 
     def objective(trial):
         ratios = [trial.suggest_float(f'view_{i + 1}', low, high) for i in range(6)]
-        counts = view_counts(ratios, run_info['budget'])
+        if run_info.get('retention') is not None:  # not normalised; penalty on sum(alpha)
+            counts = search_counts(ratios, run_info['retention'])
+        else:  # older runs: ratios normalised to a fixed budget
+            counts = view_counts(ratios, run_info['budget'])
         plan = make_plan(run_info['layer'], counts)
         outputs = []
         for start in range(0, len(rows), batch_size):
@@ -127,9 +141,9 @@ def run(root, model, tokenizer, cache, rank, *, update, check):
             outputs.extend(dict(prediction=x['prediction'], reference=r['answer'], acc_type=r.get('acc_type'))
                            for x, r in zip(result, batch))
             update(stage=f'trial {trial.number}', detail=f'{start + len(batch)}/{len(rows)} samples')
-        value = score(outputs)
+        value = score(outputs, ratios, run_info.get('penalty', 0.0))
         trial.set_user_attr('counts', counts)
-        for key in ('language', 'accuracy', 'n_acc', 'n_language'):
+        for key in ('reward', 'penalty', 'language', 'accuracy', 'n_acc', 'n_language'):
             trial.set_user_attr(key, value[key])
         return value['score']
 
@@ -153,7 +167,14 @@ def write_best(root):
     best = max(complete, key=lambda t: t.value)
     ratios = [best.params[f'view_{i + 1}'] for i in range(6)]
     uniform = next((t for t in complete if len({round(v, 12) for v in t.params.values()}) == 1), None)
-    value = dict(schema='prune2drive-tpe-best-v1', layer=exp['layer'], budget=exp['budget'], split=exp['split'],
+    if exp.get('retention') is not None:
+        schema = 'prune2drive-tpe-best-v2'
+        extra = dict(retention=exp['retention'], penalty=exp['penalty'], rows=exp['rows'], sum_ratios=sum(ratios),
+                     search_tokens=sum(best.user_attrs['counts']), reward=best.user_attrs.get('reward'),
+                     note='raw ratios; the benchmark normalises them to its fixed budget')
+    else:
+        schema, extra = 'prune2drive-tpe-best-v1', {}
+    value = dict(schema=schema, layer=exp['layer'], budget=exp.get('budget'), split=exp['split'], **extra,
                  search_space=exp['search_space'], ratios=ratios, counts=best.user_attrs['counts'],
                  uniform_score=uniform.value if uniform else None,
                  score=best.value, trial=best.number, completed_trials=len(complete),
@@ -161,6 +182,7 @@ def write_best(root):
                  cameras=['Front', 'Front-Left', 'Front-Right', 'Back', 'Back-Left', 'Back-Right'])
     atomic_json(root / 'best.json', value)
     trials = [dict(number=t.number, score=t.value, counts=t.user_attrs.get('counts'), **t.params,
+                   reward=t.user_attrs.get('reward'), penalty=t.user_attrs.get('penalty'),
                    language=t.user_attrs.get('language'), accuracy=t.user_attrs.get('accuracy')) for t in complete]
     atomic_json(root / 'trials.json', trials)
     return value

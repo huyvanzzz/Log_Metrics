@@ -51,24 +51,27 @@ Nguồn: [arXiv 2508.13305](https://arxiv.org/abs/2508.13305) (kể cả phụ l
 - **Ngân sách theo cách paper báo cáo** ("Retain 72 tokens per image"): `total_tokens=153` / `76` là số token giữ
   từ layer 1 trở đi, cộng cả 6 camera. Số token từng camera tỉ lệ với `ratios`, tổng đúng bằng ngân sách
   (code gốc dùng `int(729·r)`, tổng lệch vài token).
-- `ratios='tpe:<best.json>'` phải được tìm cho **cùng ngân sách và cùng layer**, nếu không sẽ báo lỗi.
+- `ratios='tpe:<best.json>'`: `best.json` v2 (cài từ 2026-12-24) giữ tỉ lệ thô của **một** lần tìm, được chuẩn
+  hóa về ngân sách của từng config (153 và 76 dùng chung). `best.json` v1 cũ phải cùng ngân sách; cả hai phải cùng layer.
 
-**Tìm tỉ lệ từng camera** (notebook TPE, mỗi ngân sách một lần), theo Sec. 3.2 và Bảng 8 phụ lục:
+**Tìm tỉ lệ từng camera** (notebook TPE, **một lần tìm** cho mọi ngân sách). Chi tiết và cách kiểm tra:
+[`docs/setup/prune2drive.md`](setup/prune2drive.md).
 
 | | Paper (Bảng 8) | Code `run_drive_nni.py` / `drive_nni.py` | Dùng ở đây |
 |---|---|---|---|
-| Dữ liệu | 500 mẫu ngẫu nhiên từ **train** | `test_llama.json[500:1000]` | 500 câu train (seed 2026) |
+| Dữ liệu | 500 mẫu ngẫu nhiên từ **train** | `test_llama.json[500:1000]` | câu `train-500` … `train-999` (thứ tự file) |
 | Số vòng | 100 | 1000 | 100 |
 | Khoảng tỉ lệ | [0.01, 1] | [0.1, 1] | [0.01, 1] |
 | Khởi đầu | 0.9 | — | trial đầu: mọi camera 0.9, tức chia đều |
-| Phạt | λ = 0.05 | 0.03 | bỏ (ngân sách cố định nên hạng phạt không đổi số token) |
+| Phạt | λ = 0.05 | 0.03 | 0.05 · Σα |
+| Số token lúc tìm | — | `int(729·α·0.1·6)` (`llava_arch.py`, đoạn bị tắt) | `int(256·α·0.1·6)`, không chuẩn hóa |
 | Tầng cắt khi tìm | — | 3 (`fastv_k=3` trong `drive_nni.py`; `inference.py` dùng 1) | 1, giống lúc suy luận |
-| Chạy trial | — | tuần tự (`trial_concurrency = 1`), NNI | tuần tự, 1 worker, Optuna; 153 và 76 chạy cùng lúc trên 2 GPU |
-| Reward | độ tương đồng ngôn ngữ, scale 0.5 | 0.5·language + 0.5·accuracy | 0.5·language + 0.5·ACC |
+| Chạy trial | — | tuần tự (`trial_concurrency = 1`), NNI | tuần tự, 1 worker, Optuna |
+| Reward | độ tương đồng ngôn ngữ, scale 0.5 | 0.5·language + 0.5·accuracy (câu đáp án 1 chữ cái) | 0.5·language + 0.5·ACC (câu yes/no) |
 
 - language = BLEU1-4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB), tính trên các câu không thuộc nhóm ACC, như code gốc.
-- ACC = khớp chính xác trên các câu nhãn đóng theo quy tắc của `drivevqa_eval` (áp lên toàn bộ split train).
-  Accuracy gốc chỉ đếm đáp án trắc nghiệm một chữ cái, mà tập DriveLM này không có.
+- ACC = khớp chính xác trên các câu **yes/no** theo quy tắc của `drivevqa_eval` (áp lên toàn bộ split train).
+  Accuracy gốc chỉ đếm đáp án một chữ cái (câu A/B/C/D), mà bộ dữ liệu này không có.
 - TPE dùng Optuna (code gốc dùng NNI; cùng thuật toán TPE, chi tiết cài đặt khác). `best.json` ghi thêm điểm của
   trial chia đều (`uniform_score`) để so.
 - Khoảng cách T-FPS tính bằng dtype của hidden state (FP16 trên GPU), giống code gốc.
