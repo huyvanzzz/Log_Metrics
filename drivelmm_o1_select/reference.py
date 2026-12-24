@@ -1,4 +1,5 @@
-"""Last-prompt-token attention of the reference question, once per frame, measured exactly like the base run's export
+"""Last-prompt-token attention of every question (`extract_questions`) and of the reference question, once per frame
+(`extract`), both measured exactly like the base run's export
 (drivelmm_o1.runner.Engine.generate with the attention capture). The prompt keeps the instruction prefix; only the
 question text is replaced."""
 import json
@@ -6,6 +7,7 @@ import os
 from pathlib import Path
 
 import numpy as np
+import torch
 
 from drivelmm_o1.data import frames_of
 from drivelmm_o1.files import read_json, write_json
@@ -38,6 +40,54 @@ def check_order(samples, attn_dir):
     meta = read_json(Path(attn_dir) / 'run.json')
     if meta.get('ids_sha256') != ids_digest([s['id'] for s in samples]):
         raise ValueError(f'{attn_dir}: run.json belongs to another question set or order')
+
+
+def extract_questions(engine, source, samples, out_dir, batch_size=4, log=print, max_batches=None, save_every=20):
+    """`attn_last.npy` [rows, layers, visual] fp32 in the order of `samples` + `run.json`, the files `select` reads.
+    Longest prompts first, as in the base run. Resumes from attn_last.partial.npy; the final names appear only when every row
+    is measured (returns None before that)."""
+    if engine.capture is None:
+        raise ValueError('the engine needs an attention capture')
+    out_dir = Path(out_dir)
+    path, meta = out_dir / 'attn_last.npy', out_dir / 'run.json'
+    partial, progress = out_dir / 'attn_last.partial.npy', out_dir / 'progress.json'
+    digest, shape = ids_digest([s['id'] for s in samples]), (len(samples), engine.layers, engine.image_tokens)
+    if path.exists() and meta.exists():
+        check_order(samples, out_dir)
+        log(f'question attention: reusing {path}')
+        return load_attention(path, layers=engine.layers, visual=engine.image_tokens)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    done = set()
+    if partial.exists() and progress.exists():
+        old = read_json(progress)
+        if old['ids_sha256'] != digest:
+            raise ValueError(f'{partial} belongs to another question set or order')
+        done = set(old['done'])
+    array = np.lib.format.open_memmap(partial, mode='r+' if done else 'w+', dtype=np.float32, shape=shape)
+    pending = [(row, entry) for row, entry in enumerate(engine.encode_all(samples)) if row not in done]
+    if batch_size > 1:
+        pending.sort(key=lambda item: -len(item[1]['ids']))
+    batches = [pending[i:i + batch_size] for i in range(0, len(pending), batch_size)][:max_batches]
+    log(f'question attention: {len(done)}/{len(samples)} done')
+    for index, batch in enumerate(batches, 1):
+        entries = [entry for _, entry in batch]
+        results = engine.generate(entries, source.visual(entries), max_new_tokens=1, min_new_tokens=1)
+        for (row, _), result in zip(batch, results):
+            array[row] = result['attn_last']
+            done.add(row)
+        if index % save_every == 0 or index == len(batches):
+            array.flush()
+            write_json(progress, dict(ids_sha256=digest, done=sorted(done)))
+            log(f'question attention {len(done)}/{len(samples)}')
+    del array
+    if len(done) < len(samples):
+        return None
+    load_attention(partial, layers=engine.layers, visual=engine.image_tokens)      # finite, no empty row
+    os.replace(partial, path)
+    write_json(meta, dict(ids_sha256=digest, rows=len(samples), batch_size=batch_size, torch=torch.__version__,
+                          gpu=torch.cuda.get_device_name(engine.device) if torch.cuda.is_available() else None))
+    progress.unlink()
+    return load_attention(path, layers=engine.layers, visual=engine.image_tokens)
 
 
 def check_against_saved(engine, source, samples, attn_dir, count=8, batch_size=4, min_cosine=0.99, layers=LAYERS, visual=VISUAL):

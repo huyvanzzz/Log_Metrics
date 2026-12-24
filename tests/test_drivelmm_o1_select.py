@@ -343,3 +343,32 @@ def test_check_against_saved_fails_on_a_different_export(tiny_model, tokenizer, 
     np.save(attn / 'attn_last.npy', random_attention(n=len(samples), layers=3))
     with pytest.raises(ValueError, match='cosine'):
         reference.check_against_saved(engine, source, samples, attn, count=3, layers=3, visual=24)
+
+
+def test_question_attention_equals_the_base_export_and_resumes(tiny_model, tokenizer, tmp_path):
+    from drivelmm_o1.monitor import ResourceMonitor
+    from drivelmm_o1.runner import Engine, run
+    from drivelmm_o1_select import reference
+    model, capture = tiny_model
+    _, source, samples = run_setup(tiny_model, tokenizer, tmp_path)
+    engine = Engine(model, tokenizer, capture=capture, device='cpu', max_new_tokens=2)
+    monitor = ResourceMonitor([tmp_path]).start()
+    try:
+        run(engine, source, samples, tmp_path / 'base', 2, monitor, log=quiet)      # the export of the base run
+    finally:
+        monitor.stop()
+    expected = np.load(tmp_path / 'base' / 'attn_last.npy')
+    out = tmp_path / 'attn'
+    assert reference.extract_questions(engine, source, samples, out, batch_size=2, log=quiet, max_batches=1) is None
+    assert not (out / 'attn_last.npy').exists() and not (out / 'run.json').exists()  # unfinished: nothing a reader could use
+    calls, original = [], engine.generate
+    engine.generate = lambda batch, *a, **k: (calls.append(len(batch)), original(batch, *a, **k))[1]
+    array = reference.extract_questions(engine, source, samples, out, batch_size=2, log=quiet)
+    assert sum(calls) == len(samples) - 2                                            # the first batch was not run again
+    np.testing.assert_array_equal(array, expected)                                   # same batches, same numbers, same row order
+    reference.check_order(samples, out)
+    calls.clear()
+    np.testing.assert_array_equal(reference.extract_questions(engine, source, samples, out, batch_size=2, log=quiet), expected)
+    assert not calls and sorted(p.name for p in out.iterdir()) == ['attn_last.npy', 'run.json']
+    with pytest.raises(ValueError, match='order'):
+        reference.extract_questions(engine, source, samples[::-1], out, batch_size=2, log=quiet)

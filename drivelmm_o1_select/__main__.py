@@ -1,12 +1,15 @@
 """Sum32 / MAP-QCTS / Prune2Drive quality runs on DriveLMM-o1.
 
-  reference --checkpoint-dir CK --cache-dir CACHE --attn ATTN_DIR --out SEL_DIR
-      -> SEL_DIR/{ref_attention.npy, ref_meta.json, check.json}   (qcts only)
+  attention --checkpoint-dir CK --cache-dir CACHE --out ATTN_DIR
+      -> ATTN_DIR/{attn_last.npy, run.json}                       (every question, resumable)
+  reference --checkpoint-dir CK --cache-dir CACHE --out SEL_DIR [--attn ATTN_DIR]
+      -> SEL_DIR/{ref_attention.npy, ref_meta.json}               (qcts only; --attn: first compare 8 questions with an export
+                                                                   made on another machine -> check.json)
   select    --config {sum32_76,qcts_76} --attn ATTN_DIR --out SEL_DIR
       -> SEL_DIR/<config>.npz, <config>_stats.json                (CPU)
   generate  --config NAME --checkpoint-dir CK --cache-dir CACHE --out OUT [--selection SEL_DIR] [--limit N]
       -> OUT/NAME/{run.json, predictions.jsonl, stages.jsonl, resources.json, merge.json}   (resumable)
-ATTN_DIR holds attn_last.npy and run.json of the base run. ACC: python -m drivelmm_o1_prune acc --run-dir OUT/NAME
+ATTN_DIR holds attn_last.npy and run.json, of `attention` or of the base run. ACC: python -m drivelmm_o1_prune acc --run-dir OUT/NAME
 """
 import argparse
 from pathlib import Path
@@ -37,15 +40,26 @@ def _engine(args, capture):
     return engine, source
 
 
+def cmd_attention(args):
+    from drivelmm_o1.data import load_samples
+    from drivelmm_o1.model import capture_for
+    from .reference import extract_questions
+    samples = load_samples()
+    engine, source = _engine(args, capture_for(args.checkpoint_dir))
+    array = extract_questions(engine, source, samples, args.out, batch_size=args.batch_size)
+    print(f'question attention: {array.shape} -> {Path(args.out) / "attn_last.npy"}')
+
+
 def cmd_reference(args):
     from drivelmm_o1.data import load_samples
     from drivelmm_o1.model import capture_for
     from .reference import check_against_saved, extract
     samples = load_samples()
     engine, source = _engine(args, capture_for(args.checkpoint_dir))
-    report = check_against_saved(engine, source, samples, args.attn, batch_size=args.batch_size)
-    print(f'check against the saved export: min cosine {report["min_cosine"]:.6f}, max abs diff {report["max_abs_diff"]:.2e}')
-    write_json(Path(args.out) / 'check.json', report)
+    if args.attn:
+        report = check_against_saved(engine, source, samples, args.attn, batch_size=args.batch_size)
+        print(f'check against the saved export: min cosine {report["min_cosine"]:.6f}, max abs diff {report["max_abs_diff"]:.2e}')
+        write_json(Path(args.out) / 'check.json', report)
     array = extract(engine, source, samples, args.out, batch_size=args.batch_size)
     print(f'reference attention: {array.shape}')
 
@@ -90,14 +104,14 @@ def cmd_generate(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='drivelmm_o1_select', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name, func in (('reference', cmd_reference), ('select', cmd_select), ('generate', cmd_generate)):
+    for name, func in (('attention', cmd_attention), ('reference', cmd_reference), ('select', cmd_select), ('generate', cmd_generate)):
         p = sub.add_parser(name)
         p.set_defaults(func=func)
         p.add_argument('--out', required=True)
-        if name != 'reference':
+        if name in ('select', 'generate'):
             p.add_argument('--config', required=True, choices=[c['name'] for c in config.CONFIGS])
-        if name != 'generate':
-            p.add_argument('--attn', required=True)
+        if name in ('reference', 'select'):
+            p.add_argument('--attn', required=name == 'select')
         if name != 'select':
             p.add_argument('--checkpoint-dir', required=True)
             p.add_argument('--cache-dir', required=True)

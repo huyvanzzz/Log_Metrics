@@ -10,10 +10,11 @@
 #   # 2. Full run (all 4,634 questions, 4 configs):
 #   submit ~/run_drivelmmo1_sel.sh --gpu-memory 22000
 #
-# Re-running resumes: every config continues where it stopped, and SEL_DIR keeps the reference attention and the
-# selections (delete it to compute them again).
-# Optional env overrides: CONFIGS, BATCH_SIZE (default 8), REF_BATCH_SIZE (default 4, reference pass), LIMIT, OUT_HOME, SEL_DIR, CONDA_BIN, REPO_URL, REPO_BRANCH,
-# CACHE_DATASET, ATTN_DATASET.
+# Re-running resumes: every config continues where it stopped, SEL_DIR keeps the reference attention and the
+# selections, ATTN_DIR the attention of the 4,634 questions measured on this GPU (attn_last.npy, ~0.9 GB). Delete them to
+# compute them again.
+# Optional env overrides: CONFIGS, BATCH_SIZE (default 8), REF_BATCH_SIZE (default 4, both attention passes), LIMIT, OUT_HOME, SEL_DIR, ATTN_DIR, CONDA_BIN, REPO_URL, REPO_BRANCH,
+# CACHE_DATASET.
 set -euo pipefail
 
 CONDA_BIN="${CONDA_BIN:-/home/uet/miniconda3/envs/rg-lora/bin}"
@@ -22,15 +23,15 @@ export PATH="$CONDA_BIN:$PATH"
 REPO_URL="${REPO_URL:-https://github.com/huyvanzzz/Log_Metrics.git}"
 REPO_BRANCH="${REPO_BRANCH:-drivelmm-o1}"
 CACHE_DATASET="${CACHE_DATASET:-huyhuy12334/cache-drivelmmo1-test}"
-ATTN_DATASET="${ATTN_DATASET:-huyhuy12334/drivelmmo1-test}"
 CONFIGS="${CONFIGS:-sum32_76 qcts_76 prune2drive_153 prune2drive_76}"
 BATCH_SIZE="${BATCH_SIZE:-8}"
-# The reference pass runs the unpruned model with the attention capture; 4 is the batch size of the base run's export.
+# Both attention passes run the unpruned model with the attention capture; 4 is the batch size of the base run.
 REF_BATCH_SIZE="${REF_BATCH_SIZE:-4}"
 LIMIT="${LIMIT:-}"
 # A smoke run gets its own folder: a result folder cannot be continued with another number of questions.
 OUT_HOME="${OUT_HOME:-$HOME/my_drivelmmo1/outputs_quality${LIMIT:+_smoke$LIMIT}}"
 SEL_DIR="${SEL_DIR:-$HOME/my_drivelmmo1/selection}"
+ATTN_DIR="${ATTN_DIR:-$HOME/my_drivelmmo1/attention_4090}"
 
 KNOWN=" sum32_76 qcts_76 prune2drive_153 prune2drive_76 "
 for cfg in $CONFIGS; do
@@ -53,7 +54,7 @@ done
 WORK_TMP="/tmp/uet_drivelmmo1_sel_$$"
 trap 'rm -rf "$WORK_TMP"' EXIT
 
-mkdir -p "$WORK_TMP/data/attn" "$WORK_TMP/hf_cache" "$WORK_TMP/pycompat" "$WORK_TMP/ckpt" "$OUT_HOME" "$SEL_DIR"
+mkdir -p "$WORK_TMP/data" "$WORK_TMP/hf_cache" "$WORK_TMP/pycompat" "$WORK_TMP/ckpt" "$OUT_HOME" "$SEL_DIR"
 export HF_HOME="$WORK_TMP/hf_cache"
 
 disk() { echo "--- free disk ($1) ---"; df -h "$WORK_TMP" "$OUT_HOME" || true; }
@@ -76,23 +77,11 @@ export PYTHONPATH="$WORK_TMP/pycompat:${PYTHONPATH:-}"
 export PYTHONUNBUFFERED=1
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 
-echo "=== 1. Clone repo, download attention, Part A cache and 8B checkpoint into $WORK_TMP ==="
+echo "=== 1. Clone repo, download Part A cache and 8B checkpoint into $WORK_TMP ==="
 git clone --depth 1 -b "$REPO_BRANCH" "$REPO_URL" "$WORK_TMP/repo"
 if [ ! -f "$WORK_TMP/repo/drivelmm_o1_select/__main__.py" ]; then
     echo "branch $REPO_BRANCH has no drivelmm_o1_select/ (was it pushed?)" >&2
     exit 2
-fi
-
-# The attention export of the base run, file by file (first: fails fast and is the smallest download).
-if [ -n "$TO_SELECT" ]; then
-    for f in run.json attn_last.npy; do
-        curl -fL -sS -o "$WORK_TMP/data/attn/$f" "https://www.kaggle.com/api/v1/datasets/download/$ATTN_DATASET/$f"
-    done
-    if [ "$(head -c 6 "$WORK_TMP/data/attn/attn_last.npy" | tail -c 5)" != "NUMPY" ]; then
-        echo "attn_last.npy from $ATTN_DATASET is not an .npy file" >&2
-        exit 2
-    fi
-    disk "after attention"
 fi
 
 curl -fL -sS -o "$WORK_TMP/data/cache.zip" "https://www.kaggle.com/api/v1/datasets/download/$CACHE_DATASET"
@@ -127,14 +116,18 @@ disk "after checkpoint"
 
 if [ -n "$TO_SELECT" ]; then
     echo "=== 2. Token selection ($TO_SELECT ) ==="
+    if [ ! -f "$ATTN_DIR/run.json" ]; then          # written last, once every question is measured
+        python -m drivelmm_o1_select attention --checkpoint-dir "$WORK_TMP/ckpt" --cache-dir "$CACHE_DIR" \
+            --out "$ATTN_DIR" --batch-size "$REF_BATCH_SIZE" --device cuda:0
+        disk "after question attention"
+    fi
     if [ "$NEED_REFERENCE" = "1" ]; then
         python -m drivelmm_o1_select reference --checkpoint-dir "$WORK_TMP/ckpt" --cache-dir "$CACHE_DIR" \
-            --attn "$WORK_TMP/data/attn" --out "$SEL_DIR" --batch-size "$REF_BATCH_SIZE" --device cuda:0
+            --out "$SEL_DIR" --batch-size "$REF_BATCH_SIZE" --device cuda:0
     fi
     for cfg in $TO_SELECT; do
-        python -m drivelmm_o1_select select --config "$cfg" --attn "$WORK_TMP/data/attn" --out "$SEL_DIR"
+        python -m drivelmm_o1_select select --config "$cfg" --attn "$ATTN_DIR" --out "$SEL_DIR"
     done
-    rm -rf "$WORK_TMP/data/attn"
 fi
 
 echo "=== 3. Generate predictions & compute offline MCQ ACC ($CONFIGS) ==="
@@ -147,7 +140,6 @@ for cfg in $CONFIGS; do
     if [[ "$cfg" == sum32_76 || "$cfg" == qcts_76 ]]; then
         gen_args+=(--selection "$SEL_DIR")
         cp -f "$SEL_DIR/$cfg.npz" "$SEL_DIR/${cfg}_stats.json" "$OUT_HOME/$cfg/"
-        if [ "$cfg" = qcts_76 ] && [ -f "$SEL_DIR/check.json" ]; then cp -f "$SEL_DIR/check.json" "$OUT_HOME/$cfg/"; fi
     fi
     if [ -n "$LIMIT" ]; then
         gen_args+=(--limit "$LIMIT")

@@ -145,11 +145,12 @@ The per-camera ratios are `[0.06, 0.22, 0.10, 0.06, 0.10, 0.04]`, a commented li
 [issue #3](https://github.com/MinhaoXiong/Prune2Drive/issues/3), scaled to the budget (no TPE search). The first T-FPS token is random, seeded by (0, question row, camera).
 Kept tokens keep their original positions; bf16, greedy, batch 8 (reference pass: 4), at most 2000 new tokens.
 
-Commands: `python -m drivelmm_o1_select {reference,select,generate}` (see `--help`); ACC: `python -m drivelmm_o1_prune acc --run-dir OUT/<config>`.
-`select` reads the base run's `attn_last.npy` + `run.json`; `reference` first re-measures 8 questions and stops if they differ from that export (cosine < 0.99).
+Commands: `python -m drivelmm_o1_select {attention,reference,select,generate}` (see `--help`); ACC: `python -m drivelmm_o1_prune acc --run-dir OUT/<config>`.
+`attention` measures `attn_last.npy` + `run.json` for all questions, so that `select` compares questions and reference measured on the same GPU. With an export of another machine, pass it to
+`reference --attn`: 8 questions are measured again and the run stops if they differ (cosine < 0.99).
 
 RTX 4090, one command (after pushing this branch): `scripts/rtx_4090/submit_select_quality.sh` (the usage lines are at its top). Run `LIMIT=10` first.
-Results: `~/my_drivelmmo1/outputs_quality/<config>/`; reference attention and selections: `~/my_drivelmmo1/selection/`.
+Results: `~/my_drivelmmo1/outputs_quality/<config>/`; reference attention and selections: `~/my_drivelmmo1/selection/`; question attention: `~/my_drivelmmo1/attention_4090/`.
 
 Latency (efficiency benchmark, Prune2Drive 153 only): `scripts/rtx_4090/submit_efficiency_p2d.sh`, results in `~/my_drivelmmo1/outputs_eff_p2d/`.
 `Sel. (ms)` covers T-FPS (all six cameras at once) and the compaction.
