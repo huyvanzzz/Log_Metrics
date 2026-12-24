@@ -12,7 +12,7 @@
 #
 # Re-running resumes: every config continues where it stopped, and SEL_DIR keeps the reference attention and the
 # selections (delete it to compute them again).
-# Optional env overrides: CONFIGS, BATCH_SIZE (default 4), LIMIT, OUT_HOME, SEL_DIR, CONDA_BIN, REPO_URL, REPO_BRANCH,
+# Optional env overrides: CONFIGS, BATCH_SIZE (default 8), LIMIT, OUT_HOME, SEL_DIR, CONDA_BIN, REPO_URL, REPO_BRANCH,
 # CACHE_DATASET, ATTN_DATASET.
 set -euo pipefail
 
@@ -24,7 +24,7 @@ REPO_BRANCH="${REPO_BRANCH:-drivelmm-o1}"
 CACHE_DATASET="${CACHE_DATASET:-huyhuy12334/cache-drivelmmo1-test}"
 ATTN_DATASET="${ATTN_DATASET:-huyhuy12334/drivelmmo1-test}"
 CONFIGS="${CONFIGS:-sum32_76 qcts_76 prune2drive_153 prune2drive_76}"
-BATCH_SIZE="${BATCH_SIZE:-4}"
+BATCH_SIZE="${BATCH_SIZE:-8}"
 LIMIT="${LIMIT:-}"
 # A smoke run gets its own folder: a result folder cannot be continued with another number of questions.
 OUT_HOME="${OUT_HOME:-$HOME/my_drivelmmo1/outputs_quality${LIMIT:+_smoke$LIMIT}}"

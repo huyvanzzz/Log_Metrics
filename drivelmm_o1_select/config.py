@@ -3,8 +3,9 @@
 family 'scores': the visual tokens are chosen offline from the attention of the full model and removed before layer 0.
 family 'tfps'  : Prune2Drive; layer 0 sees every token, T-FPS per camera on the hidden states entering layer 1.
 """
-from drivelmm_o1_prune.config import BATCH_SIZE, DTYPE, GENERATION, LAYERS, NUM_VIEWS, VISUAL
+from drivelmm_o1_prune.config import DTYPE, GENERATION, LAYERS, NUM_VIEWS, VISUAL
 
+BATCH_SIZE = 8
 TOKENS_PER_VIEW = VISUAL // NUM_VIEWS
 REFERENCE_QUESTION = 'What is shown in these images?'
 SEED = 0

@@ -143,7 +143,7 @@ Every stage writes disk-used peak / growth, RSS and system-RAM peak, torch VRAM 
 
 The per-camera ratios are `[0.06, 0.22, 0.10, 0.06, 0.10, 0.04]`, a commented line of the DriveLMM-o1 modeling file the Prune2Drive author attached to
 [issue #3](https://github.com/MinhaoXiong/Prune2Drive/issues/3), scaled to the budget (no TPE search). The first T-FPS token is random, seeded by (0, question row, camera).
-Kept tokens keep their original positions; bf16, greedy, batch 4, at most 2000 new tokens.
+Kept tokens keep their original positions; bf16, greedy, batch 8, at most 2000 new tokens.
 
 Commands: `python -m drivelmm_o1_select {reference,select,generate}` (see `--help`); ACC: `python -m drivelmm_o1_prune acc --run-dir OUT/<config>`.
 `select` reads the base run's `attn_last.npy` + `run.json`; `reference` first re-measures 8 questions and stops if they differ from that export (cosine < 0.99).
