@@ -12,7 +12,7 @@
 #
 # Re-running resumes: every config continues where it stopped, and SEL_DIR keeps the reference attention and the
 # selections (delete it to compute them again).
-# Optional env overrides: CONFIGS, BATCH_SIZE (default 8), LIMIT, OUT_HOME, SEL_DIR, CONDA_BIN, REPO_URL, REPO_BRANCH,
+# Optional env overrides: CONFIGS, BATCH_SIZE (default 8), REF_BATCH_SIZE (default 4, reference pass), LIMIT, OUT_HOME, SEL_DIR, CONDA_BIN, REPO_URL, REPO_BRANCH,
 # CACHE_DATASET, ATTN_DATASET.
 set -euo pipefail
 
@@ -25,6 +25,8 @@ CACHE_DATASET="${CACHE_DATASET:-huyhuy12334/cache-drivelmmo1-test}"
 ATTN_DATASET="${ATTN_DATASET:-huyhuy12334/drivelmmo1-test}"
 CONFIGS="${CONFIGS:-sum32_76 qcts_76 prune2drive_153 prune2drive_76}"
 BATCH_SIZE="${BATCH_SIZE:-8}"
+# The reference pass runs the unpruned model with the attention capture; 4 is the batch size of the base run's export.
+REF_BATCH_SIZE="${REF_BATCH_SIZE:-4}"
 LIMIT="${LIMIT:-}"
 # A smoke run gets its own folder: a result folder cannot be continued with another number of questions.
 OUT_HOME="${OUT_HOME:-$HOME/my_drivelmmo1/outputs_quality${LIMIT:+_smoke$LIMIT}}"
@@ -113,6 +115,7 @@ disk "after checkpoint"
     echo "time:       $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "configs:    $CONFIGS"
     echo "batch_size: $BATCH_SIZE"
+    echo "ref_batch:  $REF_BATCH_SIZE"
     echo "limit:      ${LIMIT:-full}"
     echo "branch:     $REPO_BRANCH ($(git -C "$WORK_TMP/repo" rev-parse HEAD 2>/dev/null || echo unknown))"
     echo "--- nvidia-smi ---"
@@ -126,7 +129,7 @@ if [ -n "$TO_SELECT" ]; then
     echo "=== 2. Token selection ($TO_SELECT ) ==="
     if [ "$NEED_REFERENCE" = "1" ]; then
         python -m drivelmm_o1_select reference --checkpoint-dir "$WORK_TMP/ckpt" --cache-dir "$CACHE_DIR" \
-            --attn "$WORK_TMP/data/attn" --out "$SEL_DIR" --batch-size "$BATCH_SIZE" --device cuda:0
+            --attn "$WORK_TMP/data/attn" --out "$SEL_DIR" --batch-size "$REF_BATCH_SIZE" --device cuda:0
     fi
     for cfg in $TO_SELECT; do
         python -m drivelmm_o1_select select --config "$cfg" --attn "$WORK_TMP/data/attn" --out "$SEL_DIR"
