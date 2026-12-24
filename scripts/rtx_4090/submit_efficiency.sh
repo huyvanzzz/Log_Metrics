@@ -20,10 +20,22 @@ OUT_HOME="${OUT_HOME:-$HOME/my_drivelmmo1/outputs_eff}"
 EXTRA_ARGS="${EXTRA_ARGS:-}"
 
 WORK_TMP="/tmp/uet_drivelmmo1_$$"
-trap 'rm -rf "$WORK_TMP"' EXIT
+log_disk() {
+    echo "--- [DISK $1] $(df -h /tmp | awk 'NR==2{print "tmp_avail="$4" ("$5")"}') | $(df -h "$HOME" | awk 'NR==2{print "home_avail="$4" ("$5")"}') ---"
+    du -sh "$WORK_TMP"/* 2>/dev/null || true
+}
+on_exit() {
+    rc=$?
+    echo "=== [EXIT rc=$rc] disk snapshot before cleanup ==="
+    df -h /tmp "$HOME" 2>/dev/null || true
+    du -sh "$WORK_TMP" "$WORK_TMP"/* 2>/dev/null || true
+    rm -rf "$WORK_TMP"
+}
+trap on_exit EXIT
 
 mkdir -p "$WORK_TMP/data" "$WORK_TMP/hf_cache" "$WORK_TMP/outputs" "$WORK_TMP/pycompat" "$WORK_TMP/ckpt" "$OUT_HOME"
 export HF_HOME="$WORK_TMP/hf_cache"
+log_disk "start"
 
 # Python 3.10 polyfill for hashlib.file_digest + repo-pinned packages in /tmp only (never installed into rg-lora).
 # peft and einops: imported by the checkpoint's vendored model code (drivelmm_o1/remote).
@@ -55,9 +67,11 @@ while IFS= read -r manifest; do
     if [ -f "$(dirname "$manifest")/features.f16" ]; then CACHE_DIR="$(dirname "$manifest")"; break; fi
 done < <(find "$WORK_TMP/data/cache" -name manifest.json)
 if [ -z "$CACHE_DIR" ]; then echo "no manifest.json + features.f16 in the cache download" >&2; exit 2; fi
+log_disk "after_cache"
 
 cd "$WORK_TMP/repo"
 python -c "from drivelmm_o1.sources import download_full; download_full('$WORK_TMP/ckpt')"
+log_disk "after_ckpt"
 
 echo "=== 2. Run the efficiency benchmark ($CONFIGS) ==="
 OUTPUT_DIR="$WORK_TMP/outputs"

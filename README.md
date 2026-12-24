@@ -131,3 +131,22 @@ Every stage writes disk-used peak / growth, RSS and system-RAM peak, torch VRAM 
 - A row of zeros (an unfinished run), NaN, a negative value or image attention above 1 stops the run with a count; nothing is written.
 - Kaggle: `notebooks/attention_report_kaggle.ipynb` (built by `scripts/make_notebooks.py`): attach a dataset holding `attn_last.npy` / `attn_mean.npy`, turn Internet on (the code is cloned from the
   `drivelmm-o1` branch, which must be pushed), set `ATTN_FILE` to the one file to draw, run; download `/kaggle/working/attention_<name>.zip`. Change `ATTN_FILE` and run the last cells for the other file.
+
+## Sum32, MAP (QCTS) and Prune2Drive (`drivelmm_o1_select`)
+
+| Config | Visual tokens kept | Cut before layer | Token choice |
+|---|---|---|---|
+| `sum32_76` | 76 | 0 | attention of the last prompt token summed over the 32 layers; top 76 over the six cameras |
+| `qcts_76` | 76 | 0 | layer with the largest Jensen-Shannon divergence from the reference question "What is shown in these images?"; top 76 of that layer. Query = last token (MAP averages the question tokens), no diversification |
+| `prune2drive_153` | 153 | 1 | T-FPS per camera, 16/58/26/16/26/11 tokens (FL, F, FR, BR, B, BL) |
+| `prune2drive_76` | 76 | 1 | T-FPS per camera, 8/29/13/8/13/5 tokens |
+
+The per-camera ratios are `[0.06, 0.22, 0.10, 0.06, 0.10, 0.04]`, a commented line of the DriveLMM-o1 modeling file the Prune2Drive author attached to
+[issue #3](https://github.com/MinhaoXiong/Prune2Drive/issues/3), scaled to the budget (no TPE search). The first T-FPS token is random, seeded by (0, question row, camera).
+Kept tokens keep their original positions; bf16, greedy, batch 4, at most 2000 new tokens.
+
+Commands: `python -m drivelmm_o1_select {reference,select,generate}` (see `--help`); ACC: `python -m drivelmm_o1_prune acc --run-dir OUT/<config>`.
+`select` reads the base run's `attn_last.npy` + `run.json`; `reference` first re-measures 8 questions and stops if they differ from that export (cosine < 0.99).
+
+RTX 4090, one command (after pushing this branch): `scripts/rtx_4090/submit_select_quality.sh` (the usage lines are at its top). Run `LIMIT=10` first.
+Results: `~/my_drivelmmo1/outputs_quality/<config>/`; reference attention and selections: `~/my_drivelmmo1/selection/`.

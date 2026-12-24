@@ -1,0 +1,43 @@
+"""The four fixed configurations. All keep original positions and use the generation policy of the pruning baselines.
+
+family 'scores': the visual tokens are chosen offline from the attention of the full model and removed before layer 0.
+family 'tfps'  : Prune2Drive; layer 0 sees every token, T-FPS per camera on the hidden states entering layer 1.
+"""
+from drivelmm_o1_prune.config import BATCH_SIZE, DTYPE, GENERATION, LAYERS, NUM_VIEWS, VISUAL
+
+TOKENS_PER_VIEW = VISUAL // NUM_VIEWS
+REFERENCE_QUESTION = 'What is shown in these images?'
+SEED = 0
+# Per-camera retention ratios in the DriveLMM-o1 modeling file the Prune2Drive author attached to
+# github.com/MinhaoXiong/Prune2Drive issue #3 (commented line `FASTV_R = [...]`), camera order FL, F, FR, BR, B, BL.
+AUTHOR_RATIOS = (0.06, 0.22, 0.10, 0.06, 0.10, 0.04)
+
+
+def view_counts(total, ratios=AUTHOR_RATIOS, tokens_per_view=TOKENS_PER_VIEW):
+    """`total` tokens split in proportion to `ratios` (largest remainder; ties to the earlier camera)."""
+    exact = [total * r / sum(ratios) for r in ratios]
+    counts = [int(e) for e in exact]
+    for view in sorted(range(len(ratios)), key=lambda v: -(exact[v] - counts[v]))[:total - sum(counts)]:
+        counts[view] += 1
+    if not all(1 <= c <= tokens_per_view for c in counts):
+        raise ValueError(f'per-view counts {counts} are outside 1..{tokens_per_view}')
+    return counts
+
+
+def _scores(name, score):
+    return dict(name=name, family='scores', score=score, keep=76, before=0)
+
+
+def _tfps(keep):
+    return dict(name=f'prune2drive_{keep}', family='tfps', keep=keep, before=1, views=view_counts(keep),
+                ratios=list(AUTHOR_RATIOS), seed=SEED)
+
+
+CONFIGS = (_scores('sum32_76', 'sum32'), _scores('qcts_76', 'qcts'), _tfps(153), _tfps(76))
+
+
+def method_config(name):
+    for value in CONFIGS:
+        if value['name'] == name:
+            return value
+    raise ValueError(f'Unknown configuration {name!r}; choose from {[c["name"] for c in CONFIGS]}')
