@@ -140,47 +140,57 @@ def tpe():
     # Prune2Drive: view-adaptive ratio search (TPE)
 
     Branch `{BRANCH}`. Enable **Internet + T4 x2** (the search uses one GPU). Needs the **all-split** projected
-    cache. Paper Sec. 3.2 + Suppl. Table 8; official code `scripts/run_drive_nni.py`, `drive_nni.py`,
-    `llava_arch.py` (commit af5b0ec). Settings and where they come from:
+    cache (the frames of test_llama.json rows 500-1000 are DriveLM train frames). Paper Sec. 3.2 + Suppl. Table 8;
+    official code `scripts/run_drive_nni.py`, `drive_nni.py`, `llava_arch.py`. Settings and where they come from:
 
-    * rows `ROWS = (500, 1000)` of the training split in file order (official `data_all[500:1000]`),
-    * `TPE_TRIALS = 100`, each view ratio alpha ~ U[0.01, 1], first trial all 0.9 (paper Table 8),
+    * data: the official **`test_llama.json`** (Prune2Drive commit `91396f7`, later deleted; sha256-pinned). Upload
+      it as a Kaggle dataset and set `LLAMA_INPUT`. Rows `ROWS = (500, 1000)` in file order (official
+      `data_all[500:1000]`); question = text after the leading `<image>\\n` (official `question[8:]`),
+    * `TPE_TRIALS = 100`, each view ratio alpha ~ U[0.01, 1], first trial all 0.9 (paper Table 8; code: 1000, [0.1, 1]),
     * kept tokens of view v in a trial = int(256 * alpha_v * 0.1 * 6), **not normalised**, as the official code
       (`llava_arch.py`: `fastv_r = fused * 0.1 * 6`), so sum(alpha) sets the total and the penalty acts on it,
-    * score = 0.5 * language + 0.5 * ACC - `PENALTY` * sum(alpha), `PENALTY = 0.05` (paper Eq. 2 + Table 8);
-      ACC = exact match on the **yes/no** rows only (deviation: the paper has no ACC, the official code counts
-      single-letter answers, which this dataset lacks); language = BLEU1-4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB)
-      on all other rows,
-    * pruning before decoder layer 1 (official inference `fastv_k=1`).
+    * score = 0.5 * language + 0.5 * ACC - `PENALTY` * sum(alpha), `PENALTY = 0.05` (paper Eq. 2 + Table 8; code 0.03);
+      ACC = raw output == GT on rows whose GT is **one letter** (official `drive_nni.py`, 127 rows here);
+      language = BLEU1-4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB) on all other rows (yes/no included).
+      Deviation: pairs follow the GT row by row (the official code splits predictions and GTs separately),
+    * greedy decoding, max 1024 new tokens (official `drive_nni.py`),
+    * pruning before decoder layer 1 (official inference `fastv_k=1`; the search script used 3).
 
+    **Run order**: first `SMOKE = True` (1 trial, all ratios 0.9, separate OUTPUT), look at how the model answers
+    the one-letter rows in the last cell, decide, then `SMOKE = False` for the full search.
     `best.json` keeps the **raw** ratios found here. The benchmark notebook normalises them so the kept tokens
     equal 153 or 76 (one search for both budgets, as changing the official 0.1).
-    Trials run one after another in one worker (official `trial_concurrency = 1`).
+    Trials run one after another in one worker (official `trial_concurrency = 1`). Every trial's raw outputs are
+    saved in `trial_outputs/`.
     **Splitting over several Kaggle versions**: attach the previous version's output and set `PREVIOUS_OUTPUT` to
     the folder that contains `run.json` (e.g. `/kaggle/input/<this-notebook>/internvl_driving_pruners_tpe/search`);
     finished trials are kept. Keep the same commit and Kaggle environment between versions.
     '''
     codes = [header('internvl_driving_pruners_tpe'), INPUTS.format(cache='all-split, 4072 frames') + '''
+LLAMA_INPUT = ''          # official Prune2Drive test_llama.json (file, or a folder holding it)
+SMOKE = True              # True: 1 trial (all 0.9) in OUTPUT smoke/; False: full search in OUTPUT search/
 LAYER = 1                 # official fastv_k at inference
-ROWS = (500, 1000)        # official drive_nni.py: data_all[500:1000] (training split, file order)
+ROWS = (500, 1000)        # official drive_nni.py: data_all[500:1000] of test_llama.json (file order)
 PENALTY = 0.05            # paper Eq. 2 / Table 8: score - 0.05 * sum(alpha)
-TPE_TRIALS = 100          # paper: max iteration 100
+TPE_TRIALS = 1 if SMOKE else 100  # paper: max iteration 100
 SEARCH_SPACE = (0.01, 1.0)  # paper: ratio lower/upper bound
 INITIAL_RATIO = 0.9       # paper: initial pruning ratio (first trial, all views)
-SPLIT = 'train'
-SEED = 2026               # TPE sampler seed
+SEED = 2026               # TPE sampler seed (NNI in the official code has none)
 PREVIOUS_OUTPUT = ''      # earlier version's OUTPUT (contains run.json); '' = none
 ''', '''
+if not LLAMA_INPUT:
+    raise ValueError('Set LLAMA_INPUT to the official test_llama.json')
 from internvl_driving_pruners.runtime import prepare_tpe
 from internvl_driving_pruners.tpe import finished_trials
-ROOT, run = prepare_tpe(OUTPUT_ROOT / 'search', layer=LAYER, rows=ROWS, penalty=PENALTY,
-                        trials=TPE_TRIALS, search_space=SEARCH_SPACE, initial_ratio=INITIAL_RATIO, split=SPLIT,
-                        seed=SEED, batch_size=BATCH_SIZE, previous_output=PREVIOUS_OUTPUT, **COMMON)
+ROOT, run = prepare_tpe(OUTPUT_ROOT / ('smoke' if SMOKE else 'search'), layer=LAYER, rows=ROWS, penalty=PENALTY,
+                        trials=TPE_TRIALS, search_space=SEARCH_SPACE, initial_ratio=INITIAL_RATIO,
+                        llama_input=LLAMA_INPUT, seed=SEED, batch_size=BATCH_SIZE, previous_output=PREVIOUS_OUTPUT,
+                        **COMMON)
 from internvl_benchmark.store import read_jsonl
 inputs = read_jsonl(ROOT / 'inputs.jsonl')
 print(ROOT, run['fingerprint'], 'finished trials:', finished_trials(ROOT))
-print('rows', inputs[0]['sample_id'], '...', inputs[-1]['sample_id'], '| yes/no (ACC):',
-      sum(r['acc_type'] == 'yes_no' for r in inputs), '| language:', sum(r['acc_type'] is None for r in inputs))
+print('rows', inputs[0]['sample_id'], '...', inputs[-1]['sample_id'], '| one-letter GT (ACC):',
+      sum(r['acc_type'] == 'choice' for r in inputs), '| language:', sum(r['acc_type'] is None for r in inputs))
 ''', '''
 # One sequential worker on GPU 0; rerun to reconnect.
 from internvl_driving_pruners.runtime import launch_tpe
@@ -196,6 +206,17 @@ print('kept tokens in the search:', best['search_tokens'], '(sum of ratios', rou
 for total in (153, 76):
     print(total, 'tokens in the benchmark -> per view', view_counts(best['ratios'], total))
 print('Benchmark ratios: ' + repr('tpe:' + str(ROOT / 'best.json')))
+''', '''
+# How the model answers the one-letter (A/B/C/D) rows in the first trial.
+import collections
+first = read_jsonl(ROOT / 'trial_outputs' / 'trial_0000.jsonl')
+choice = [r for r in first if r['acc_type'] == 'choice']
+print('one-letter rows:', len(choice), '| raw output == GT:', sum(r['prediction'] == r['reference'] for r in choice),
+      '| output is one letter:', sum(len(r['prediction']) == 1 and r['prediction'].isalpha() for r in choice))
+print(collections.Counter(r['prediction'] for r in choice).most_common(15))
+question = {r['sample_id']: r['question'] for r in inputs}
+for r in choice[:10]:
+    print('-' * 80); print('Q:', question[r['sample_id']]); print('GT:', repr(r['reference']), '| output:', repr(r['prediction']))
 ''']
     return notebook(intro, codes)
 

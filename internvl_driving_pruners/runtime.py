@@ -328,12 +328,15 @@ def launch_direct(root, phase):
 def prepare_tpe(output, *, layer=1, rows=(500, 1000), penalty=0.05, trials=100,
                 search_space=(0.01, 1.0), initial_ratio=0.9, split='train', seed=2026, batch_size=8,
                 previous_output='', projected_cache_input='', merged_model_input='', adapter_repo='',
-                adapter_revision='main', base_input='', prepared_input='', source_identity=None):
+                adapter_revision='main', base_input='', prepared_input='', llama_input='', source_identity=None):
     """Prune2Drive view-ratio search (settings and sources: see tpe.py docstring).
 
-    `rows`: [start, end) of the split in file order (official drive_nni.py: data_all[500:1000]).
+    `llama_input`: the official test_llama.json (file or folder). Given -> the search data is that file, rows
+    [start, end) in file order (official drive_nni.py:72-74 data_all[500:1000]); ACC = exact match on rows whose
+    ground truth is one letter, language on all others (drive_nni.py:161-173); max_new_tokens = 1024
+    (drive_nni.py:147). Empty -> the older setup on the prepared `split` (ACC on yes/no rows, 512 tokens).
     Kept tokens per view in a trial = int(256 * alpha * 0.1 * 6), not normalised (official llava_arch.py fastv_r).
-    `penalty`: lambda of score = 0.5*language + 0.5*ACC(yes/no rows) - lambda*sum(alpha) (paper Table 8: 0.05)."""
+    `penalty`: lambda of score = 0.5*language + 0.5*ACC - lambda*sum(alpha) (paper Table 8: 0.05)."""
     if type(layer) is not int or not 0 <= layer < 24:
         raise ValueError('LAYER must be an integer decoder layer in [0, 24)')
     for value, name in ((trials, 'TPE_TRIALS'), (batch_size, 'BATCH_SIZE')):
@@ -354,22 +357,36 @@ def prepare_tpe(output, *, layer=1, rows=(500, 1000), penalty=0.05, trials=100,
         restore_previous(previous_output, root)
     artifact, cache = _common(root, merged_model_input, adapter_repo, adapter_revision, base_input,
                               projected_cache_input, need_all_splits=True)
-    from drivevqa_eval.build_key import assign_acc_types
     from .data import make_dataset, tokenize
-    dataset = make_dataset('drivelm', prepared_input)
-    pool = dataset.rows(split)
-    if end > len(pool):
-        raise ValueError(f'ROWS end {end} exceeds the {len(pool)} rows of the {split} split')
-    # yes/no rows by the drivevqa_eval template rule, applied to the whole split (templates and GT only).
-    types = assign_acc_types(pool)
-    chosen = [dict(r, acc_type='yes_no' if types[r['sample_id']] == 'yes_no' else None) for r in pool[start:end]]
-    rows_ = tokenize(chosen, artifact['path'], cache['index'], views=dataset.views)
+    from .tpe import is_official_choice
+    views = make_dataset('drivelm', prepared_input).views
+    if llama_input:
+        from .data import llama_file, llama_rows
+        pool, split = llama_rows(llama_input), 'test_llama'
+        if end > len(pool):
+            raise ValueError(f'ROWS end {end} exceeds the {len(pool)} rows of test_llama.json')
+        chosen = [dict(r, acc_type='choice' if is_official_choice(r['answer']) else None) for r in pool[start:end]]
+        data = dict(file='test_llama.json', sha256=digest(llama_file(llama_input)))
+        acc_rule, max_new_tokens = 'choice', 1024
+        acc_text = 'exact match (raw output == GT) on rows whose GT is one letter (drive_nni.py:161-173)'
+    else:
+        from drivevqa_eval.build_key import assign_acc_types
+        pool = make_dataset('drivelm', prepared_input).rows(split)
+        if end > len(pool):
+            raise ValueError(f'ROWS end {end} exceeds the {len(pool)} rows of the {split} split')
+        # yes/no rows by the drivevqa_eval template rule, applied to the whole split (templates and GT only).
+        types = assign_acc_types(pool)
+        chosen = [dict(r, acc_type='yes_no' if types[r['sample_id']] == 'yes_no' else None) for r in pool[start:end]]
+        data, acc_rule, max_new_tokens = dict(file=f'prepared {split}.jsonl'), 'yes_no', 512
+        acc_text = 'exact match on drivevqa_eval yes/no rows'
+    rows_ = tokenize(chosen, artifact['path'], cache['index'], views=views)
     experiment = dict(stage='tpe', model=artifact['identity'], cache=cache_fingerprint(cache), mapping=identity(rows_),
-                      split=split, rows=[start, end], layer=layer, search_rule='int(256*alpha*0.1*6)', penalty=float(penalty),
+                      split=split, data=data, rows=[start, end], layer=layer, search_rule='int(256*alpha*0.1*6)',
+                      penalty=float(penalty), acc_rule=acc_rule, max_new_tokens=max_new_tokens,
                       search_space=[low, high], initial_ratio=float(initial_ratio), trials=trials, seed=seed,
                       batch_size=batch_size,
-                      score='0.5*language + 0.5*ACC - penalty*sum(alpha); ACC = exact match on drivevqa_eval yes/no '
-                            'rows, language on the others; kept per view = int(256*alpha*0.1*6), not normalised',
+                      score=f'0.5*language + 0.5*ACC - penalty*sum(alpha); ACC = {acc_text}, language on the others; '
+                            'kept per view = int(256*alpha*0.1*6), not normalised',
                       code=code_identity())
     run = _init_run(root, experiment, {'inputs.jsonl': rows_})
     atomic_json(root / 'provenance.json', dict(source=source_identity or {}, model_dir=artifact['path']))

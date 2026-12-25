@@ -45,6 +45,48 @@ class DriveLMDataset:
 DATASETS = {'drivelm': DriveLMDataset}
 
 
+# Prune2Drive's own search data: scripts/test_llama.json, added in official commit 91396f7 and deleted in a483218
+# (built by DriveLM challenge/extract_data.py from train_sample.json -> convert_data.py -> convert2llama.py).
+LLAMA_SHA256 = 'c2656fc136d08bda4e1543486c9c30c4d335f4a97ce291dae6fa276b7fc48607'
+LLAMA_CAMERAS = ('CAM_FRONT', 'CAM_FRONT_LEFT', 'CAM_FRONT_RIGHT', 'CAM_BACK', 'CAM_BACK_LEFT', 'CAM_BACK_RIGHT')
+
+
+def llama_file(llama_input):
+    """test_llama.json: the file itself or a folder holding exactly one; sha256-pinned."""
+    path = Path(llama_input)
+    if path.is_dir():
+        found = list(path.rglob('test_llama.json'))
+        if len(found) != 1:
+            raise ValueError('Expected exactly one test_llama.json under LLAMA_INPUT')
+        path = found[0]
+    if digest(path) != LLAMA_SHA256:
+        raise ValueError(f'{path} is not the official Prune2Drive test_llama.json (sha256 mismatch)')
+    return path
+
+
+def llama_rows(llama_input):
+    """All rows of test_llama.json in file order, in the prepared-row format.
+
+    question = conversations[0].value[8:] (drive_nni.py:115 drops the leading '<image>\\n'), answer =
+    conversations[1].value unchanged, camera_paths from `image` (order Front, Front-Left, Front-Right, Back,
+    Back-Left, Back-Right, the order of the official multi_prompt, drive_nni.py:110-114)."""
+    import json
+    from internvl_benchmark.cache import CAMERAS
+    with open(llama_file(llama_input), encoding='utf-8') as f:
+        data = json.load(f)
+    rows = []
+    for i, item in enumerate(data):
+        human, gpt = item['conversations'][0]['value'], item['conversations'][1]['value']
+        if not human.startswith('<image>\n'):
+            raise ValueError(f'test_llama row {i} does not start with "<image>\\n"')
+        images = item['image']
+        if len(images) != 6 or any(f'/{cam}/' not in p for cam, p in zip(LLAMA_CAMERAS, images)):
+            raise ValueError(f'test_llama row {i}: unexpected camera order')
+        rows.append(dict(sample_id=f'llama-{i}', eval_id=i, llama_id=item['id'], question=human[8:], answer=gpt,
+                         camera_paths=dict(zip(CAMERAS, images)), split='test_llama'))
+    return rows
+
+
 def make_dataset(name, prepared_input=''):
     if name not in DATASETS:
         raise ValueError(f'Unknown dataset {name!r}; implemented: {sorted(DATASETS)}')

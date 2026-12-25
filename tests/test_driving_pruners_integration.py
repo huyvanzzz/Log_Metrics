@@ -189,6 +189,73 @@ def test_prepare_tpe_takes_rows_500_to_1000_and_yes_no_acc(tmp_path, monkeypatch
         runtime.prepare_tpe(tmp_path / 'other', rows=(500, 5000))
 
 
+def _llama_item(i, answer):
+    cams = ('CAM_FRONT', 'CAM_FRONT_LEFT', 'CAM_FRONT_RIGHT', 'CAM_BACK', 'CAM_BACK_LEFT', 'CAM_BACK_RIGHT')
+    return dict(id=f'scene_frame_{i}', image=[f'data/nuscenes/samples/{c}/f{i % 7}__{c}__1.jpg' for c in cams],
+                conversations=[dict(**{'from': 'human'}, value=f'<image>\nQuestion {i}? Options: A. x B. y'),
+                               dict(**{'from': 'gpt'}, value=answer)])
+
+
+def test_llama_rows_follow_official_parsing(tmp_path, monkeypatch):
+    from internvl_driving_pruners import data
+    from internvl_benchmark.cache import CAMERAS
+    path = tmp_path / 'test_llama.json'
+    path.write_text(json.dumps([_llama_item(0, 'B'), _llama_item(1, 'No.')]), encoding='utf-8')
+    with pytest.raises(ValueError, match='sha256'):
+        data.llama_rows(path)
+    monkeypatch.setattr(data, 'LLAMA_SHA256', data.digest(path))
+    rows = data.llama_rows(tmp_path)  # folder works too
+    assert rows[0]['question'] == 'Question 0? Options: A. x B. y'  # drive_nni.py:115 question[8:]
+    assert rows[0]['answer'] == 'B' and rows[1]['answer'] == 'No.' and rows[1]['sample_id'] == 'llama-1'
+    assert list(rows[0]['camera_paths']) == list(CAMERAS)
+    assert rows[0]['camera_paths']['Back-Left'].endswith('__CAM_BACK_LEFT__1.jpg')
+
+
+def test_official_choice_rule_and_acc_exact():
+    from internvl_driving_pruners import tpe
+    assert tpe.is_official_choice('A') and not tpe.is_official_choice(' A') and not tpe.is_official_choice('A.')
+    assert not tpe.is_official_choice('No.') and not tpe.is_official_choice('1')
+
+
+def test_tpe_score_choice_rows_raw_exact_match(monkeypatch):
+    """ACC = raw output == one-letter GT (no strip), paired row by row; other rows (yes/no too) by language."""
+    from internvl_driving_pruners import tpe
+    seen = {}
+    monkeypatch.setattr(tpe, 'language_score', lambda p, r: seen.update(p=p, r=r) or 0.2)
+    value = tpe.score([dict(prediction='B', reference='B', acc_type='choice'),
+                       dict(prediction='B.', reference='B', acc_type='choice'),
+                       dict(prediction='Going ahead.', reference='A', acc_type='choice'),
+                       dict(prediction='No.', reference='No.', acc_type=None)], [0.5] * 6, 0.05)
+    assert value['n_acc'] == 3 and abs(value['accuracy'] - 1 / 3) < 1e-12
+    assert seen == dict(p=['No.'], r=['No.'])
+    assert abs(value['score'] - (0.5 * 0.2 + 0.5 / 3 - 0.15)) < 1e-12
+
+
+def test_prepare_tpe_on_test_llama(tmp_path, monkeypatch):
+    from internvl_driving_pruners import data, runtime
+    items = [_llama_item(i, 'ABCD'[i % 4] if i % 5 == 0 else ('Yes.' if i % 2 else 'A car.')) for i in range(1100)]
+    path = tmp_path / 'in' / 'test_llama.json'
+    path.parent.mkdir()
+    path.write_text(json.dumps(items), encoding='utf-8')
+    monkeypatch.setattr(data, 'LLAMA_SHA256', data.digest(path))
+    monkeypatch.setattr(runtime, '_common', lambda *a, **k: (dict(path='m', identity={}), dict(index={})))
+    monkeypatch.setattr(runtime, 'cache_fingerprint', lambda cache: 'c')
+    monkeypatch.setattr(runtime, 'identity', lambda rows: 'i')
+    monkeypatch.setattr(runtime, 'code_identity', lambda: 'code')
+    monkeypatch.setattr(data, 'tokenize', lambda rows, *a, **k: rows)
+    root, run = runtime.prepare_tpe(tmp_path / 'search', llama_input=str(path.parent))
+    from internvl_benchmark.store import read_jsonl
+    rows = read_jsonl(root / 'inputs.jsonl')
+    assert [r['sample_id'] for r in rows] == [f'llama-{i}' for i in range(500, 1000)]
+    assert all((r['acc_type'] == 'choice') == (i % 5 == 0) for i, r in zip(range(500, 1000), rows))
+    exp = run['experiment']
+    assert (exp['split'], exp['acc_rule'], exp['max_new_tokens'], exp['penalty'], exp['layer']) == \
+        ('test_llama', 'choice', 1024, 0.05, 1)
+    assert exp['data']['sha256'] == data.digest(path)
+    with pytest.raises(ValueError, match='exceeds'):
+        runtime.prepare_tpe(tmp_path / 'other', rows=(500, 2000), llama_input=str(path))
+
+
 def test_notebooks_are_built_and_parse():
     import ast
     from pathlib import Path

@@ -11,7 +11,7 @@ Ghi chú lịch sử thiết kế nằm ở [`docs/internvl_driving_pruners.md`]
 
 | Phương pháp | File | Notebook | Trạng thái |
 |---|---|---|---|
-| Prune2Drive (tìm tỉ lệ TPE + benchmark) | [prune2drive.md](prune2drive.md) | `kaggle_internvl_prune2drive_tpe.ipynb`, `kaggle_internvl_driving_pruners_benchmark.ipynb` | Cài lại TPE (một lần tìm, có phạt, câu 500–1000, ACC yes/no) ngày 2026-12-24: cần chạy lại trên Kaggle; benchmark chưa |
+| Prune2Drive (tìm tỉ lệ TPE + benchmark) | [prune2drive.md](prune2drive.md) | `kaggle_internvl_prune2drive_tpe.ipynb`, `kaggle_internvl_driving_pruners_benchmark.ipynb` | TPE chuyển sang `test_llama.json[500:1000]` của Prune2Drive (ACC câu 1 chữ cái, 1024 token) ngày 2026-12-25: cần chạy smoke rồi chạy đủ trên Kaggle; benchmark chưa |
 | MAP direct pruning (Sum24 / MAP-QCTS / MAP-QCTS + diversity) | [map_direct_ablation.md](map_direct_ablation.md) | `kaggle_internvl_direct_pruning.ipynb` | Đang chạy trên Kaggle |
 | MAP có predictor (train predictor + benchmark) | [map_predictor.md](map_predictor.md) | `kaggle_internvl_map_train.ipynb`, notebook benchmark | Chưa chạy trên Kaggle |
 | MVPruner | [mvpruner.md](mvpruner.md) | notebook benchmark | Chưa chạy trên Kaggle |
