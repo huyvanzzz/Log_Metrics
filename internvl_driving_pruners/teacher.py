@@ -62,17 +62,21 @@ def _save_npz(path, **arrays):
         Path(name).unlink(missing_ok=True)
 
 
-def layer_distributions(model, rows, features):
-    """[B, L, N] p^l for every layer (head- and question-averaged attention to visual tokens)."""
+def layer_distributions(model, rows, features, *, with_raw=False):
+    """[B, L, N] p^l for every layer (head- and question-averaged attention to visual tokens, Eq. 1).
+    with_raw: also return the same attention before the per-layer renormalisation ([B, L, N])."""
     import torch
     from internvl_benchmark.adapter import fuse_and_compact
     from .engine import prefill
     from .map_method import make_observer
-    store = {}
-    observer = make_observer(store)
+    store, raw = {}, ({} if with_raw else None)
+    observer = make_observer(store, raw)
     fused = fuse_and_compact(model, rows, features, topk=False)
     prefill(model, fused, rows, {layer: observer for layer in range(len(model.model.layers))})
-    return torch.stack([torch.stack(store[i]) for i in range(len(rows))]).float()
+    dist = torch.stack([torch.stack(store[i]) for i in range(len(rows))]).float()
+    if not with_raw:
+        return dist
+    return dist, torch.stack([torch.stack(raw[i]) for i in range(len(rows))]).float()
 
 
 def last_query_distributions(model, rows, features):
@@ -110,11 +114,17 @@ def run_teacher(root, phase, items, model, cache, *, update, check):
         _, start, end = _chunks(rows)[index]
         chunk = rows[start:end]
         direct = exp['stage'] == 'benchmark'
-        layers, last = [], []
+        layers, last, raws = [], [], []
+        want_raw = direct and phase == 'teacher'
         for b in range(0, len(chunk), exp['batch_size']):
             batch = chunk[b:b + exp['batch_size']]
             features = [cache[r['feature_index']] for r in batch]
-            layers.append(layer_distributions(model, batch, features).cpu())
+            if want_raw:
+                dist, raw = layer_distributions(model, batch, features, with_raw=True)
+                layers.append(dist.cpu())
+                raws.append(raw.cpu())
+            else:
+                layers.append(layer_distributions(model, batch, features).cpu())
             if phase == 'teacher_ref' and direct:
                 last.append(last_query_distributions(model, batch, features).cpu())
             update(stage=phase, processed=done, total=len(items), detail=f'{part} chunk {index} {b + len(batch)}/{len(chunk)}')
@@ -134,7 +144,9 @@ def run_teacher(root, phase, items, model, cache, *, update, check):
                       eval_ids=np.array([r['eval_id'] for r in chunk], dtype=np.int64),
                       teacher=np.stack(teachers).astype(np.float32), layer=np.array(best, dtype=np.int16),
                       js=np.stack(js).astype(np.float32),
-                      layer_sum=layers.double().sum(1).float().numpy())  # sum over layers (Sum24 with Eq. 1 query)
+                      layer_sum=layers.double().sum(1).float().numpy(),  # sum over layers (Sum24 with Eq. 1 query)
+                      # direct runs: sum over layers of the question-averaged attention, not renormalised per layer
+                      **(dict(layer_sum_raw=torch.cat(raws).double().sum(1).float().numpy()) if want_raw else {}))
         update(stage=phase, processed=done + 1, total=len(items))
 
 

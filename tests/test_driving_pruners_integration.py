@@ -432,6 +432,12 @@ def test_direct_configs_and_validation():
         'direct_qcts-mean_t0153_k0-0076', 'direct_sum24-last_t0076', 'direct_sum24-mean_t0076',
         'direct_qcts-mean_t0076_topk', 'direct_qcts-mean_t0076_k0-0038']
     assert sources_needed(normalized) == ['qcts-mean', 'sum24-last', 'sum24-mean']
+    raw = [normalize_config(c) for c in configs([153], {153: 76}, ('meanraw',), ())]
+    assert [c['name'] for c in raw] == ['direct_sum24-meanraw_t0153'] and sources_needed(raw) == ['sum24-meanraw']
+    from internvl_driving_pruners.direct import needs_export, needs_reference, needs_teacher
+    assert needs_teacher(['sum24-meanraw']) and needs_reference(['sum24-meanraw']) and not needs_export(['sum24-meanraw'])
+    with pytest.raises(ValueError):
+        configs([153], {153: 76}, ('last',), ('meanraw',))  # meanraw is a Sum24 query only
     both = [normalize_config(c) for c in configs([153], {153: 76}, ('last',), ('mean', 'last'))]
     assert [c['name'] for c in both] == ['direct_sum24-last_t0153', 'direct_qcts-mean_t0153_topk',
                                          'direct_qcts-mean_t0153_k0-0076', 'direct_qcts-last_t0153_topk',
@@ -447,6 +453,58 @@ def test_direct_configs_and_validation():
             normalize_config(bad)
     with pytest.raises(ValueError):
         configs([153, 76], {153: 76}, ('last',))  # one K0 per budget
+
+
+def test_observer_raw_is_question_mean_before_renormalisation():
+    from internvl_driving_pruners.map_method import layer_distribution, make_observer
+    rng = np.random.default_rng(1)
+    att = torch.from_numpy(rng.dirichlet(np.ones(40), size=(2, 5)).astype(np.float32))  # [rows, Nq, T]
+    phys = torch.arange(10, 34)
+
+    class Ctx:
+        batch = 2
+        def visual(self, row):
+            return phys, phys - 10
+        def question(self, row):
+            return torch.arange(5)
+        def attention(self, row, queries):
+            return att[row][queries]
+    store, raw = {}, {}
+    make_observer(store, raw)(Ctx())
+    for row in range(2):
+        want_raw = att[row][:, phys].mean(0)
+        assert torch.equal(raw[row][0], want_raw) and want_raw.sum() < 1  # not renormalised
+        assert torch.equal(store[row][0], layer_distribution(att[row], phys))
+    alone = {}
+    make_observer(alone)(Ctx())  # MAP path unchanged without `raw`
+    assert all(torch.equal(alone[r][0], store[r][0]) for r in range(2))
+
+
+def test_build_scores_writes_sum24_meanraw(tmp_path):
+    from internvl_benchmark.store import atomic_json, atomic_jsonl, read_json
+    from internvl_driving_pruners import direct, teacher
+    rows = [dict(eval_id=i, sample_id=f's{i}') for i in range(70)]  # two teacher chunks
+    atomic_jsonl(tmp_path / 'inputs.jsonl', rows)
+    rng = np.random.default_rng(2)
+    raw_all = rng.random((70, VIEWS * PER)).astype(np.float32)
+    for i, start, end in teacher._chunks(rows):
+        n = end - start
+        teacher._save_npz(teacher._chunk_path(tmp_path, 'test', i), eval_ids=np.arange(start, end),
+                          sample_ids=np.array([r['sample_id'] for r in rows[start:end]]),
+                          teacher=np.zeros((n, VIEWS * PER), np.float32), layer=np.zeros(n, np.int16),
+                          js=np.zeros((n, 24), np.float32), layer_sum=np.ones((n, VIEWS * PER), np.float32),
+                          layer_sum_raw=raw_all[start:end])
+    atomic_json(tmp_path / 'direct.json', dict(sources=['sum24-mean', 'sum24-meanraw'], names=[], attention_input='',
+                                               export=None))
+    direct.build_scores(tmp_path)
+    assert np.array_equal(direct.load_scores(tmp_path, 'sum24-meanraw'), raw_all)
+    assert np.array_equal(direct.load_scores(tmp_path, 'sum24-mean'), np.ones((70, VIEWS * PER), np.float32))
+    # chunks written before this change have no layer_sum_raw
+    data = dict(np.load(teacher._chunk_path(tmp_path, 'test', 0)))
+    data.pop('layer_sum_raw')
+    teacher._save_npz(teacher._chunk_path(tmp_path, 'test', 0), **data)
+    with pytest.raises(ValueError, match='predate'):
+        direct.build_scores(tmp_path)
 
 
 def test_direct_top_k_matches_sum24_selection():
@@ -479,7 +537,7 @@ def test_direct_pipeline_end_to_end(tiny, tmp_path, monkeypatch):
         for items in teacher.work_for(tmp_path, phase):
             teacher.run_teacher(tmp_path, phase, items, tiny, cache, **noop)
         assert teacher.phase_complete(tmp_path, phase)
-    configs = [normalize_config(c) for c in direct.configs([153, 76], {153: 76, 76: 38}, ('last', 'mean'),
+    configs = [normalize_config(c) for c in direct.configs([153, 76], {153: 76, 76: 38}, ('last', 'mean', 'meanraw'),
                                                            ('mean', 'last'))]
     atomic_json(tmp_path / 'direct.json', dict(sources=direct.sources_needed(configs), names=[c['name'] for c in configs],
                                                attention_input='export', export='fingerprint'))
@@ -507,8 +565,15 @@ def test_direct_pipeline_end_to_end(tiny, tmp_path, monkeypatch):
     assert np.array_equal(direct.load_scores(tmp_path, 'sum24-last'), sum_layers(export))
     # Sum24-mean is the per-layer sum of the Eq. 1 distributions; QCTS is one of those layers.
     layers = teacher.layer_distributions(tiny, rows, [cache[r['feature_index']] for r in rows]).numpy()
-    qcts, total, best = direct.teacher_scores(tmp_path, rows)
+    dist, raw = teacher.layer_distributions(tiny, rows, [cache[r['feature_index']] for r in rows], with_raw=True)
+    assert np.array_equal(dist.numpy(), layers)  # the raw record does not change the Eq. 1 distributions
+    assert np.allclose(dist.numpy(), (raw / raw.sum(-1, keepdim=True)).numpy(), atol=1e-6)
+    assert (raw.sum(-1) <= 1 + 1e-5).all() and (raw.sum(-1) < 1 - 1e-3).any()  # raw mass, not renormalised
+    qcts, total, best, total_raw = direct.teacher_scores(tmp_path, rows)
     assert np.allclose(total, layers.sum(1), atol=1e-5)
+    # Sum24-meanraw: per-layer sum of the question-averaged attention without renormalisation.
+    assert np.allclose(total_raw, raw.numpy().sum(1), atol=1e-5)
+    assert np.array_equal(direct.load_scores(tmp_path, 'sum24-meanraw'), total_raw)
     assert all(np.allclose(qcts[i], layers[i, best[i]], atol=1e-6) for i in range(len(rows)))
     monkeypatch.setattr(engine, 'EOS', 63)
     for c in configs:
@@ -523,7 +588,7 @@ def test_direct_pipeline_end_to_end(tiny, tmp_path, monkeypatch):
         atomic_json(tmp_path / 'configs' / c['name'] / 'config.json', c)
         atomic_jsonl(tmp_path / 'configs' / c['name'] / 'predictions.jsonl', out)
     report = direct.check(tmp_path, [c['name'] for c in configs])
-    assert len(report) == 12 and all(r['selection_matches_scores'] for r in report)
+    assert len(report) == 14 and all(r['selection_matches_scores'] for r in report)
     diversity = [r for r in report if r['k0'] is not None]
     assert [r['k0'] for r in diversity] == [76, 76, 38, 38]
     assert all(r['rows_different_from_topk'] >= 1 and 0 < r['mean_overlap_with_topk'] < 1 for r in diversity)

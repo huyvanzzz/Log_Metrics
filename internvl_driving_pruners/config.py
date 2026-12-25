@@ -135,8 +135,9 @@ def normalize_config(config):
             raise ValueError(f'total_tokens must be an integer 1..{VIEWS * TOKENS_PER_VIEW}')
         if c['score'] == 'sum24':
             c['query'] = c.get('query', 'last')
-            if c['query'] not in ('last', 'mean'):
-                raise ValueError("sum24 query must be 'last' (prompt-attention export) or 'mean' (question tokens)")
+            if c['query'] not in ('last', 'mean', 'meanraw'):
+                raise ValueError("sum24 query must be 'last' (prompt-attention export), 'mean' (question tokens, "
+                                 "Eq. 1 renormalised per layer) or 'meanraw' (question tokens, not renormalised)")
             if c.get('k0') is not None:
                 raise ValueError('k0 (diversity) applies to qcts only')
             c['k0'] = None

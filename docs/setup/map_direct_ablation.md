@@ -25,7 +25,9 @@ Có hai loại "query" để đo attention text → ảnh ở tầng `l`:
      padding như forward), FP32, **trung bình theo head**.
   2. Lấy các hàng là **mọi token câu hỏi** (`common.question_positions`: sau ảnh cuối, trước `<|im_end|>`, bỏ token
      template), các cột là 1536 token ảnh.
-  3. Trung bình theo token câu hỏi, rồi chuẩn hóa L1: `p^l = a / Σ a`.
+  3. Trung bình theo token câu hỏi: `a^l` (khối lượng thô, `Σ a^l ≤ 1`), rồi chuẩn hóa L1: `p^l = a^l / Σ a^l`.
+- **`meanraw`**: như `mean` bước 1–3 nhưng **không chuẩn hóa**, dùng `a^l`. Code `map_method.make_observer(store, raw)`
+  ghi `attention[:, visual].mean(0)` ngay trước `layer_distribution`.
 - **`last`** (query của Sum24): xác suất attention của **token cuối prompt** tới 1536 token ảnh ở từng tầng, lấy từ
   prompt-attention export có sẵn (collector `internvl_analysis.collector.collect_prompt_attention`).
 
@@ -33,7 +35,8 @@ Có hai loại "query" để đo attention text → ảnh ở tầng `l`:
 | Nguồn | Công thức | Paper |
 |---|---|---|
 | `sum24-last` | `s = Σ_{l=0..23} p^l_last` (đúng phép `internvl_sum24.data.sum_layers`) | Baseline Sum24 của nhóm |
-| `sum24-mean` | `s = Σ_l p^l_mean` | Biến thể |
+| `sum24-mean` | `s = Σ_l p^l_mean` (mỗi tầng đã chuẩn hóa về tổng 1, 24 tầng trọng số bằng nhau) | Biến thể |
+| `sum24-meanraw` | `s = Σ_l a^l_mean` (không chuẩn hóa, như `sum24-last`; chỉ đổi query từ token cuối sang trung bình token câu hỏi) | Biến thể |
 | `qcts-mean` | `s = p^{l*}_mean`, `l* = argmax_l JS(p^l ‖ p^l_ref)` | **MAP Eq. 1 + Eq. 2** |
 | `qcts-last` | như trên với `p^l_last` và tham chiếu `last` | Biến thể |
 
@@ -66,6 +69,7 @@ gốc; token text không cắt; mọi tầng và mọi bước decode chỉ th�
 | `direct_qcts-mean_t0153_topk` | `qcts-mean` | Top-K |
 | `direct_qcts-mean_t0153_k0-0115` | `qcts-mean` | Eq. 4, K0 = 115 |
 | `direct_sum24-mean_t0153` (nếu `SUM24_QUERIES` có `'mean'`) | `sum24-mean` | Top-K |
+| `direct_sum24-meanraw_t0153` (nếu `SUM24_QUERIES` có `'meanraw'`) | `sum24-meanraw` | Top-K |
 | `direct_qcts-last_t0153_topk` / `_k0-0115` (nếu `QCTS_QUERIES` có `'last'`) | `qcts-last` | Top-K / Eq. 4 |
 
 Với K = 76: `_t0076`, K0 = 57 (`_k0-0057`).
@@ -98,7 +102,9 @@ Với K = 76: `_t0076`, K0 = 57 (`_k0-0057`).
 | Kiểm tra | Test |
 |---|---|
 | Top-K cho cùng tập token với cách chọn của Sum24 | `test_driving_pruners_integration.py::test_direct_top_k_matches_sum24_selection` |
-| Cả pipeline: Sum24-mean bằng tổng các tầng Eq. 1, QCTS bằng tầng `l*`, mọi config giữ đúng K token | `test_direct_pipeline_end_to_end` |
+| Cả pipeline: Sum24-mean bằng tổng các tầng Eq. 1, Sum24-meanraw bằng tổng attention thô, QCTS bằng tầng `l*`, mọi config giữ đúng K token | `test_direct_pipeline_end_to_end` (cần transformers 4.46.3) |
+| `meanraw` = trung bình token câu hỏi trước chuẩn hóa; đường MAP không đổi khi không ghi raw | `test_observer_raw_is_question_mean_before_renormalisation` |
+| Điểm `sum24-meanraw` lấy đúng `layer_sum_raw` của chunk teacher; chunk cũ thiếu trường này thì báo lỗi | `test_build_scores_writes_sum24_meanraw` |
 | Tên config, validate, thêm config vào OUTPUT cũ | `test_direct_configs_and_validation`, `test_prepare_direct_writes_refs_spec_and_allows_added_configs` |
 | JS khớp hàm của team | `test_driving_pruners_methods.py::test_qcts_js_matches_team_implementation` |
 | Eq. 4 khớp code team (kể cả trùng điểm và embedding trùng); khớp phép chiếu tính thô | `test_diversity_matches_team_implementation_incl_ties_and_duplicates`, `test_map_select_matches_naive_projection` |
@@ -121,7 +127,7 @@ Với K = 76: `_t0076`, K0 = 57 (`_k0-0057`).
 ATTENTION_INPUT = ''          # thư mục export; '' = tự tìm
 TOTAL_TOKENS = [153, 76]
 K0 = {153: 115, 76: 57}
-SUM24_QUERIES = ['last']      # [] = bỏ Sum24; thêm 'mean' nếu muốn
+SUM24_QUERIES = ['last']      # [] = bỏ Sum24; thêm 'mean' và/hoặc 'meanraw' nếu muốn
 QCTS_QUERIES = ['mean']       # 'mean' = MAP Eq. 1
 REFERENCE_QUESTION = 'What is shown in these images?'
 SMOKE_ROWS = 200              # None = đủ 16,817 câu
@@ -133,7 +139,7 @@ PREVIOUS_OUTPUT = ''
 | Cell | Làm gì |
 |---|---|
 | 3 | Chuẩn bị run; in mọi config với trạng thái `done` / `RUN` / `later` |
-| 4 | `teacher_ref` (câu tham chiếu, mỗi frame một lần) rồi `teacher` (24 tầng Eq. 1 cho mọi câu test; bỏ qua nếu không có nguồn `mean`) |
+| 4 | `teacher_ref` (câu tham chiếu, mỗi frame một lần) rồi `teacher` (24 tầng Eq. 1 và attention thô cho mọi câu test; bỏ qua nếu không có nguồn `mean` / `meanraw`) |
 | 5 | Tính điểm từng câu (CPU), in histogram `l*` theo tầng |
 | 6 | Sinh câu trả lời cho `RUN_CONFIGS`, mỗi GPU một worker |
 | 7 | Kiểm tra (`direct.check`) |
@@ -147,6 +153,15 @@ PREVIOUS_OUTPUT = ''
      `PREVIOUS_OUTPUT = '/kaggle/input/<notebook>/internvl_direct_pruning_outputs/full'`, liệt kê config trong
      `RUN_CONFIGS` (tên lấy từ Cell 3). Teacher, điểm, config đã xong không chạy lại.
    - Mỗi version chấm và zip mọi config đã xong.
+
+**Ví dụ chỉ đo Sum24 với trung bình token câu hỏi (có và không chuẩn hóa), không cần export:**
+```python
+SUM24_QUERIES = ['mean', 'meanraw']
+QCTS_QUERIES = []
+```
+Vẫn chạy `teacher_ref` (189 frame, nhẹ) vì phase `teacher` tính luôn QCTS. Cell 4 chạy `teacher` trên mọi câu test
+(prefill đủ 24 tầng + tính lại attention); thời gian chưa đo. Dùng **OUTPUT mới**: chunk teacher tạo trước thay đổi
+này không có `layer_sum_raw`.
 
 **Ví dụ chỉ chạy hai config MAP ở mức 153:**
 ```python

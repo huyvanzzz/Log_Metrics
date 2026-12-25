@@ -3,7 +3,10 @@
 No predictor is involved. Per test row a score over the 1536 visual tokens is computed offline:
   sum24-last : sum over the 24 layers of the last-prompt-token attention (existing prompt-attention export),
                exactly the Sum24 reduction (`internvl_sum24.data.sum_layers`).
-  sum24-mean : the same sum, with MAP Eq. 1 attention (head- then question-token-averaged) per layer.
+  sum24-mean : the same sum, with MAP Eq. 1 attention (head- then question-token-averaged, then renormalised
+               to sum 1 over the visual tokens) per layer.
+  sum24-meanraw : the same sum of head- then question-token-averaged attention, NOT renormalised per layer
+               (like sum24-last, with the question-token mean in place of the last prompt token).
   qcts-mean  : MAP Eq. 1 attention at layer l* = argmax_l JS(p^l || p^l_ref) (MAP Eq. 2), reference also Eq. 1.
   qcts-last  : the same selection on the last-prompt-token attention (the export Sum24 uses); the reference
                is the last-prompt-token attention of the reference prompt, from the same collector.
@@ -30,8 +33,9 @@ def configs(total_tokens, k0, sum24_queries=('last',), qcts_queries=('mean',)):
     if not isinstance(k0, dict) or set(k0) != set(total_tokens):
         raise ValueError('K0 must be a dict with one absolute K0 per budget, e.g. {153: 76, 76: 38}')
     for queries, label in ((sum24_queries, 'SUM24_QUERIES'), (qcts_queries, 'QCTS_QUERIES')):
-        if set(queries) - {'last', 'mean'} or len(set(queries)) != len(queries):
-            raise ValueError(f"{label} must be a subset of ('last', 'mean')")
+        allowed = ('last', 'mean', 'meanraw') if label == 'SUM24_QUERIES' else ('last', 'mean')
+        if set(queries) - set(allowed) or len(set(queries)) != len(queries):
+            raise ValueError(f"{label} must be a subset of {allowed}")
     if not sum24_queries and not qcts_queries:
         raise ValueError('Nothing to run: SUM24_QUERIES and QCTS_QUERIES are both empty')
     result = []
@@ -52,12 +56,13 @@ def needs_export(sources):
 
 
 def needs_teacher(sources):
-    """Eq. 1 attention of every test row is needed for these sources."""
-    return bool({'qcts-mean', 'sum24-mean'} & set(sources))
+    """Question-token attention of every test row is needed for these sources."""
+    return bool({'qcts-mean', 'sum24-mean', 'sum24-meanraw'} & set(sources))
 
 
 def needs_reference(sources):
-    return bool({'qcts-mean', 'qcts-last', 'sum24-mean'} & set(sources))
+    # The teacher phase also computes the QCTS teacher, which needs the reference attention.
+    return bool({'qcts-mean', 'qcts-last', 'sum24-mean', 'sum24-meanraw'} & set(sources))
 
 
 # ------------------------------------------------------------------ scores
@@ -120,9 +125,10 @@ def export_scores(root, export_path, rows, sources):
 
 
 def teacher_scores(root, rows):
-    """(qcts p^{l*}, sum over layers of p^l, l*) from the test teacher chunks, in `rows` order."""
+    """(qcts p^{l*}, sum over layers of p^l, l*, sum over layers of the non-renormalised attention or None)
+    from the test teacher chunks, in `rows` order."""
     from .teacher import _chunk_path, _chunks
-    qcts, total, layer = [], [], []
+    qcts, total, layer, raw = [], [], [], []
     for i, start, end in _chunks(rows):
         data = np.load(_chunk_path(root, 'test', i))
         if list(data['eval_ids']) != [r['eval_id'] for r in rows[start:end]]:
@@ -130,7 +136,9 @@ def teacher_scores(root, rows):
         qcts.append(data['teacher'])
         total.append(data['layer_sum'])
         layer.append(data['layer'])
-    return np.concatenate(qcts), np.concatenate(total), np.concatenate(layer)
+        raw.append(data['layer_sum_raw'] if 'layer_sum_raw' in data.files else None)
+    raw = None if any(r is None for r in raw) else np.concatenate(raw)
+    return np.concatenate(qcts), np.concatenate(total), np.concatenate(layer), raw
 
 
 def build_scores(root):
@@ -147,12 +155,16 @@ def build_scores(root):
         if 'qcts-last' in from_export:
             manifest['layer_histograms']['qcts-last'] = np.bincount(best, minlength=24).tolist()
     if needs_teacher(spec['sources']):
-        qcts, total, layer = teacher_scores(root, rows)
+        qcts, total, layer, raw = teacher_scores(root, rows)
         if 'qcts-mean' in spec['sources']:
             manifest['files']['qcts-mean'] = _save_npy(root / 'scores' / 'qcts-mean.npy', qcts)
             manifest['layer_histograms']['qcts-mean'] = np.bincount(layer, minlength=24).tolist()
         if 'sum24-mean' in spec['sources']:
             manifest['files']['sum24-mean'] = _save_npy(root / 'scores' / 'sum24-mean.npy', total)
+        if 'sum24-meanraw' in spec['sources']:
+            if raw is None:
+                raise ValueError('Teacher chunks predate sum24-meanraw (no layer_sum_raw); use a new OUTPUT')
+            manifest['files']['sum24-meanraw'] = _save_npy(root / 'scores' / 'sum24-meanraw.npy', raw)
     atomic_json(root / 'scores' / 'manifest.json', manifest)
     return manifest
 

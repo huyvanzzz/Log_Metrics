@@ -58,13 +58,17 @@ def qcts(question_layers, reference_layers):
     return l1_normalize(question_layers[best]).float(), best, js.float()
 
 
-def make_observer(store):
-    """Plan callbacks (no pruning) recording p^l at every layer for each row into `store`."""
+def make_observer(store, raw=None):
+    """Plan callbacks (no pruning) recording p^l at every layer for each row into `store`.
+    `raw` (optional dict): also record the same head- and question-token-averaged attention to the visual tokens
+    BEFORE the Eq. 1 renormalisation (used by the direct Sum24 'meanraw' ablation)."""
     def observe(ctx):
         for row in range(ctx.batch):
             phys, _ = ctx.visual(row)
             attention = ctx.attention(row, ctx.question(row))
             store.setdefault(row, []).append(layer_distribution(attention, phys).cpu())
+            if raw is not None:
+                raw.setdefault(row, []).append(attention[:, phys].mean(0).cpu())
         return None
     return observe
 

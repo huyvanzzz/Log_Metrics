@@ -281,7 +281,8 @@ def direct_pruning():
     | Config | Score per visual token | Selection |
     |---|---|---|
     | `direct_sum24-last_t0153` | sum over 24 layers of the last-prompt-token attention (existing prompt-attention export) | top-K |
-    | `direct_sum24-mean_t0153` | same sum with MAP Eq. 1 attention (only if `'mean'` in `SUM24_QUERIES`) | top-K |
+    | `direct_sum24-mean_t0153` | same sum with MAP Eq. 1 attention, renormalised per layer (only if `'mean'` in `SUM24_QUERIES`) | top-K |
+    | `direct_sum24-meanraw_t0153` | same sum of the question-token-averaged attention, NOT renormalised per layer (as `last`; only if `'meanraw'` in `SUM24_QUERIES`) | top-K |
     | `direct_qcts-mean_t0153_topk` | MAP Eq. 1 attention at l* = argmax_l JS(p^l, p^l_ref) (Eq. 2) | top-K |
     | `direct_qcts-mean_t0153_k0-0115` | same | MAP Eq. 4: top-K0, then greedy p_i * residual norm |
     | `direct_qcts-last_t0153_topk` / `_k0-0115` | QCTS on the last-prompt-token attention (as Sum24; only if `'last'` in `QCTS_QUERIES`) | top-K / Eq. 4 |
@@ -291,7 +292,9 @@ def direct_pruning():
     text is "What is shown in this image?") is run once per frame. The paper gives no K0: default round(0.75*K) like the team (K0=48 for K=64); set it per budget in `K0`.
 
     Steps: teacher_ref (reference question per frame) -> teacher (Eq. 1 attention of all 24 layers on the test
-    rows; skipped if no 'mean' source) -> scores -> benchmark -> checks.
+    rows; skipped if no 'mean'/'meanraw' source) -> scores -> benchmark -> checks.
+    Sum24 with the question-token mean only: `SUM24_QUERIES = ['mean', 'meanraw']`, `QCTS_QUERIES = []` (no export
+    needed; teacher_ref still runs because the teacher phase also computes QCTS).
     Run first with `SMOKE_ROWS = 200`, then `SMOKE_ROWS = None` (full 16,817 questions, separate OUTPUT).
     Re-running resumes every step. Adding configs (e.g. `'mean'` to `SUM24_QUERIES`) to an OUTPUT is allowed.
 
@@ -308,7 +311,8 @@ def direct_pruning():
 ATTENTION_INPUT = ''          # unpacked complete prompt-attention export (needed for any 'last'); '' = auto-find
 TOTAL_TOKENS = [153, 76]      # 90% and 95% pruning of 1536 visual tokens
 K0 = {153: 115, 76: 57}       # absolute K0 of the +diversity (Eq. 4) config, one per budget (default round(0.75*K), as the team's 48/64)
-SUM24_QUERIES = ['last']      # add 'mean' to also measure Sum24 with the MAP Eq. 1 query
+SUM24_QUERIES = ['last']      # 'last' (export), 'mean' (question-token mean, Eq. 1 renormalised per layer),
+                              # 'meanraw' (question-token mean, not renormalised, like 'last')
 QCTS_QUERIES = ['mean']       # 'mean' = MAP Eq. 1 (paper); add 'last' for QCTS on the same query as Sum24
 REFERENCE_QUESTION = 'What is shown in these images?'
 SMOKE_ROWS = 200              # None = full test split
