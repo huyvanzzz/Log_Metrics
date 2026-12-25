@@ -269,8 +269,8 @@ def prepare_map_predictor_run(
             ids = r['input_ids']
             for p in r['question_positions']:
                 q_token_ids.add(int(ids[int(p)]))
-    vocab = np.array(sorted(q_token_ids), dtype=np.int32)
-    embedding = extract_embedding(model_dir, vocab)
+    vocab_ids = np.array(sorted(q_token_ids), dtype=np.int32)
+    embedding, vocab, embedding_sha256 = extract_embedding(model_dir, vocab_ids)
 
     train_packed = pack_question_arrays(train_rows, vocab)
     test_packed = pack_question_arrays(test_rows, vocab)
