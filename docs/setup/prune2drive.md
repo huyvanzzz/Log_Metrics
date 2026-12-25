@@ -86,8 +86,9 @@ Paper: `α* = argmax_α M(α; D_val, W)`, `M(α) = R(α) − λ·Σα`. Ở đâ
    - `language = (BLEU-1 + BLEU-2 + BLEU-3 + BLEU-4)/4/3 + ROUGE-L/3 + CIDEr/10/3`, tokenize PTB, trên câu có
      đáp án không phải 1 chữ cái. Trọng số theo `eval_language_score` của code gốc; thứ tự khóa của gói `language_evaluation` mà
      trọng số này dựa vào **chưa được xác minh**.
-   - `ACC` = khớp chính xác output thô `prediction == reference` (không strip) trên câu đáp án 1 chữ cái
-     (`eval_acc` của code gốc). Ghép cặp theo từng câu (khác code gốc, xem mục 3).
+   - `ACC` = **ký tự đầu** của output thô `prediction[:1] == reference` trên câu đáp án 1 chữ cái. Người dùng chọn
+     ngày 2026-12-25 sau smoke: model trả lời `'C. Going ahead.'` cho GT `'C'`. `eval_acc` của code gốc so cả output.
+     Ghép cặp theo từng câu (khác code gốc, xem mục 3).
    - Sinh greedy, tối đa **1024** token (`drive_nni.py:141-149`); output mỗi trial lưu ở `trial_outputs/`.
    - `score = 0.5·language + 0.5·ACC − 0.05·Σα`.
 5. 100 trial, **tuần tự** một worker (`trial_concurrency = 1` như code gốc). TPE của Optuna, tham số mặc định.
@@ -128,7 +129,7 @@ Paper: `α* = argmax_α M(α; D_val, W)`, `M(α) = R(α) − λ·Σα`. Ở đâ
 | Thư viện TPE | NNI mặc định: 20 trial ngẫu nhiên đầu, nhóm tốt `min(ceil(0.25·√N), 25)` | Optuna mặc định: 10 trial đầu, nhóm tốt `min(ceil(0.1·N), 25)` | Cùng thuật toán; cả hai xét từng camera độc lập |
 | Accuracy trong reward | Paper: R chỉ là language similarity (Eq. 2), không có ACC. Code: câu đáp án 1 chữ cái | Câu đáp án 1 chữ cái, như code | Theo code (paper không nói câu nào chấm ACC) |
 | Ghép cặp ACC / language | Code: tách **output** theo "output là 1 chữ cái" và tách **GT** theo "GT là 1 chữ cái", hai danh sách riêng (`drive_nni.py:161-171`) | Tách theo GT, giữ cặp từng câu | Cách gốc lệch cặp khi model trả lời sai dạng, và chia cho 0 (crash) nếu không output nào là 1 chữ cái. Giống hệt code khi model luôn trả lời đúng dạng |
-| Model chưa học trả lời bằng chữ cái | DriveMM (theo code gốc thì output được so trực tiếp với chữ cái) | Model LoRA train trên dữ liệu 0 câu đáp án chữ cái | Có thể ACC ≈ 0 ở mọi trial (suy luận, **chưa chạy**). Chạy smoke trước để xem, rồi người dùng quyết |
+| So output với chữ cái | Code: so **cả output** `answer == GT` (`drive_nni.py:34`) | So **ký tự đầu** của output `prediction[:1] == GT` | Người dùng chọn: smoke cho thấy model trả lời dạng `'C. Going ahead.'` (model LoRA train trên 0 câu đáp án chữ cái); so cả output thì ACC = 0 |
 | Suy luận phát hành | `inference.py` chia đều `0.095`; đường dùng tỉ lệ tìm (`llava_arch.py`, `Use_redundancy = False`) bị tắt và còn trộn entropy mà paper không nhắc | Dùng tỉ lệ TPE | Paper (Bảng 1 trùng dòng "TPE" của Bảng 7) và MVPruner đều báo cáo Prune2Drive với tỉ lệ đã tìm |
 | Sinh | `max_new_tokens = 1024`, batch 1 | Tìm: 1024, batch 8. Benchmark: 512 | Batch 8 với left-padding; preflight kiểm tra engine khớp HF |
 | Seed | NNI TPE không seed; `convert_data.py` không seed (file đã cố định) | Optuna seed 2026 | Để chạy lại được |
@@ -150,7 +151,7 @@ cắt trước layer 0. Cách tính này **có lợi cho Prune2Drive**.
 | Đọc `test_llama.json`: sha256, `question[8:]`, thứ tự camera | `test_llama_rows_follow_official_parsing` |
 | Luật câu ACC = `len(GT)==1 and GT.isalpha()`, không strip | `test_official_choice_rule_and_acc_exact` |
 | Lấy đúng câu 500 … 999 của `test_llama.json`; câu chữ cái vào ACC; 1024 token | `test_prepare_tpe_on_test_llama` |
-| Điểm TPE: ACC khớp thô từng câu, yes/no vào language, trừ `λ·Σα` | `test_tpe_score_choice_rows_raw_exact_match` |
+| Điểm TPE: ACC = ký tự đầu output == GT từng câu, yes/no vào language, trừ `λ·Σα` | `test_tpe_score_choice_rows_first_character` |
 | Lần chạy cũ (train, ACC yes/no) vẫn chuẩn bị được | `test_prepare_tpe_takes_rows_500_to_1000_and_yes_no_acc`, `test_tpe_score_split_by_acc_type` |
 | TPE: trial đầu, chạy tiếp sau khi ngắt, `best.json` v1 và v2 (tỉ lệ thô) | `test_tpe_storage_resume_and_best`, `test_tpe_best_v2_keeps_raw_ratios` |
 | Trên GPU khi chạy: engine không cắt phải sinh đúng từng token như HF (preflight) | `bench.preflight` |
@@ -184,9 +185,8 @@ PREVIOUS_OUTPUT = ''
 
 **Chạy:**
 1. `SMOKE = True` → Save & Run All. Kết quả ở `.../internvl_driving_pruners_tpe/smoke/`. Cell 3 phải in
-   `rows llama-500 ... llama-999 | one-letter GT (ACC): 127 | language: 373`. Cell cuối in số câu chữ cái model trả
-   lời đúng nguyên văn, số output là 1 chữ cái, và 10 ví dụ câu hỏi / GT / output. **Gửi kết quả cell này** để
-   quyết cách chấm ACC.
+   `rows llama-500 ... llama-999 | one-letter GT (ACC): 127 | language: 373`. Cell cuối in số câu chữ cái đúng theo ký tự
+   đầu (ACC), đúng nguyên văn, số output là 1 chữ cái, và 10 ví dụ câu hỏi / GT / output.
 2. `SMOKE = False` → Save & Run All (OUTPUT riêng `search/`). Một lần tìm, một GPU. Thời gian: chưa đo.
 
 **Kết quả** ở `/kaggle/working/internvl_driving_pruners_tpe/search/`:

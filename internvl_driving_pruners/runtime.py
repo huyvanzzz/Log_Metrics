@@ -332,8 +332,9 @@ def prepare_tpe(output, *, layer=1, rows=(500, 1000), penalty=0.05, trials=100,
     """Prune2Drive view-ratio search (settings and sources: see tpe.py docstring).
 
     `llama_input`: the official test_llama.json (file or folder). Given -> the search data is that file, rows
-    [start, end) in file order (official drive_nni.py:72-74 data_all[500:1000]); ACC = exact match on rows whose
-    ground truth is one letter, language on all others (drive_nni.py:161-173); max_new_tokens = 1024
+    [start, end) in file order (official drive_nni.py:72-74 data_all[500:1000]); ACC on rows whose ground truth is
+    one letter (drive_nni.py:161-173) = first character of the output == GT (user choice), language on all others;
+    max_new_tokens = 1024
     (drive_nni.py:147). Empty -> the older setup on the prepared `split` (ACC on yes/no rows, 512 tokens).
     Kept tokens per view in a trial = int(256 * alpha * 0.1 * 6), not normalised (official llava_arch.py fastv_r).
     `penalty`: lambda of score = 0.5*language + 0.5*ACC - lambda*sum(alpha) (paper Table 8: 0.05)."""
@@ -368,7 +369,8 @@ def prepare_tpe(output, *, layer=1, rows=(500, 1000), penalty=0.05, trials=100,
         chosen = [dict(r, acc_type='choice' if is_official_choice(r['answer']) else None) for r in pool[start:end]]
         data = dict(file='test_llama.json', sha256=digest(llama_file(llama_input)))
         acc_rule, max_new_tokens = 'choice', 1024
-        acc_text = 'exact match (raw output == GT) on rows whose GT is one letter (drive_nni.py:161-173)'
+        acc_text = ('first character of the output == GT on rows whose GT is one letter (rows: drive_nni.py:161-173; '
+                    'first character: user choice, the official code compares the whole output)')
     else:
         from drivevqa_eval.build_key import assign_acc_types
         pool = make_dataset('drivelm', prepared_input).rows(split)

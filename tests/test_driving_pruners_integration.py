@@ -217,18 +217,19 @@ def test_official_choice_rule_and_acc_exact():
     assert not tpe.is_official_choice('No.') and not tpe.is_official_choice('1')
 
 
-def test_tpe_score_choice_rows_raw_exact_match(monkeypatch):
-    """ACC = raw output == one-letter GT (no strip), paired row by row; other rows (yes/no too) by language."""
+def test_tpe_score_choice_rows_first_character(monkeypatch):
+    """ACC = first character of the output == one-letter GT, paired row by row; other rows (yes/no too) by language."""
     from internvl_driving_pruners import tpe
     seen = {}
     monkeypatch.setattr(tpe, 'language_score', lambda p, r: seen.update(p=p, r=r) or 0.2)
     value = tpe.score([dict(prediction='B', reference='B', acc_type='choice'),
-                       dict(prediction='B.', reference='B', acc_type='choice'),
+                       dict(prediction='C. Going ahead.', reference='C', acc_type='choice'),
                        dict(prediction='Going ahead.', reference='A', acc_type='choice'),
                        dict(prediction='No.', reference='No.', acc_type=None)], [0.5] * 6, 0.05)
-    assert value['n_acc'] == 3 and abs(value['accuracy'] - 1 / 3) < 1e-12
+    assert value['n_acc'] == 3 and abs(value['accuracy'] - 2 / 3) < 1e-12
+    assert tpe.acc_prediction('', 'choice') == '' and tpe.acc_prediction('Yes.', 'yes_no') == 'Yes.'
     assert seen == dict(p=['No.'], r=['No.'])
-    assert abs(value['score'] - (0.5 * 0.2 + 0.5 / 3 - 0.15)) < 1e-12
+    assert abs(value['score'] - (0.5 * 0.2 + 0.5 * 2 / 3 - 0.15)) < 1e-12
 
 
 def test_prepare_tpe_on_test_llama(tmp_path, monkeypatch):

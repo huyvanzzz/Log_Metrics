@@ -11,9 +11,10 @@ Settings, each with its source (current runs: LLAMA_INPUT set, 2026-12-25):
   (llava_arch.py: fastv_r = fused * 0.1 * len(fused); kept = int(tokens * fastv_r)). So sum(alpha) sets the total
   and the penalty acts on it;
 * score = 0.5 * language + 0.5 * ACC - penalty * sum(alpha), penalty = 0.05 (paper Eq. 2 + Table 8 "reward scale
-  0.5", "penalty scale -0.05"; the code uses 0.03). ACC = raw output == GT on the rows whose GT is one letter
-  (drive_nni.py:161-173, `len(item) == 1 and item.isalpha()`, no strip); every other row (yes/no included) is
-  scored by language. Deviation: the official code picks ACC predictions by the *prediction* being one letter and
+  0.5", "penalty scale -0.05"; the code uses 0.03). ACC rows = rows whose GT is one letter (drive_nni.py:161-173,
+  `len(item) == 1 and item.isalpha()`, no strip); ACC = first character of the raw output == GT (user choice
+  2026-12-25: the model answers 'C. Going ahead.'; the official code compares the whole output). Every other row
+  (yes/no included) is scored by language. Deviation: the official code picks ACC predictions by the *prediction* being one letter and
   ACC references by the *reference* being one letter, separately; here both follow the reference row by row
   (the separate split misaligns pairs, and crashes with ZeroDivisionError when no prediction is one letter).
   language = eval_language_score: BLEU-1..4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB tokenised);
@@ -110,13 +111,20 @@ def language_score(predictions, references):
     return sum(b / 4.0 / 3.0 for b in bleu) + rouge / 3.0 + cider / 10.0 / 3.0
 
 
+def acc_prediction(prediction, acc_type):
+    """What ACC compares with the GT. One-letter rows ('choice'): the first character of the raw output (user
+    choice, 2026-12-25: the LoRA model answers 'C. Going ahead.' for GT 'C'; the official eval_acc compares the
+    whole output). Other ACC rows (older yes/no runs): the raw output."""
+    return prediction[:1] if acc_type == 'choice' else prediction
+
+
 def score(rows, ratios=(), penalty=0.0):
-    """rows: dicts with prediction, reference and acc_type (truthy = ACC row). ACC = raw prediction == reference
-    (drive_nni.py eval_acc, no strip). score = 0.5*language + 0.5*ACC - penalty*sum(ratios); language only if
-    there are no ACC rows."""
+    """rows: dicts with prediction, reference and acc_type (truthy = ACC row). ACC = acc_prediction(...) == reference
+    (exact, no strip). score = 0.5*language + 0.5*ACC - penalty*sum(ratios); language only if there are no ACC rows."""
     acc = [r for r in rows if r.get('acc_type')]
     text = [r for r in rows if not r.get('acc_type')]
-    accuracy = sum(r['prediction'] == r['reference'] for r in acc) / len(acc) if acc else None
+    accuracy = (sum(acc_prediction(r['prediction'], r['acc_type']) == r['reference'] for r in acc) / len(acc)
+                if acc else None)
     language = language_score([r['prediction'] for r in text], [r['reference'] for r in text])
     reward = 0.5 * language + 0.5 * accuracy if accuracy is not None else language
     cost = float(penalty) * float(sum(ratios))

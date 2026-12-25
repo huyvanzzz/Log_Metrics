@@ -150,7 +150,9 @@ def tpe():
     * kept tokens of view v in a trial = int(256 * alpha_v * 0.1 * 6), **not normalised**, as the official code
       (`llava_arch.py`: `fastv_r = fused * 0.1 * 6`), so sum(alpha) sets the total and the penalty acts on it,
     * score = 0.5 * language + 0.5 * ACC - `PENALTY` * sum(alpha), `PENALTY = 0.05` (paper Eq. 2 + Table 8; code 0.03);
-      ACC = raw output == GT on rows whose GT is **one letter** (official `drive_nni.py`, 127 rows here);
+      ACC rows = rows whose GT is **one letter** (official `drive_nni.py`, 127 rows here); ACC = **first
+      character** of the output == GT (your choice: the model answers `'C. Going ahead.'`; the official code
+      compares the whole output);
       language = BLEU1-4/4/3 + ROUGE-L/3 + CIDEr/10/3 (PTB) on all other rows (yes/no included).
       Deviation: pairs follow the GT row by row (the official code splits predictions and GTs separately),
     * greedy decoding, max 1024 new tokens (official `drive_nni.py`),
@@ -211,7 +213,8 @@ print('Benchmark ratios: ' + repr('tpe:' + str(ROOT / 'best.json')))
 import collections
 first = read_jsonl(ROOT / 'trial_outputs' / 'trial_0000.jsonl')
 choice = [r for r in first if r['acc_type'] == 'choice']
-print('one-letter rows:', len(choice), '| raw output == GT:', sum(r['prediction'] == r['reference'] for r in choice),
+print('one-letter rows:', len(choice), '| first char == GT (ACC):', sum(r['prediction'][:1] == r['reference'] for r in choice),
+      '| raw output == GT:', sum(r['prediction'] == r['reference'] for r in choice),
       '| output is one letter:', sum(len(r['prediction']) == 1 and r['prediction'].isalpha() for r in choice))
 print(collections.Counter(r['prediction'] for r in choice).most_common(15))
 question = {r['sample_id']: r['question'] for r in inputs}
