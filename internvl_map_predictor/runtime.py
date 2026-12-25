@@ -93,7 +93,14 @@ def _spawn_workers(
     for rank, cname, r_total in assignments:
         sp = root / f'status_{phase}_rank{rank}.json'
         sp.unlink(missing_ok=True)
-        env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(rank), PYTHONUNBUFFERED='1')
+        env = dict(
+            os.environ,
+            CUDA_VISIBLE_DEVICES=str(rank),
+            PYTHONUNBUFFERED='1',
+            USE_TF='0',
+            USE_FLAX='0',
+            USE_TORCH='1',
+        )
         env['PYTHONPATH'] = os.pathsep.join(
             [source_root] + ([env['PYTHONPATH']] if env.get('PYTHONPATH') else [])
         )
@@ -226,6 +233,10 @@ def prepare_map_predictor_run(
                 run['precomputed_attn_dir'] = str(precomputed_attn_dir)
                 atomic_json(root / 'run.json', run)
             return read_json(root / 'split_report.json')
+
+    os.environ['USE_TF'] = '0'
+    os.environ['USE_FLAX'] = '0'
+    os.environ['USE_TORCH'] = '1'
 
     from internvl_online_pruning.artifacts import resolve_inputs
     from internvl_router.prepare import extract_embedding
