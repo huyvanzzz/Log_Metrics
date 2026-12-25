@@ -12,19 +12,24 @@ from drivelmm_o1.prompt import TEMPLATE
 from drivelmm_o1_prune.config import EOS_TEXT
 from drivelmm_o1_prune.engine import generate_batch
 from drivelmm_o1_prune.positions import positions
-from drivelmm_o1_prune.runner import PruneStore
+from drivelmm_o1_prune.runner import PruneStore, _read_jsonl
 
 from . import scores
 from .config import LAYERS, VISUAL
+from .question_mean import REF_MEAN_META, REF_MEAN_NAME, attention_name
 from .reference import META_NAME, REF_NAME, check_order
 from .session import SelectionSession
 
 
 def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS, visual=VISUAL):
-    """Choose the tokens of every question of the split: <out_dir>/<name>.npz (selected, ids; qcts: layer, js)."""
+    """Choose the tokens of every question of the split: <out_dir>/<name>.npz (selected, ids; qcts: layer, js).
+    A config with `query` reads the question means of that kind and the reference mean, the others the last-token files."""
     out_dir = Path(out_dir)
+    query = method.get('query')
+    attn_name = attention_name(query) if query else 'attn_last.npy'
+    ref_name, meta_name = (REF_MEAN_NAME, REF_MEAN_META) if query else (REF_NAME, META_NAME)
     check_order(samples, attn_dir)
-    attention = scores.load_attention(Path(attn_dir) / 'attn_last.npy', layers=layers, visual=visual)
+    attention = scores.load_attention(Path(attn_dir) / attn_name, layers=layers, visual=visual)
     if len(attention) != len(samples):
         raise ValueError(f'the export has {len(attention)} rows for {len(samples)} questions')
     extra = {}
@@ -33,9 +38,9 @@ def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS
     elif method['score'] == 'qcts':
         if reference_dir is None:
             raise ValueError('qcts needs the reference attention (run the `reference` command)')
-        meta = read_json(Path(reference_dir) / META_NAME)
+        meta = read_json(Path(reference_dir) / meta_name)
         slot = {frame: i for i, frame in enumerate(meta['frames'])}
-        reference = scores.load_attention(Path(reference_dir) / REF_NAME, layers=layers, visual=visual)
+        reference = scores.load_attention(Path(reference_dir) / ref_name, layers=layers, visual=visual)
         layer, values, js = scores.qcts(attention, reference, [slot[s['frame']] for s in samples])
         extra = dict(layer=layer, js=js)
     else:
@@ -72,11 +77,39 @@ def identity(engine, source, method, selected):
     return value
 
 
-def run(engine, source, samples, method, out_dir, batch_size, monitor, selected=None, env=None, log=print, max_batches=None):
-    """Generate `method` for every sample not yet in `out_dir`. `selected` [len(samples), keep]: family 'scores' only."""
+def reuse_open(store, samples, selected, source_dir):
+    """Copy the answers of the open questions from the finished run `source_dir` (same policy, same questions) into `store`.
+    Refused unless that run kept exactly the visual tokens selected here for each of them. Returns the number of rows copied."""
+    source_dir = Path(source_dir)
+    if not (source_dir / 'run.json').exists():
+        raise ValueError(f'{source_dir} is not complete')
+    other = read_json(source_dir / 'run.json')
+    differ = [k for k in store.identity if k not in ('config', 'selection') and other.get(k) != store.identity[k]]
+    if differ:
+        raise ValueError(f'{source_dir} was generated with another {", ".join(differ)}')
+    answers = {r['id']: r for r in _read_jsonl(source_dir / 'predictions.jsonl')}
+    stages = {r['id']: r for r in _read_jsonl(source_dir / 'stages.jsonl')}
+    if set(answers) != set(store.ids):
+        raise ValueError(f'{source_dir} is not complete: {len(answers)}/{len(store.ids)} questions')
+    rows = [(n, s['id']) for n, s in enumerate(samples) if not s['is_mcq']]
+    for n, sample_id in rows:
+        if stages[sample_id]['stages'][0]['indices'] != selected[n].tolist():
+            raise ValueError(f'{source_dir} kept other visual tokens for {sample_id}')
+    for _, sample_id in rows:
+        if sample_id not in store.done:
+            store.put(sample_id, dict(answers[sample_id], **{k: stages[sample_id][k] for k in ('stages', 'layer_counts')}), answers[sample_id]['batch'])
+    write_json(store.dir / 'reused.json', dict(source=str(source_dir), config=other['config']['name'], rows=len(rows), what='open questions'))
+    return len(rows)
+
+
+def run(engine, source, samples, method, out_dir, batch_size, monitor, selected=None, env=None, log=print, max_batches=None, reuse=None):
+    """Generate `method` for every sample not yet in `out_dir`. `selected` [len(samples), keep]: family 'scores' only.
+    `reuse`: folder of a finished run whose answers to the open questions are copied first (see `reuse_open`)."""
     if (method['family'] == 'scores') != (selected is not None) or (selected is not None and len(selected) != len(samples)):
         raise ValueError("family 'scores' needs one selection per sample; 'tfps' takes none")
     store = PruneStore(out_dir, [s['id'] for s in samples], identity(engine, source, method, selected))
+    if reuse is not None:
+        log(f'{reuse_open(store, samples, selected, reuse)} open questions taken from {reuse}')
     pending = engine.encode_all([s for s in samples if s['id'] not in store.done])
     if batch_size > 1:
         pending.sort(key=lambda e: -len(e['ids']))

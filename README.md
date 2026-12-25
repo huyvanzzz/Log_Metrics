@@ -138,6 +138,8 @@ Every stage writes disk-used peak / growth, RSS and system-RAM peak, torch VRAM 
 |---|---|---|---|
 | `sum32_76` | 76 | 0 | attention of the last prompt token summed over the 32 layers; top 76 over the six cameras |
 | `qcts_76` | 76 | 0 | layer with the largest Jensen-Shannon divergence from the reference question "What is shown in these images?"; top 76 of that layer. Query = last token (MAP averages the question tokens), no diversification |
+| `qcts_mean_q_76` | 76 | 0 | as `qcts_76`, but the attention is averaged over the question tokens (MAP Eq. 1), for the question and for the reference question; multiple choice: only the question, up to its `?` |
+| `qcts_mean_qa_76` | 76 | 0 | as `qcts_mean_q_76`, averaged over the whole question text including "Choose from ..." and the options. Open questions: same tokens, so their answers are copied from `qcts_mean_q_76` (`reused.json`) |
 | `prune2drive_153` | 153 | 1 | T-FPS per camera, 16/58/26/16/26/11 tokens (FL, F, FR, BR, B, BL) |
 | `prune2drive_76` | 76 | 1 | T-FPS per camera, 8/29/13/8/13/5 tokens |
 
@@ -151,6 +153,8 @@ Commands: `python -m drivelmm_o1_select {attention,reference,select,generate}` (
 
 RTX 4090, one command (after pushing this branch): `scripts/rtx_4090/submit_select_quality.sh` (the usage lines are at its top). Run `LIMIT=10` first.
 Results: `~/my_drivelmmo1/outputs_quality/<config>/`; reference attention and selections: `~/my_drivelmmo1/selection/`; question attention: `~/my_drivelmmo1/attention_4090/`.
+
+The two `qcts_mean_*` configs have their own command: `scripts/rtx_4090/submit_qcts_mean.sh` (attention: `~/my_drivelmmo1/attention_4090_mean/`, ~1.8 GB; same results folder).
 
 Latency (efficiency benchmark, Prune2Drive 153 only): `scripts/rtx_4090/submit_efficiency_p2d.sh`, results in `~/my_drivelmmo1/outputs_eff_p2d/`.
 `Sel. (ms)` covers T-FPS (all six cameras at once) and the compaction.

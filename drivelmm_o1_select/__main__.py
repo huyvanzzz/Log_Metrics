@@ -5,9 +5,13 @@
   reference --checkpoint-dir CK --cache-dir CACHE --out SEL_DIR [--attn ATTN_DIR]
       -> SEL_DIR/{ref_attention.npy, ref_meta.json}               (qcts only; --attn: first compare 8 questions with an export
                                                                    made on another machine -> check.json)
-  select    --config {sum32_76,qcts_76} --attn ATTN_DIR --out SEL_DIR
+  question-mean --checkpoint-dir CK --cache-dir CACHE --out MEAN_DIR
+      -> MEAN_DIR/{attn_mean_q.npy, attn_mean_qa.npy, run.json, ref_attention_mean.npy, ref_meta_mean.json}   (qcts_mean_* only,
+                                                                   resumable; `select --attn MEAN_DIR` reads all of them)
+  select    --config {sum32_76,qcts_76,qcts_mean_q_76,qcts_mean_qa_76} --attn ATTN_DIR --out SEL_DIR
       -> SEL_DIR/<config>.npz, <config>_stats.json                (CPU)
   generate  --config NAME --checkpoint-dir CK --cache-dir CACHE --out OUT [--selection SEL_DIR] [--limit N]
+            [--reuse-open RUN]                                     (copy the open questions of a finished run with the same tokens)
       -> OUT/NAME/{run.json, predictions.jsonl, stages.jsonl, resources.json, merge.json}   (resumable)
 ATTN_DIR holds attn_last.npy and run.json, of `attention` or of the base run. ACC: python -m drivelmm_o1_prune acc --run-dir OUT/NAME
 """
@@ -64,6 +68,17 @@ def cmd_reference(args):
     print(f'reference attention: {array.shape}')
 
 
+def cmd_question_mean(args):
+    from drivelmm_o1.data import load_samples
+    from .question_mean import capture_for, extract_question_means, extract_reference_mean
+    samples = load_samples()
+    engine, source = _engine(args, capture_for(args.checkpoint_dir))
+    array = extract_reference_mean(engine, source, samples, args.out, batch_size=args.batch_size)
+    print(f'reference mean: {array.shape}')
+    extract_question_means(engine, source, samples, args.out, batch_size=args.batch_size)
+    print(f'question means: {len(samples)} questions -> {args.out}')
+
+
 def cmd_select(args):
     from drivelmm_o1.data import load_samples
     from .runner import select
@@ -71,7 +86,7 @@ def cmd_select(args):
     if method['family'] != 'scores':
         print(f'{method["name"]}: nothing to select offline')
         return
-    selected = select(method, load_samples(), args.attn, args.out, reference_dir=args.out)
+    selected = select(method, load_samples(), args.attn, args.out, reference_dir=args.attn if method.get('query') else args.out)
     print(f'{method["name"]}: selected {selected.shape} -> {Path(args.out) / (method["name"] + ".npz")}')
 
 
@@ -96,7 +111,7 @@ def cmd_generate(args):
         env = environment([out, args.checkpoint_dir])
         engine, source = _engine(args, None)
         write_json(out / 'merge.json', engine.model.merge_report)
-        run(engine, source, samples, method, out, args.batch_size, monitor, selected=selected, env=env)
+        run(engine, source, samples, method, out, args.batch_size, monitor, selected=selected, env=env, reuse=args.reuse_open)
     finally:
         monitor.stop()
 
@@ -104,12 +119,12 @@ def cmd_generate(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='drivelmm_o1_select', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name, func in (('attention', cmd_attention), ('reference', cmd_reference), ('select', cmd_select), ('generate', cmd_generate)):
+    for name, func in (('attention', cmd_attention), ('reference', cmd_reference), ('question-mean', cmd_question_mean), ('select', cmd_select), ('generate', cmd_generate)):
         p = sub.add_parser(name)
         p.set_defaults(func=func)
         p.add_argument('--out', required=True)
         if name in ('select', 'generate'):
-            p.add_argument('--config', required=True, choices=[c['name'] for c in config.CONFIGS])
+            p.add_argument('--config', required=True, choices=[c['name'] for c in config.ALL_CONFIGS])
         if name in ('reference', 'select'):
             p.add_argument('--attn', required=name == 'select')
         if name != 'select':
@@ -120,6 +135,7 @@ def main(argv=None):
         if name == 'generate':
             p.add_argument('--selection')
             p.add_argument('--limit', type=int)
+            p.add_argument('--reuse-open')
     args = parser.parse_args(argv)
     args.func(args)
 

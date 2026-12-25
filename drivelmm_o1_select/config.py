@@ -1,4 +1,4 @@
-"""The four fixed configurations. All keep original positions and use the generation policy of the pruning baselines.
+"""The fixed configurations. All keep original positions and use the generation policy of the pruning baselines.
 
 family 'scores': the visual tokens are chosen offline from the attention of the full model and removed before layer 0.
 family 'tfps'  : Prune2Drive; layer 0 sees every token, T-FPS per camera on the hidden states entering layer 1.
@@ -35,10 +35,14 @@ def _tfps(keep):
 
 
 CONFIGS = (_scores('sum32_76', 'sum32'), _scores('qcts_76', 'qcts'), _tfps(153), _tfps(76))
+# QCTS on the attention averaged over the question tokens (question_mean.py) instead of the last prompt token. `query` is set
+# only here: run.json of the finished runs above stores their dict as it is.
+MEAN_CONFIGS = (dict(_scores('qcts_mean_q_76', 'qcts'), query='mean_q'), dict(_scores('qcts_mean_qa_76', 'qcts'), query='mean_qa'))
+ALL_CONFIGS = CONFIGS + MEAN_CONFIGS
 
 
 def method_config(name):
-    for value in CONFIGS:
+    for value in ALL_CONFIGS:
         if value['name'] == name:
             return value
-    raise ValueError(f'Unknown configuration {name!r}; choose from {[c["name"] for c in CONFIGS]}')
+    raise ValueError(f'Unknown configuration {name!r}; choose from {[c["name"] for c in ALL_CONFIGS]}')
