@@ -35,9 +35,10 @@ def _tfps(keep):
 
 
 CONFIGS = (_scores('sum32_76', 'sum32'), _scores('qcts_76', 'qcts'), _tfps(153), _tfps(76))
-# QCTS on the attention averaged over the question tokens (question_mean.py) instead of the last prompt token. `query` is set
-# only here: run.json of the finished runs above stores their dict as it is.
-MEAN_CONFIGS = (dict(_scores('qcts_mean_q_76', 'qcts'), query='mean_q'), dict(_scores('qcts_mean_qa_76', 'qcts'), query='mean_qa'))
+# QCTS / Sum32 on the attention averaged over the question tokens (question_mean.py) instead of the last prompt token. `query`
+# is set only here: run.json of the finished runs above stores their dict as it is.
+MEAN_CONFIGS = (dict(_scores('qcts_mean_q_76', 'qcts'), query='mean_q'), dict(_scores('qcts_mean_qa_76', 'qcts'), query='mean_qa'),
+                dict(_scores('sum32_mean_qa_76', 'sum32'), query='mean_qa'))
 ALL_CONFIGS = CONFIGS + MEAN_CONFIGS
 
 

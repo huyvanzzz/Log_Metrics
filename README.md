@@ -140,6 +140,7 @@ Every stage writes disk-used peak / growth, RSS and system-RAM peak, torch VRAM 
 | `qcts_76` | 76 | 0 | layer with the largest Jensen-Shannon divergence from the reference question "What is shown in these images?"; top 76 of that layer. Query = last token (MAP averages the question tokens), no diversification |
 | `qcts_mean_q_76` | 76 | 0 | as `qcts_76`, but the attention is averaged over the question tokens (MAP Eq. 1), for the question and for the reference question; multiple choice: only the question, up to its `?` |
 | `qcts_mean_qa_76` | 76 | 0 | as `qcts_mean_q_76`, averaged over the whole question text including "Choose from ..." and the options. Open questions: same tokens, so their answers are copied from `qcts_mean_q_76` (`reused.json`) |
+| `sum32_mean_qa_76` | 76 | 0 | as `sum32_76`, but the attention of each layer is the mean over the question text including "Choose from ..." and the options (the `qa` tokens of `qcts_mean_qa_76`) instead of the last prompt token |
 | `prune2drive_153` | 153 | 1 | T-FPS per camera, 16/58/26/16/26/11 tokens (FL, F, FR, BR, B, BL) |
 | `prune2drive_76` | 76 | 1 | T-FPS per camera, 8/29/13/8/13/5 tokens |
 
@@ -155,6 +156,9 @@ RTX 4090, one command (after pushing this branch): `scripts/rtx_4090/submit_sele
 Results: `~/my_drivelmmo1/outputs_quality/<config>/`; reference attention and selections: `~/my_drivelmmo1/selection/`; question attention: `~/my_drivelmmo1/attention_4090/`.
 
 The two `qcts_mean_*` configs have their own command: `scripts/rtx_4090/submit_qcts_mean.sh` (attention: `~/my_drivelmmo1/attention_4090_mean/`, ~1.8 GB; same results folder).
+
+`sum32_mean_qa_76` measures nothing: `scripts/rtx_4090/submit_sum32_mean.sh` downloads `attn_mean_qa.npy` + `run.json` (files of `attention_4090_mean/`) from a public Kaggle dataset, named at submit
+time by `ATTN_DATASET=<owner>/<name>`, then selects, generates and computes ACC (same results and selection folders; usage at the top of the script).
 
 Latency (efficiency benchmark, Prune2Drive 153 only): `scripts/rtx_4090/submit_efficiency_p2d.sh`, results in `~/my_drivelmmo1/outputs_eff_p2d/`.
 `Sel. (ms)` covers T-FPS (all six cameras at once) and the compaction.
