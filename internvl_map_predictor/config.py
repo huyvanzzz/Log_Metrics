@@ -28,7 +28,7 @@ SPLIT_CFG = dict(
 )
 
 TRAIN_CFG = dict(
-    epochs=10,
+    epochs=25,
     batch_size=32,
     lr=3e-4,
     weight_decay=0.01,
