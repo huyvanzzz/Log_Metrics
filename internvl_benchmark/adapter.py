@@ -197,8 +197,15 @@ def prepare_visual_transfer(projected, selections=None):
     return torch.from_numpy(compact)
 
 
-def fuse_and_compact(adapter, rows, projected, *, topk=False, device=None):
+def fuse_and_compact(adapter, rows, projected, *, topk=False, device=None, rope_extra=512):
+    """rope_extra: generated tokens the RoPE table must cover beyond the longest prompt. After pruning the
+    compact KV is shorter than the original positions, so _sdpa sizes RoPE by this bound (prompt + rope_extra),
+    not by the KV length; a decode position past it is an out-of-bounds gather. Default 512 = the benchmark's
+    generation limit; callers that generate more (Prune2Drive TPE on test_llama, 1024) pass their max_new_tokens.
+    Only the slice length changes: the native table already holds max_position_embeddings rows."""
     import numpy as np
+    if type(rope_extra) is not int or rope_extra < 1:
+        raise ValueError('rope_extra must be a positive integer')
     embed=adapter.get_input_embeddings()
     device=torch.device(device or embed.weight.device)
     dtype=embed.weight.dtype
@@ -212,7 +219,7 @@ def fuse_and_compact(adapter, rows, projected, *, topk=False, device=None):
     if len(frame_shape)<2 or any(tuple(frame.shape)!=frame_shape for frame in projected):
         raise ValueError('Projected frames must share visual token and hidden dimensions')
     visual_count=int(np.prod(frame_shape[:-1]))
-    rotary_bound=max(len(row['input_ids']) for row in rows)+512
+    rotary_bound=max(len(row['input_ids']) for row in rows)+rope_extra
     for layer in adapter.model.layers:
         layer.attention._rope_seq_len=rotary_bound
     packed=[]

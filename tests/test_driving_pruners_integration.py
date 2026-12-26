@@ -689,3 +689,62 @@ def test_reporting_uses_drivevqa_eval_on_the_full_split(tmp_path):
     atomic_json(tmp_path / 'requested.json', dict(configs=['perfect']))
     row = reporting.score_benchmark(tmp_path)[0]
     assert row['scored'] and row['ACC-overall'] == 1.0 and row['BLEU-4'] > 0.99 and row['CIDEr'] > 5
+
+
+class _FakeAttention:
+    pass
+
+
+class _FakeAdapter:
+    """Only what fuse_and_compact touches: input embeddings and model.layers[*].attention."""
+
+    def __init__(self, layers=3, hidden=4):
+        self.embed = torch.nn.Embedding(64, hidden)
+        self.model = type('M', (), {})()
+        self.model.layers = [type('L', (), {'attention': _FakeAttention()})() for _ in range(layers)]
+
+    def get_input_embeddings(self):
+        return self.embed
+
+
+def _fake_rows(lengths, visual=2, hidden=4):
+    rows = [dict(input_ids=[1] * n, image_positions=list(range(1, 1 + visual))) for n in lengths]
+    return rows, [torch.zeros(visual, hidden) for _ in rows]
+
+
+def test_fuse_rope_bound_covers_requested_generation():
+    from internvl_benchmark.adapter import fuse_and_compact
+    adapter = _FakeAdapter()
+    rows, feats = _fake_rows([10, 13])
+    fuse_and_compact(adapter, rows, feats, device='cpu')
+    assert {layer.attention._rope_seq_len for layer in adapter.model.layers} == {13 + 512}  # default unchanged
+    fuse_and_compact(adapter, rows, feats, device='cpu', rope_extra=1024)
+    assert {layer.attention._rope_seq_len for layer in adapter.model.layers} == {13 + 1024}
+    for bad in (0, -1, 1.5, True):
+        with pytest.raises(ValueError):
+            fuse_and_compact(adapter, rows, feats, device='cpu', rope_extra=bad)
+
+
+def test_run_batch_passes_max_new_tokens_to_rope_bound(monkeypatch):
+    import internvl_benchmark.adapter as adapter_mod
+    from internvl_driving_pruners import bench, engine
+    seen = {}
+    monkeypatch.setattr(adapter_mod, 'fuse_and_compact', lambda *a, **k: seen.update(k) or {})
+    monkeypatch.setattr(engine, 'generate', lambda *a, **k: ([[2]], dict(kept={}, visual_alive=[[PER * VIEWS]], selection_seconds=0.0)))
+    monkeypatch.setattr(engine, 'records', lambda tok, gen: [dict(prediction='x')])
+    rows = [dict(image_positions=list(range(PER * VIEWS)))]
+    bench.run_batch(None, None, rows, [None], {}, max_new_tokens=1024)
+    assert seen['rope_extra'] == 1024
+    bench.run_batch(None, None, rows, [None], {})
+    assert seen['rope_extra'] == 512
+
+
+def test_pruned_decode_past_512_tokens(tiny):
+    """Regression (TPE trial 3 on Kaggle): with layers >= 1 pruned, decode positions past prompt+512 indexed
+    outside the RoPE slice (CUDA: device-side assert; CPU: IndexError). generate()'s eos default is the real
+    id 92542, outside the tiny vocabulary, so the row runs all 600 steps."""
+    from internvl_driving_pruners import bench
+    from internvl_driving_pruners.prune2drive import make_plan
+    rows, feats = rows_and_features(1)
+    result, _ = bench.run_batch(tiny, Tok(), rows, feats, make_plan(1, [8] * VIEWS), max_new_tokens=600)
+    assert result[0]['generated_length'] == 600 and result[0]['stop_reason'] == 'length'

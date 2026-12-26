@@ -64,7 +64,16 @@ Code gốc `fastv_forward`; code ở đây `prune2drive.make_plan` + `engine.pre
 4. Layer 1–23 chỉ chạy trên chuỗi đã rút gọn, mask causal trên chuỗi đó.
 5. **Decode:** layer 0 vẫn dùng KV đầy đủ (1536 token ảnh), layer 1–23 dùng KV đã cắt. Vị trí của token mới
    sinh tính theo độ dài chuỗi gốc. Chỉ cắt ở prefill, không cắt lại khi decode.
-6. Greedy, dừng ở EOS `<|im_end|>`, tối đa 512 token.
+6. Greedy, dừng ở EOS `<|im_end|>`, tối đa 512 token (benchmark) hoặc 1024 token (TPE trên `test_llama.json`).
+7. **Bảng RoPE phải đủ cho mọi vị trí decode.** Sau khi cắt, KV của layer 1–23 ngắn hơn vị trí RoPE gốc, nên
+   `internvl_benchmark/adapter.py::_sdpa` lấy bảng cos/sin theo giới hạn `độ dài prompt dài nhất + rope_extra`
+   (đặt trong `fuse_and_compact`), không theo độ dài KV. `bench.run_batch` truyền `rope_extra = max_new_tokens`;
+   mặc định 512 cho các nơi gọi khác. Trước bản sửa này giới hạn cố định là prompt + 512, nên khi TPE (1024 token)
+   có câu sinh quá ~512 token thì vị trí vượt bảng: trên GPU là `device-side assert` (`vectorized gather kernel
+   index out of bounds`), trên CPU là `IndexError`. Đã gặp ở trial 3 của lần chạy `search/` đầu tiên.
+   Nới giới hạn không đổi giá trị cos/sin: bảng gốc của InternLM2 tạo sẵn `max_position_embeddings` = 32768 hàng
+   (`modeling_internlm2.py` `InternLM2RotaryEmbedding.__init__` / `forward` chỉ cắt `cos_cached[:seq_len]`, chỉ tính
+   lại khi `seq_len > 32768`; với rope_scaling `dynamic` thì base chỉ đổi khi `seq_len > 32768`).
 
 ### 1.4 Tìm tỉ lệ từng camera bằng TPE
 Paper Sec. 3.2 (Eq. 1–2) và Bảng 8 phụ lục; code gốc `run_drive_nni.py` / `drive_nni.py`; code ở đây
@@ -154,6 +163,8 @@ cắt trước layer 0. Cách tính này **có lợi cho Prune2Drive**.
 | Điểm TPE: ACC = ký tự đầu output == GT từng câu, yes/no vào language, trừ `λ·Σα` | `test_tpe_score_choice_rows_first_character` |
 | Lần chạy cũ (train, ACC yes/no) vẫn chuẩn bị được | `test_prepare_tpe_takes_rows_500_to_1000_and_yes_no_acc`, `test_tpe_score_split_by_acc_type` |
 | TPE: trial đầu, chạy tiếp sau khi ngắt, `best.json` v1 và v2 (tỉ lệ thô) | `test_tpe_storage_resume_and_best`, `test_tpe_best_v2_keeps_raw_ratios` |
+| Giới hạn RoPE = prompt dài nhất + `rope_extra` (mặc định 512); `run_batch` truyền `max_new_tokens` | `test_fuse_rope_bound_covers_requested_generation`, `test_run_batch_passes_max_new_tokens_to_rope_bound` |
+| Cắt ở layer 1 rồi sinh 600 token không lỗi (bỏ bản sửa thì `IndexError: index 2055 ... size 2055`) | `test_pruned_decode_past_512_tokens` (cần transformers 4.46.3) |
 | Trên GPU khi chạy: engine không cắt phải sinh đúng từng token như HF (preflight) | `bench.preflight` |
 
 Thứ tự camera: `camera_paths` trong dataset là dict có tên (`Front`, `Front-Left`, …); cache xếp theo
@@ -187,7 +198,12 @@ PREVIOUS_OUTPUT = ''
 1. `SMOKE = True` → Save & Run All. Kết quả ở `.../internvl_driving_pruners_tpe/smoke/`. Cell 3 phải in
    `rows llama-500 ... llama-999 | one-letter GT (ACC): 127 | language: 373`. Cell cuối in số câu chữ cái đúng theo ký tự
    đầu (ACC), đúng nguyên văn, số output là 1 chữ cái, và 10 ví dụ câu hỏi / GT / output.
-2. `SMOKE = False` → Save & Run All (OUTPUT riêng `search/`). Một lần tìm, một GPU. Thời gian: chưa đo.
+2. `SMOKE = False` → Save & Run All (OUTPUT riêng `search/`). Một lần tìm, một GPU. Thời gian: chưa đo (log lần
+   đầu: trial 0 ~10.5 phút, trial 1–2 ~7.5 phút mỗi trial).
+
+**Lần chạy `search/` lỗi ở trial 3** (`device-side assert`, xem mục 1.3 bước 7): sau bản sửa RoPE, `code_identity`
+đổi (băm cả `bench.py` và `internvl_benchmark/adapter.py`), nên OUTPUT cũ **không chạy tiếp được** (`read_run` báo
+"choose a new OUTPUT"). Chạy lại từ đầu: Save & Run All với `PREVIOUS_OUTPUT = ''` (phiên Kaggle mới có `/kaggle/working` trống). Suy luận, chưa kiểm tra: cùng seed 2026 nên TPE có lẽ đề xuất lại đúng các α của trial 0–3.
 
 **Kết quả** ở `/kaggle/working/internvl_driving_pruners_tpe/search/`:
 - `best.json` (schema v2): `ratios` (thô), `sum_ratios`, `search_tokens`, `counts` (lúc tìm), `score`, `reward`,

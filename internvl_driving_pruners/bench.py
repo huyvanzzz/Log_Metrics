@@ -44,7 +44,8 @@ def run_batch(model, tokenizer, rows, features, plan, *, max_new_tokens=512):
     """Generate one batch. Returns per-row records with kept-token diagnostics."""
     from internvl_benchmark.adapter import fuse_and_compact
     from .engine import generate, records
-    fused = fuse_and_compact(model, rows, features, topk=False)
+    # RoPE must cover every decode position (max_new_tokens may exceed the default 512, e.g. TPE on test_llama).
+    fused = fuse_and_compact(model, rows, features, topk=False, rope_extra=max_new_tokens)
     generated, info = generate(model, fused, rows, plan, max_new_tokens=max_new_tokens)
     result = records(tokenizer, generated)
     visual = len(rows[0]['image_positions'])
