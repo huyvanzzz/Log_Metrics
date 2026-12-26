@@ -8,7 +8,8 @@
   question-mean --checkpoint-dir CK --cache-dir CACHE --out MEAN_DIR
       -> MEAN_DIR/{attn_mean_q.npy, attn_mean_qa.npy, run.json, ref_attention_mean.npy, ref_meta_mean.json}   (qcts_mean_* only,
                                                                    resumable; `select --attn MEAN_DIR` reads all of them)
-  select    --config {sum32_76,qcts_76,qcts_mean_q_76,qcts_mean_qa_76} --attn ATTN_DIR --out SEL_DIR
+  select    --config NAME --attn ATTN_DIR --out SEL_DIR [--cache-dir CACHE]          (CACHE: qcts_mean_q_57_div19, div_76 and
+                                                                   div_raw_76; the last two need no --attn)
       -> SEL_DIR/<config>.npz, <config>_stats.json                (CPU)
   generate  --config NAME --checkpoint-dir CK --cache-dir CACHE --out OUT [--selection SEL_DIR] [--limit N]
             [--reuse-open RUN]                                     (copy the open questions of a finished run with the same tokens)
@@ -86,7 +87,15 @@ def cmd_select(args):
     if method['family'] != 'scores':
         print(f'{method["name"]}: nothing to select offline')
         return
-    selected = select(method, load_samples(), args.attn, args.out, reference_dir=args.attn if method.get('query') else args.out)
+    features = None
+    if 'diversity' in method:
+        if not args.cache_dir:
+            raise SystemExit(f'{method["name"]} needs --cache-dir')
+        from drivelmm_o1.vision_cache.cache import FeatureStore
+        features = FeatureStore.open(args.cache_dir)
+    if method['score'] != 'diversity' and not args.attn:
+        raise SystemExit(f'{method["name"]} needs --attn')
+    selected = select(method, load_samples(), args.attn, args.out, reference_dir=args.attn if method.get('query') else args.out, features=features)
     print(f'{method["name"]}: selected {selected.shape} -> {Path(args.out) / (method["name"] + ".npz")}')
 
 
@@ -126,7 +135,9 @@ def main(argv=None):
         if name in ('select', 'generate'):
             p.add_argument('--config', required=True, choices=[c['name'] for c in config.ALL_CONFIGS])
         if name in ('reference', 'select'):
-            p.add_argument('--attn', required=name == 'select')
+            p.add_argument('--attn')
+        if name == 'select':
+            p.add_argument('--cache-dir')
         if name != 'select':
             p.add_argument('--checkpoint-dir', required=True)
             p.add_argument('--cache-dir', required=True)

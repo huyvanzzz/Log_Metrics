@@ -14,17 +14,42 @@ from drivelmm_o1_prune.engine import generate_batch
 from drivelmm_o1_prune.positions import positions
 from drivelmm_o1_prune.runner import PruneStore, _read_jsonl
 
-from . import scores
+from . import diversity, scores
 from .config import LAYERS, VISUAL
 from .question_mean import REF_MEAN_META, REF_MEAN_NAME, attention_name
 from .reference import META_NAME, REF_NAME, check_order
 from .session import SelectionSession
 
 
-def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS, visual=VISUAL):
+def _fill_with_diverse(method, samples, features, target, visual):
+    """[N, keep] ids in image order: the `target` ids of each question ([N, target] or None) + diverse tokens of its frame."""
+    selected = np.empty((len(samples), method['keep']), dtype=np.uint16)
+    by_frame = {}
+    for n, sample in enumerate(samples):
+        by_frame.setdefault(sample['frame'], []).append(n)
+    for frame, rows in by_frame.items():
+        products = diversity.gram(features.get(frame), method['diversity'])
+        if len(products) != visual:
+            raise ValueError(f'the feature cache has {len(products)} visual tokens per frame, expected {visual}')
+        if target is None:                # no question involved: one choice per frame
+            selected[rows] = np.sort(diversity.complete(products, [], method['keep'], method['diversity']))
+        else:
+            for n in rows:
+                selected[n] = np.sort(diversity.complete(products, target[n], method['keep'], method['diversity']))
+    return selected
+
+
+def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS, visual=VISUAL, features=None):
     """Choose the tokens of every question of the split: <out_dir>/<name>.npz (selected, ids; qcts: layer, js).
-    A config with `query` reads the question means of that kind and the reference mean, the others the last-token files."""
+    A config with `query` reads the question means of that kind and the reference mean, the others the last-token files.
+    A config with `diversity` also reads `features` (FeatureStore); with target 0 it reads no attention at all."""
     out_dir = Path(out_dir)
+    if 'diversity' in method and features is None:
+        raise ValueError(f'{method["name"]} needs the image features (--cache-dir)')
+    if method['score'] == 'diversity':
+        return _save(method, samples, _fill_with_diverse(method, samples, features, None, visual), out_dir, visual)
+    if attn_dir is None:
+        raise ValueError(f'{method["name"]} needs the attention (--attn)')
     query = method.get('query')
     attn_name = attention_name(query) if query else 'attn_last.npy'
     ref_name, meta_name = (REF_MEAN_NAME, REF_MEAN_META) if query else (REF_NAME, META_NAME)
@@ -32,7 +57,7 @@ def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS
     attention = scores.load_attention(Path(attn_dir) / attn_name, layers=layers, visual=visual)
     if len(attention) != len(samples):
         raise ValueError(f'the export has {len(attention)} rows for {len(samples)} questions')
-    extra = {}
+    extra, stats = {}, {}
     if method['score'] == 'sum32':
         values = scores.sum_layers(attention)
     elif method['score'] == 'qcts':
@@ -46,14 +71,23 @@ def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS
     else:
         raise ValueError(f'unknown score {method["score"]!r}')
     selected = scores.top_k(values, method['keep'])
+    if extra:
+        stats = dict(question=meta['question'], layer_histogram=np.bincount(extra['layer'], minlength=layers).tolist(), mean_js=float(extra['js'].mean()))
+    if 'diversity' in method:
+        top = selected
+        selected = _fill_with_diverse(method, samples, features, scores.top_k(values, method['target']), visual)
+        stats['mean_overlap_with_top_k'] = float(np.mean([len(np.intersect1d(a, b)) for a, b in zip(selected, top)]))
+    return _save(method, samples, selected, out_dir, visual, extra, stats)
+
+
+def _save(method, samples, selected, out_dir, visual, extra=None, more_stats=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp = out_dir / f'{method["name"]}.npz.tmp'
     with open(tmp, 'wb') as handle:
-        np.savez(handle, selected=selected, ids=np.array([s['id'] for s in samples]), **extra)
+        np.savez(handle, selected=selected, ids=np.array([s['id'] for s in samples]), **(extra or {}))
     os.replace(tmp, out_dir / f'{method["name"]}.npz')
     stats = dict(config=method, rows=len(samples), tokens_per_camera=(np.bincount(selected.ravel() // (visual // 6), minlength=6) / len(samples)).tolist())
-    if extra:
-        stats.update(question=meta['question'], layer_histogram=np.bincount(extra['layer'], minlength=layers).tolist(), mean_js=float(extra['js'].mean()))
+    stats.update(more_stats or {})
     write_json(out_dir / f'{method["name"]}_stats.json', stats)
     return selected
 

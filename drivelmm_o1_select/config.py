@@ -1,6 +1,7 @@
 """The fixed configurations. All keep original positions and use the generation policy of the pruning baselines.
 
-family 'scores': the visual tokens are chosen offline from the attention of the full model and removed before layer 0.
+family 'scores': the visual tokens are chosen offline from the attention of the full model and removed before layer 0
+                 (DIVERSITY_CONFIGS: partly or only from the image features).
 family 'tfps'  : Prune2Drive; layer 0 sees every token, T-FPS per camera on the hidden states entering layer 1.
 """
 from drivelmm_o1_prune.config import DTYPE, GENERATION, LAYERS, NUM_VIEWS, VISUAL
@@ -40,7 +41,11 @@ CONFIGS = (_scores('sum32_76', 'sum32'), _scores('qcts_76', 'qcts'), _tfps(153),
 MEAN_CONFIGS = (dict(_scores('qcts_mean_q_76', 'qcts'), query='mean_q'), dict(_scores('qcts_mean_qa_76', 'qcts'), query='mean_qa'),
                 dict(_scores('sum32_mean_qa_76', 'sum32'), query='mean_qa'),
                 dict(_scores('sum32_mean_q_76', 'sum32'), query='mean_q'))
-ALL_CONFIGS = CONFIGS + MEAN_CONFIGS
+# `target` tokens of qcts_mean_q_76 (0: none) filled up to 76 with diverse ones (diversity.py; `diversity`: unit-length or raw features).
+DIVERSITY_CONFIGS = (dict(_scores('qcts_mean_q_57_div19', 'qcts'), query='mean_q', target=57, diversity='unit'),
+                     dict(_scores('div_76', 'diversity'), target=0, diversity='unit'),
+                     dict(_scores('div_raw_76', 'diversity'), target=0, diversity='raw'))
+ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS
 
 
 def method_config(name):

@@ -142,6 +142,9 @@ Every stage writes disk-used peak / growth, RSS and system-RAM peak, torch VRAM 
 | `qcts_mean_qa_76` | 76 | 0 | as `qcts_mean_q_76`, averaged over the whole question text including "Choose from ..." and the options. Open questions: same tokens, so their answers are copied from `qcts_mean_q_76` (`reused.json`) |
 | `sum32_mean_qa_76` | 76 | 0 | as `sum32_76`, but the attention of each layer is the mean over the question text including "Choose from ..." and the options (the `qa` tokens of `qcts_mean_qa_76`) instead of the last prompt token |
 | `sum32_mean_q_76` | 76 | 0 | as `sum32_mean_qa_76`, mean over the question only (the `q` tokens of `qcts_mean_q_76`); open questions keep the same tokens as `sum32_mean_qa_76` |
+| `qcts_mean_q_57_div19` | 76 | 0 | the 57 best tokens of `qcts_mean_q_76` + 19 diverse tokens: each step adds the token with the largest part outside the span of the kept ones (MAP Eq. 4 without its attention factor, every token scaled to length 1) |
+| `div_76` | 76 | 0 | 76 diverse tokens, no attention and no question: the same for every question of a frame. First token: lowest mean cosine to the whole image |
+| `div_raw_76` | 76 | 0 | as `div_76`, but on the features as they are, so longer tokens are also preferred. First token: the longest |
 | `prune2drive_153` | 153 | 1 | T-FPS per camera, 16/58/26/16/26/11 tokens (FL, F, FR, BR, B, BL) |
 | `prune2drive_76` | 76 | 1 | T-FPS per camera, 8/29/13/8/13/5 tokens |
 
@@ -161,6 +164,9 @@ The two `qcts_mean_*` configs have their own command: `scripts/rtx_4090/submit_q
 The two `sum32_mean_*` configs measure nothing: `scripts/rtx_4090/submit_sum32_mean.sh` downloads `attn_mean_qa.npy`, `attn_mean_q.npy` + `run.json` (files of `attention_4090_mean/`) from the public
 Kaggle dataset `huynguyn12123/attn-mean-2b` (the DriveLMM-o1 8B files despite the name), selects, then generates and computes ACC for both configs in one job (same results and selection folders;
 usage at the top of the script).
+
+The diversity configs (`qcts_mean_q_57_div19`, `div_76`, `div_raw_76`) have one command: `scripts/rtx_4090/submit_diversity.sh`. It downloads the attention from the same Kaggle dataset, selects from the
+attention and the Part A feature cache (`select --cache-dir`), then generates and computes ACC for the three in one job (same results and selection folders).
 
 Latency (efficiency benchmark, Prune2Drive 153 only): `scripts/rtx_4090/submit_efficiency_p2d.sh`, results in `~/my_drivelmmo1/outputs_eff_p2d/`.
 `Sel. (ms)` covers T-FPS (all six cameras at once) and the compaction.
