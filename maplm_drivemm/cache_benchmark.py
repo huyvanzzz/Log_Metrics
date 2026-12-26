@@ -95,12 +95,19 @@ def prepare_smoke_cache(manifest, resolve, count, directory):
     write_json(directory / 'manifest.json', compact)
 
 
-def run_trial(args, model, cache, output, batch_size, *, frames=None):
+def run_trial(args, model, cache, output, batch_size, *, frames=None, method=None):
     kind = 'smoke' if frames is not None else 'full'
-    output.mkdir()
-    command = [sys.executable, '-u', '-m', 'maplm_drivemm', '--split', 'test', '--views', 'all',
-               '--batch-size', str(batch_size), '--model-dir', str(model),
-               '--max-new-tokens', str(args.max_new_tokens), '--output', str(output)]
+    command = [sys.executable, '-u', '-m']
+    if method is None:
+        command += ['maplm_drivemm', '--views', 'all']
+    else:
+        command += ['maplm_drivemm.mvpruner', '--config', method]
+    command += ['--split', 'test', '--batch-size', str(batch_size), '--model-dir', str(model),
+                '--max-new-tokens', str(args.max_new_tokens), '--output', str(output)]
+    if method is not None:
+        # The MVPruner CLI creates a separate result directory under --output for each preset.
+        output = output / method
+    output.mkdir(parents=True)
     if cache is not None:
         command += ['--feature-cache', str(cache)]
     if frames is not None:

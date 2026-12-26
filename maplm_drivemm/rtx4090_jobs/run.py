@@ -8,8 +8,10 @@ import subprocess
 from huggingface_hub import snapshot_download
 
 from drivemm_baseline.model import download_model
+from drivemm_baseline.files import write_json
 from maplm_drivemm.cache_benchmark import run_trial, save_summary
 from maplm_drivemm.data import DATASET, REVISION, load_frames, resolve_file
+from maplm_drivemm.mvpruner import STAGE_KEEP
 
 
 def stage_dataset(directory, patterns):
@@ -26,12 +28,13 @@ def log_disk(directory, stage):
         print(f'MAPLM_DISK {stage}: {free / 1e9:.2f} GB available ({free} bytes)', flush=True)
 
 
-def select_batch(args, model, output, report):
+def select_batch(args, model, output, report, method=None):
     def smoke(batch_size):
-        row = run_trial(args, model, None, output / f'smoke_b{batch_size}', batch_size, frames=args.smoke_frames)
+        row = run_trial(args, model, None, output / f'smoke_b{batch_size}', batch_size,
+                        frames=args.smoke_frames, method=method)
         report['runs'].append(row)
         report['status'] = f'smoke_b{batch_size}_{row["status"]}'
-        save_summary(output, report)
+        save_summary(output / method if method else output, report)
         return row['status']
 
     if smoke(2) != 'ok':
@@ -44,9 +47,48 @@ def select_batch(args, model, output, report):
     return None
 
 
+def run_benchmarks(args, model, output, common, methods):
+    """One GPU, isolated subprocesses for each trial, one shared set of source images and weights."""
+    reports = {}
+    staged = False
+    for method in methods:
+        label = method or 'baseline'
+        print(f'Starting {label}', flush=True)
+        directory = output / method if method else output
+        if method:
+            directory.mkdir()
+        report = dict(common, runs=[])
+        reports[label] = report
+        if method:
+            report.update(method=method, stage_keep_ratio=STAGE_KEEP[method])
+        try:
+            batch = select_batch(args, model, output, report, method)
+            if batch is None:
+                continue
+            report['selected_batch_size'] = batch
+            save_summary(directory, report)
+            if not staged:
+                print('Staging all MAPLM test source images in the same local dataset directory', flush=True)
+                stage_dataset(args.dataset_dir, ['data/test/images/*'])
+                log_disk(args.work, 'after_full_test_images')
+                staged = True
+            full = run_trial(args, model, None, output / 'full', batch, method=method)
+            report['runs'].append(full)
+            report['status'] = f'full_{full["status"]}'
+        except Exception as exc:
+            report.update(status='error', error=str(exc))
+            raise
+        finally:
+            save_summary(directory, report)
+            if method:
+                write_json(output / 'summary.json', dict(order=methods, reports=reports))
+    return 0 if all(report['status'] == 'full_ok' for report in reports.values()) else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('work', type=Path)
+    parser.add_argument('--mvpruner', action='store_true', help='Run MVPruner 90 then 95 within one allocation')
     args = parser.parse_args()
     args.smoke_frames = 8
     args.max_new_tokens = 48
@@ -58,7 +100,7 @@ def main():
         text=True,
     ).strip()
     report = dict(status='running', gpu=gpu, precision='fp16', vision_input='images',
-                  views='all', max_new_tokens=args.max_new_tokens, runs=[])
+                  views='all', max_new_tokens=args.max_new_tokens)
     print(f'GPU (name, total MiB, free MiB): {gpu}', flush=True)
     try:
         args.dataset_dir = args.work / 'dataset'
@@ -71,24 +113,12 @@ def main():
         log_disk(args.work, 'after_smoke_images')
         model = Path(model_dir).resolve() if model_dir else download_model(args.work / 'model')
         log_disk(args.work, 'after_checkpoint')
-        selected_batch = select_batch(args, model, output, report)
-        if selected_batch is None:
-            return 1
-        report['selected_batch_size'] = selected_batch
-        save_summary(output, report)
-
-        print('Staging all MAPLM test source images in the same local dataset directory', flush=True)
-        stage_dataset(args.dataset_dir, ['data/test/images/*'])
-        log_disk(args.work, 'after_full_test_images')
-        full = run_trial(args, model, None, output / 'full', selected_batch)
-        report['runs'].append(full)
-        report['status'] = f'full_{full["status"]}'
-        return 0 if full['status'] == 'ok' else 1
     except Exception as exc:
-        report.update(status='error', error=str(exc))
-        raise
-    finally:
+        report.update(status='error', error=str(exc), runs=[])
         save_summary(output, report)
+        raise
+    methods = ('mvpruner_90', 'mvpruner_95') if args.mvpruner else (None,)
+    return run_benchmarks(args, model, output, report, methods)
 
 
 if __name__ == '__main__':

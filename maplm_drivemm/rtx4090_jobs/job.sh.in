@@ -2,14 +2,10 @@
 set -Eeuo pipefail
 umask 077
 
-JOB_SCRATCH="${MAPLM_JOB_SCRATCH:-${SLURM_TMPDIR:-}}"
-if [[ -z "$JOB_SCRATCH" ]]; then
-    printf 'Set MAPLM_JOB_SCRATCH to the scheduler-managed per-job directory on the GPU node.\n' >&2
-    exit 2
-fi
+JOB_SCRATCH="${MAPLM_JOB_SCRATCH:-${SLURM_TMPDIR:-/tmp}}"
 JOB_SCRATCH="$(realpath -e -- "$JOB_SCRATCH")"
-if [[ "$JOB_SCRATCH" != /tmp/* || ! -d "$JOB_SCRATCH" || ! -w "$JOB_SCRATCH" ]]; then
-    printf 'Expected a writable per-job directory under /tmp, got %s\n' "$JOB_SCRATCH" >&2
+if [[ ( "$JOB_SCRATCH" != /tmp && "$JOB_SCRATCH" != /tmp/* ) || ! -d "$JOB_SCRATCH" || ! -w "$JOB_SCRATCH" ]]; then
+    printf 'Expected a writable scratch directory at or below /tmp, got %s\n' "$JOB_SCRATCH" >&2
     exit 2
 fi
 gpu="$(nvidia-smi --query-gpu=name --format=csv,noheader)"
@@ -46,20 +42,21 @@ if python -m pip install -q --no-cache-dir --no-deps --target "$WORK/packages" \
     'git+https://github.com/zhijian11/RoboTron-Drive.git@d384f4363f1a882c8e92e96eb60268c84f879eac' \
     > "$REPORT/setup.log" 2>&1; then
     status=0
-    python -m maplm_drivemm.rtx4090_jobs.run "$WORK" > "$REPORT/job.log" 2>&1 || status=$?
+    python -m maplm_drivemm.rtx4090_jobs.run "$WORK"@RUN_MODE@ > "$REPORT/job.log" 2>&1 || status=$?
 else
     status=$?
 fi
-for relative in summary.json summary.csv \
-                smoke_b1/metrics.json smoke_b1/resources.json smoke_b1/worker.log \
-                smoke_b2/metrics.json smoke_b2/resources.json smoke_b2/worker.log \
-                smoke_b4/metrics.json smoke_b4/resources.json smoke_b4/worker.log \
-                full/metrics.json full/resources.json full/predictions.jsonl full/worker.log; do
-    if [[ -f "$WORK/results/$relative" ]]; then
-        mkdir -p -- "$(dirname "$REPORT/$relative")"
-        cp --no-clobber -- "$WORK/results/$relative" "$REPORT/$relative"
-    fi
-done
+if [[ -d "$WORK/results" ]]; then
+    cd "$WORK/results"
+    shopt -s nullglob
+    for file in summary.{json,csv} mvpruner_{90,95}/summary.{json,csv} \
+                {smoke_b1,smoke_b2,smoke_b4,full}/{,mvpruner_90/,mvpruner_95/}{metrics.json,resources.json,worker.log} \
+                full/{,mvpruner_90/,mvpruner_95/}predictions.jsonl; do
+        if [[ -f "$file" ]]; then
+            cp --no-clobber --parents -- "$file" "$REPORT/"
+        fi
+    done
+fi
 printf 'MAPLM_DISK exit\n'
 df -h -- "$WORK" "$REPORT" || true
 printf 'MAPLM_JOB_EXIT %s report=%s\n' "$status" "$REPORT"
