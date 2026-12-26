@@ -158,8 +158,9 @@ Results: `~/my_drivelmmo1/outputs_quality/<config>/`; reference attention and se
 
 The two `qcts_mean_*` configs have their own command: `scripts/rtx_4090/submit_qcts_mean.sh` (attention: `~/my_drivelmmo1/attention_4090_mean/`, ~1.8 GB; same results folder).
 
-The two `sum32_mean_*` configs measure nothing (`CONFIG=sum32_mean_q_76` picks the question-only one; default `sum32_mean_qa_76`): `scripts/rtx_4090/submit_sum32_mean.sh` downloads `attn_mean_qa.npy` / `attn_mean_q.npy` + `run.json` (files of `attention_4090_mean/`) from a public Kaggle dataset, named at submit
-time by `ATTN_DATASET=<owner>/<name>`, then selects, generates and computes ACC (same results and selection folders; usage at the top of the script).
+The two `sum32_mean_*` configs measure nothing: `scripts/rtx_4090/submit_sum32_mean.sh` downloads `attn_mean_qa.npy`, `attn_mean_q.npy` + `run.json` (files of `attention_4090_mean/`) from the public
+Kaggle dataset `huynguyn12123/attn-mean-2b` (the DriveLMM-o1 8B files despite the name), selects, then generates and computes ACC for both configs in one job (same results and selection folders;
+usage at the top of the script).
 
 Latency (efficiency benchmark, Prune2Drive 153 only): `scripts/rtx_4090/submit_efficiency_p2d.sh`, results in `~/my_drivelmmo1/outputs_eff_p2d/`.
 `Sel. (ms)` covers T-FPS (all six cameras at once) and the compaction.

@@ -80,7 +80,7 @@ fi''',
         'unzip': '''echo "unzip $*" >> "$LOG"
 d="${@: -1}"
 case "$d" in
-    */attn) mkdir -p "$d/upload"; for f in ${FAKE_FILES-attn_mean_qa.npy run.json}; do echo x > "$d/upload/$f"; done ;;
+    */attn) mkdir -p "$d/upload"; for f in ${FAKE_FILES-attn_mean_qa.npy attn_mean_q.npy run.json}; do echo x > "$d/upload/$f"; done ;;
     *) mkdir -p "$d/c"; echo {} > "$d/c/manifest.json"; echo x > "$d/c/features.f16" ;;
 esac''',
     }
@@ -90,7 +90,7 @@ esac''',
     home.mkdir()
     msys = lambda p: re.sub(r'^([A-Za-z]):', lambda m: '/' + m.group(1).lower(), p.as_posix())  # noqa: E731
     env = dict(os.environ, CONDA_BIN=msys(tmp_path / 'bin'), HOME=msys(home))
-    for name in ('CONFIG', 'LIMIT', 'OUT_HOME', 'SEL_DIR', 'ATTN_DATASET', 'FAKE_FILES', 'FAKE_REPO'):
+    for name in ('CONFIGS', 'LIMIT', 'OUT_HOME', 'SEL_DIR', 'ATTN_DATASET', 'FAKE_FILES', 'FAKE_REPO'):
         env.pop(name, None)
 
     def go(**extra):
@@ -110,70 +110,60 @@ def test_script_is_valid_bash_with_unix_line_endings():
     assert b'\r' not in SCRIPT.read_bytes()
 
 
-def test_script_downloads_the_attention_once_and_selects_before_the_checkpoint(server):
+def gens(calls):
+    return [c for c in calls if 'drivelmm_o1_select generate' in c]
+
+
+def test_script_runs_both_configs_with_no_variables_and_reuses_the_open_answers(server):
     go, home = server
-    result, calls = go(ATTN_DATASET='someone/attn')
+    result, calls = go()                                             # exactly `submit script`: nothing in the environment
     assert result.returncode == 0, result.stdout + result.stderr
-    assert modules(calls) == ['select', 'generate', 'acc']
+    assert modules(calls) == ['select', 'select', 'generate', 'acc', 'generate', 'acc']
     curls = [c for c in calls if c.startswith('curl ')]
-    assert curls[0].endswith('/datasets/download/someone/attn') and curls[1].endswith('/datasets/download/huyhuy12334/cache-drivelmmo1-test')
-    select = next(i for i, c in enumerate(calls) if 'drivelmm_o1_select select' in c)
-    checkpoint = next(i for i, c in enumerate(calls) if 'download_full' in c)
-    assert select < checkpoint
-    generate = next(c for c in calls if 'drivelmm_o1_select generate' in c)
-    assert f'--config {NAME}' in generate and '--batch-size 8' in generate and '--limit' not in generate
-    for name in (f'{NAME}.npz', f'{NAME}_stats.json'):
-        assert (home / 'outputs_quality' / NAME / name).exists()
-    assert 'someone/attn' in (home / 'outputs_quality' / f'run_info_{NAME}.txt').read_text(encoding='utf-8')
-    result, calls = go()                                             # resubmit: the selection exists, no dataset needed
+    assert len(curls) == 2 and curls[0].endswith('/datasets/download/huynguyn12123/attn-mean-2b')
+    assert curls[1].endswith('/datasets/download/huyhuy12334/cache-drivelmmo1-test')
+    last_select = max(i for i, c in enumerate(calls) if 'drivelmm_o1_select select' in c)
+    assert last_select < next(i for i, c in enumerate(calls) if 'download_full' in c)
+    qa, q = gens(calls)
+    assert f'--config {NAME}' in qa and '--batch-size 8' in qa and '--reuse-open' not in qa and '--limit' not in qa
+    assert f'--config {Q}' in q                                      # no acc.json in the fake qa folder yet
+    for name in (NAME, Q):
+        assert (home / 'outputs_quality' / name / f'{name}.npz').exists()
+    assert (home / 'outputs_quality' / 'run_info_sum32_mean.txt').exists()
+    (home / 'outputs_quality' / NAME / 'acc.json').write_text('{}')   # what `acc` leaves after a full run
+    result, calls = go()                                             # resubmit: selections exist, attention not downloaded
     assert result.returncode == 0, result.stdout + result.stderr
-    assert modules(calls) == ['generate', 'acc'] and len([c for c in calls if c.startswith('curl ')]) == 1
+    assert modules(calls) == ['generate', 'acc', 'generate', 'acc'] and len([c for c in calls if c.startswith('curl ')]) == 1
+    qa, q = gens(calls)
+    assert '--reuse-open' not in qa
+    assert q.rstrip().endswith(f'--reuse-open {q.split("--out ")[1].split()[0]}/{NAME}'), q
     result, calls = go(LIMIT='10')
-    generate, acc = [c for c in calls if c.startswith('python -m')]
-    assert 'outputs_quality_smoke10' in generate and '--limit 10' in generate and '--partial' in acc
+    joined = ' '.join(gens(calls))
+    assert 'outputs_quality_smoke10' in joined and '--limit 10' in joined and '--reuse-open' not in joined
 
 
-def test_script_stops_before_downloading_when_the_dataset_is_not_named(server):
+def test_script_can_run_one_config(server):
     go, _ = server
-    result, calls = go()
-    assert result.returncode == 2 and 'ATTN_DATASET' in result.stderr
-    assert not [c for c in calls if c.split()[0] in ('curl', 'git', 'pip')]
+    result, calls = go(CONFIGS=Q, FAKE_FILES='attn_mean_q.npy run.json')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert modules(calls) == ['select', 'generate', 'acc'] and f'--config {Q}' in gens(calls)[0]
 
 
 def test_script_stops_when_the_dataset_lacks_a_file(server):
-    go, home = server
-    result, calls = go(ATTN_DATASET='someone/attn', FAKE_FILES='attn_mean_qa.npy')
-    assert result.returncode == 2 and 'run.json' in result.stderr, result.stdout + result.stderr
+    go, _ = server
+    result, calls = go(FAKE_FILES='attn_mean_qa.npy run.json')
+    assert result.returncode == 2 and 'attn_mean_q.npy' in result.stderr, result.stdout + result.stderr
     assert modules(calls) == [] and not [c for c in calls if 'download_full' in c]
 
 
 def test_script_stops_when_the_branch_was_not_pushed(server):
     go, _ = server
-    result, calls = go(ATTN_DATASET='someone/attn', FAKE_REPO='old')
+    result, calls = go(FAKE_REPO='old')
     assert result.returncode == 2 and 'pushed' in result.stderr
     assert not [c for c in calls if c.startswith('curl ')]
 
 
-def test_script_runs_the_question_only_config_and_reuses_the_open_answers_when_qa_is_done(server):
-    go, home = server
-    files = 'attn_mean_q.npy attn_mean_qa.npy run.json'
-    result, calls = go(ATTN_DATASET='someone/attn', FAKE_FILES=files, CONFIG=Q)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert modules(calls) == ['select', 'generate', 'acc']
-    generate = next(c for c in calls if 'drivelmm_o1_select generate' in c)
-    assert f'--config {Q}' in generate and '--reuse-open' not in generate          # sum32_mean_qa_76 has no result yet
-    assert (home / 'outputs_quality' / Q / f'{Q}.npz').exists() and (home / 'outputs_quality' / f'run_info_{Q}.txt').exists()
-    done = home / 'outputs_quality' / NAME
-    done.mkdir(parents=True)
-    (done / 'acc.json').write_text('{}')
-    result, calls = go(CONFIG=Q)
-    generate = next(c for c in calls if 'drivelmm_o1_select generate' in c)
-    assert generate.rstrip().endswith(f'--reuse-open {generate.split("--out ")[1].split()[0]}/{NAME}'), generate
-    result, calls = go(CONFIG=Q, LIMIT='10', ATTN_DATASET='someone/attn', FAKE_FILES=files)
-    assert '--reuse-open' not in ' '.join(calls)
-
-
 def test_script_refuses_another_config(server):
     go, _ = server
-    result, calls = go(ATTN_DATASET='someone/attn', CONFIG='sum32_76')
-    assert result.returncode == 2 and 'unknown CONFIG' in result.stderr and not calls
+    result, calls = go(CONFIGS='sum32_76')
+    assert result.returncode == 2 and 'unknown config' in result.stderr and not calls
