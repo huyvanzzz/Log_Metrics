@@ -15,7 +15,7 @@ Bật **Internet** và **GPU** (ưu tiên **T4 ×2**). Gắn hai dataset bắt b
 
 1. **Generation NLL (34.138 QA)** gồm `router_nll.json`, `manifest.json`, `export.json`.
 2. **[Projected cache all-splits](https://www.kaggle.com/datasets/huynguyn12123/internvl-cache-connector)** gồm `projected.npy`, `index.json`, `manifest.json`.
-3. *(Tùy chọn, giúp Exp 4 chạy nhanh hơn)*: **Train attention Layer 17** (`targets.npy`) và **`full_answers/predictions.jsonl`**. Nếu bỏ trống, Exp 4 tự tính attention và sinh câu trả lời chỉ riêng cho 1.000 QA được lấy mẫu.
+3. *(Tùy chọn, giúp Exp 4 chạy nhanh hơn)*: **[alpha07-router-cache-layer17](https://www.kaggle.com/datasets/cunmincut/alpha07-router-cache-layer17)** (`target_last_layer17/targets.npy`, notebook tự tìm khi để trống `TARGET_INPUT`) và **`full_answers/predictions.jsonl`**. Nếu bỏ trống, Exp 4 tự tính attention và sinh câu trả lời chỉ riêng cho 1.000 QA được lấy mẫu.
 
 Thiết lập Kaggle Secret `HF_TOKEN` nếu cần tải base model / LoRA adapter. Chọn **Run All** để chạy toàn bộ 5 thực nghiệm:
 
@@ -42,7 +42,7 @@ from internvl_benchmark.store import atomic_json, digest, read_json
 
 GENERATION_NLL = ''          # router_nll.json (auto-discover when blank)
 PROJECTED_CACHE_INPUT = ''   # directory with projected.npy (auto-discover when blank)
-TARGET_INPUT = ''            # optional: train attention targets.npy for faster Exp 4
+TARGET_INPUT = ''            # optional: auto-finds alpha07-router-cache-layer17 / target_last_layer17
 PREDICTIONS_INPUT = ''       # optional: full_answers/predictions.jsonl for faster Exp 4
 BASE_INPUT = ''              # optional: local InternVL2_5-2B base model directory
 RESUME_ROOT = ''             # optional: previous unpacked router_diagnostics_layer17 directory
@@ -236,7 +236,7 @@ if RUN_EXP4:
         records, templates, cache_receipt, TRAIN / 'merged', OUTPUT_ROOT,
         n=STABILITY_N, seed=STABILITY_SEED, chunk_rows=STABILITY_CHUNK,
         target_input=TARGET_INPUT, predictions_input=PREDICTIONS_INPUT,
-        device='cuda:0',
+        policy=policy, device='cuda:0',
     )
     exp4_dir = OUTPUT_ROOT / 'exp4_stability'
     df_exp4_k = pd.DataFrame(exp4_report['per_k'])

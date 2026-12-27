@@ -118,3 +118,19 @@ def test_exp5_config_and_notebook_valid():
     setup_src = ''.join(code_cells[0]['source'])
     assert 'internvl_router_diagnostics' in setup_src
     assert 'internvl_router_crb' in setup_src
+
+
+def test_find_target_npy_alpha07(tmp_path):
+    from internvl_router_diagnostics.stability import find_target_npy
+    ds = tmp_path / 'alpha07-router-cache-layer17' / 'target_last_layer17'
+    ds.mkdir(parents=True)
+    tfile = ds / 'targets.npy'
+    np.save(tfile, np.zeros((2, TOKENS), dtype=np.float32))
+    policy = dict(subset_id='sub1', target_schema='internvl-router-last-single-layer-v1', targets_sha256='abc')
+    (ds / 'manifest.json').write_text(json.dumps(dict(
+        policy=dict(layers=[17], subset_id='sub1', schema='internvl-router-last-single-layer-v1'),
+        targets_sha256='abc',
+    )), encoding='utf-8')
+    assert find_target_npy('', policy=policy, root=tmp_path) == tfile
+    assert find_target_npy(str(tmp_path / 'alpha07-router-cache-layer17'), policy=policy, root=tmp_path) == tfile
+

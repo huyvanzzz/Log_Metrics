@@ -175,8 +175,52 @@ def _load_features(records, reader):
     return features
 
 
+ALPHA07_DATASET = 'alpha07-router-cache-layer17'
+
+
+def find_target_npy(explicit='', policy=None, root=Path('/kaggle/input')):
+    """Locate merged Layer-17 targets.npy (auto-discovers alpha07-router-cache-layer17/target_last_layer17)."""
+    import json
+
+    if explicit:
+        loc = Path(explicit)
+        if loc.is_file() and loc.name == 'targets.npy':
+            return loc
+        if (loc / 'targets.npy').is_file():
+            return loc / 'targets.npy'
+        search = loc
+    else:
+        search = Path(root)
+    if not search.exists():
+        return None
+    candidates = []
+    for f in search.rglob('targets.npy'):
+        manifest = f.with_name('manifest.json')
+        if manifest.exists():
+            meta = json.loads(manifest.read_text(encoding='utf-8'))
+            spec = meta.get('policy', {})
+            if 'shard_id' in spec or spec.get('layers') != [TARGET_LAYER]:
+                continue
+            if policy is not None:
+                if policy.get('subset_id') and spec.get('subset_id') != policy['subset_id']:
+                    continue
+                if policy.get('target_schema') and spec.get('schema') != policy['target_schema']:
+                    continue
+            sha_mismatch = bool(policy and policy.get('targets_sha256')
+                                and meta.get('targets_sha256') != policy['targets_sha256'])
+            priority = (ALPHA07_DATASET not in f.parts, sha_mismatch)
+            candidates.append((priority, f))
+        elif explicit:
+            candidates.append(((True, True), f))
+    if not candidates:
+        return None
+    best = min(priority for priority, _ in candidates)
+    matches = [f for priority, f in candidates if priority == best]
+    return sorted(matches)[0]
+
+
 def _compute_or_load_attention(model, sub_records, prepared, reader, subset_indices, root, *,
-                               target_input='', batch_size=8):
+                               target_input='', policy=None, batch_size=8):
     import torch
     from internvl_benchmark.adapter import fuse_and_compact
     from internvl_analysis.collector import collect_prompt_attention
@@ -187,16 +231,14 @@ def _compute_or_load_attention(model, sub_records, prepared, reader, subset_indi
         if arr.shape == (len(sub_records), TOKENS):
             return arr
 
-    if target_input:
-        tdir = Path(target_input)
-        tfile = tdir / 'targets.npy' if tdir.is_dir() else tdir
-        if tfile.is_file():
-            full_arr = np.load(tfile, mmap_mode='r', allow_pickle=False)
-            if full_arr.shape[1] == TOKENS and int(np.max(subset_indices)) < full_arr.shape[0]:
-                arr = np.array(full_arr[subset_indices], dtype=np.float32, copy=True)
-                np.save(cached_path, arr)
-                print(f'Loaded Layer-17 attention for {len(arr)} QAs from {tfile}', flush=True)
-                return arr
+    tfile = find_target_npy(target_input, policy=policy)
+    if tfile is not None and tfile.is_file():
+        full_arr = np.load(tfile, mmap_mode='r', allow_pickle=False)
+        if full_arr.shape[1] == TOKENS and int(np.max(subset_indices)) < full_arr.shape[0]:
+            arr = np.array(full_arr[subset_indices], dtype=np.float32, copy=True)
+            np.save(cached_path, arr)
+            print(f'Loaded Layer-17 attention for {len(arr)} QAs from {tfile}', flush=True)
+            return arr
 
     print(f'Computing Layer-17 attention on-the-fly for {len(sub_records)} QAs...', flush=True)
     arr = np.empty((len(sub_records), TOKENS), dtype=np.float32)
@@ -291,7 +333,7 @@ def _nll_batch(model, inputs, batch):
 
 def run_stability_experiment(records, templates, cache_receipt, merged_model_dir, output_dir, *,
                              n=1000, seed=42, chunk_rows=64, target_input='', predictions_input='',
-                             batch_sizes=None, device='cuda:0'):
+                             policy=None, batch_sizes=None, device='cuda:0'):
     """Run Experiment 4 end-to-end on GPU with chunk-level resumability."""
     import torch
     from internvl_analysis.checkpoint import load_merged
@@ -330,7 +372,7 @@ def run_stability_experiment(records, templates, cache_receipt, merged_model_dir
     model.model.config.output_hidden_states = False
 
     attn = _compute_or_load_attention(
-        model, sub_records, prepared, reader, subset_indices, root, target_input=target_input
+        model, sub_records, prepared, reader, subset_indices, root, target_input=target_input, policy=policy
     )
     answers = _compute_or_load_answers(
         model, tokenizer, sub_records, prepared, reader, subset_indices, root, predictions_input=predictions_input
