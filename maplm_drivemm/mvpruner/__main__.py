@@ -17,7 +17,8 @@ from drivemm_cache.images import load_frame
 from drivemm_cache.sources import MODEL_ID, MODEL_REVISION, OFFICIAL_COMMIT, resolve_model_files, sha256
 from maplm_drivemm.__main__ import positive_int
 from maplm_drivemm.data import ANNOTATION_SHA256, DATASET, QUESTION_TYPES, REVISION, SPLIT_FRAMES, load_frames, resolve_file
-from maplm_drivemm.evaluation import build_prompt, evaluate
+from maplm_drivemm.prompt_study import IMAGE_ORDER, build_prompt, order_views
+from maplm_drivemm.prompt_study.scoring import score
 from maplm_drivemm.feature_cache import FEATURE_SHAPE, FeatureCache
 
 from . import SECOND_STAGE, STAGE_KEEP
@@ -26,10 +27,14 @@ from .prompt import tokenize
 
 
 def frame_features(frame, index, dataset_dir, cache, encoder):
+    # The cache manifest is validated in the original dataset order. Move the
+    # four feature blocks into the same P1 order as the raw images.
+    ordered = order_views(frame)
     if cache is not None:
-        return torch.from_numpy(cache.read(index)).to('cuda:0')
+        indices = [frame.images.index(path) for path in ordered.images]
+        return torch.from_numpy(cache.read(index)[indices]).to('cuda:0')
     paths = {name: resolve_file(name, dataset_dir) for name in frame.images}
-    images = load_frame(frame.images, paths)
+    images = load_frame(ordered.images, paths)
     try:
         return encoder.encode(encoder.preprocess(images))
     finally:
@@ -90,14 +95,15 @@ def run(args, frames):
     output.mkdir(parents=True, exist_ok=True)
     with FileLock(output / '.run.lock', timeout=0):
         cache = FeatureCache(args.feature_cache, args.split, frames) if args.feature_cache else None
-        prompts = [build_prompt(frame, q) for frame in frames for q in frame.questions]
+        prompts = [build_prompt(q, 'P1') for frame in frames for q in frame.questions]
         samples = [f'{frame.id}/{q.kind}' for frame in frames for q in frame.questions]
-        identity = dict(schema='maplm-drivemm-mvpruner-v1', model=MODEL_ID, model_revision=MODEL_REVISION,
+        identity = dict(schema='maplm-drivemm-mvpruner-p1-v2', model=MODEL_ID, model_revision=MODEL_REVISION,
                         model_code=OFFICIAL_COMMIT, dataset=DATASET, revision=REVISION, split=args.split,
                         annotation_sha256=ANNOTATION_SHA256[args.split], views='all', prompts=prompts,
                         frames=[f.id for f in frames], precision='fp16', decoding='greedy',
                         max_new_tokens=args.max_new_tokens, method=args.config, stage_keep_ratio=STAGE_KEEP[args.config],
-                        before_layers=[0, SECOND_STAGE], question_span='question_and_choices',
+                        before_layers=[0, SECOND_STAGE], question_span='question_and_optional_choices',
+                        variant='P1', image_order=IMAGE_ORDER,
                         implementation={p.name: sha256(p) for p in Path(__file__).parent.glob('*.py')})
         if cache is not None:
             identity['feature_cache_fingerprint'] = cache.fingerprint
@@ -109,15 +115,12 @@ def run(args, frames):
         if len(done) != len(samples):
             infer(args, output, frames, cache, config, done)
             done = store.committed(output, config)
-        predictions, metrics = evaluate(frames, done)
-        metrics.update(method=args.config, stage_keep_ratio=STAGE_KEEP[args.config], views='all',
+        metrics = score(frames, done, output, prompts=prompts)
+        metrics.update(variant='P1', image_order=IMAGE_ORDER, method=args.config, stage_keep_ratio=STAGE_KEEP[args.config], views='all',
                        vision_input='feature-cache' if cache is not None else 'images',
                        dataset=DATASET, split=args.split, revision=REVISION, run_fingerprint=config['fingerprint'])
         for key in ('stage1_counts', 'stage2_counts'):
-            metrics['mean_' + key] = [sum(col) / len(done) for col in zip(*(r[key] for r in predictions), strict=True)]
-        with (output / 'predictions.jsonl').open('w', encoding='utf-8', newline='\n') as handle:
-            for row in predictions:
-                handle.write(json.dumps(row, ensure_ascii=False) + '\n')
+            metrics['mean_' + key] = [sum(col) / len(done) for col in zip(*(r[key] for r in done.values()), strict=True)]
         write_json(output / 'metrics.json', metrics)
         print(json.dumps(metrics, indent=2))
 

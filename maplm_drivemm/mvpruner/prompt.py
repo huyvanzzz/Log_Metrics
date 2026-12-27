@@ -5,6 +5,7 @@ import torch
 
 from drivemm_baseline.prompt import IMAGE_TOKEN_INDEX
 from maplm_drivemm.__main__ import input_ids
+from maplm_drivemm.prompt_study import PREFIX
 
 from . import PATCHES, VIEWS
 
@@ -20,8 +21,10 @@ def tokenize(text, tokenizer, preprocess):
     # Use offsets in the actual suffix, including line breaks merged with punctuation.
     # Inserting marker tokens could change the official Llama tokenization.
     suffix = text.rsplit('<image>', 1)[1]
-    start = suffix.index('\n\n') + 2
-    end = suffix.rindex('\n')
+    if not text.startswith(PREFIX):
+        raise ValueError('MVPruner expects the P1 four-image prefix')
+    start = len(PREFIX.rsplit('<image>', 1)[1])
+    end = len(suffix)
     encoded = tokenizer(suffix, add_special_tokens=False, return_offsets_mapping=True)
     offset = len(ids) - ids[::-1].index(IMAGE_TOKEN_INDEX)
     if ids[offset:offset + len(encoded.input_ids)] != encoded.input_ids:

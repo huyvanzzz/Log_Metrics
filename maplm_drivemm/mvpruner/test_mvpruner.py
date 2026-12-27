@@ -5,6 +5,7 @@ torch = pytest.importorskip('torch')
 from transformers import LlamaConfig, LlamaForCausalLM
 from transformers.cache_utils import DynamicCache
 
+from ..data import Frame, Question, QUESTION_TYPES, VIEWS
 from . import STAGE_KEEP
 from .engine import _causal_mask, decode, generate, prefill, question_attention
 from .prompt import Prompt, layout
@@ -185,3 +186,80 @@ def test_cached_batch_matches_individual_recomputation(tiny, ratio):
             hidden = torch.cat((hidden, tiny.get_input_embeddings()(token[:, None])), dim=1)
             image = torch.cat((image, image.new_full((1, 1), -1)), dim=1)
             question = torch.cat((question, question.new_zeros((1, 1))), dim=1)
+
+
+
+@pytest.mark.parametrize('kind', QUESTION_TYPES)
+def test_p1_pruning_span(kind, monkeypatch):
+    """Use one token per character to check both boundaries of the query mask."""
+    from types import SimpleNamespace
+
+    from ..prompt_study import PREFIX, build_prompt
+    from . import prompt
+
+    question = Question(kind, 'Question?', ('1', '2') if kind == 'LAN' else ('No.', 'Yes.'), 0)
+    text = build_prompt(question, 'P1')
+    suffix = text.rsplit('<image>', 1)[1]
+
+    def tokenizer(value, **kwargs):
+        return SimpleNamespace(input_ids=list(map(ord, value)),
+                               offset_mapping=[(i, i + 1) for i in range(len(value))])
+
+    ids = [prompt.IMAGE_TOKEN_INDEX] * 4 + list(map(ord, suffix)) + [0]
+    monkeypatch.setattr(prompt, 'input_ids', lambda *args: ids)
+    result = prompt.tokenize(text, tokenizer, None)
+    assert result.ids == ids
+    assert ''.join(chr(ids[i]) for i in result.question) == text[len(PREFIX):]
+
+
+@pytest.mark.parametrize('preset', list(STAGE_KEEP))
+def test_shared_p1_scoring(tmp_path, monkeypatch, preset):
+    from types import SimpleNamespace
+
+    from ..prompt_study import build_prompt
+    from ..prompt_study.scoring import read_predictions
+    from . import __main__ as runner
+
+    questions = tuple(Question(kind, 'Question?', ('1', '10') if kind == 'LAN' else ('No.', 'Yes.'), 1)
+                      for kind in QUESTION_TYPES)
+    frame = Frame('FR1', tuple(f'folder/{name}' for name in VIEWS), questions)
+    args = SimpleNamespace(output=tmp_path, config=preset, feature_cache=None, dataset_dir=None,
+                           split='test', max_new_tokens=48)
+    records = {
+        i: dict(eval_id=i, sample_id=f'FR1/{q.kind}', prediction='10 lanes' if q.kind == 'LAN' else 'Yes.',
+                new_tokens=3, stage1_counts=[4] * 4, stage2_counts=[1] * 4)
+        for i, q in enumerate(questions)
+    }
+    monkeypatch.setattr(runner.store, 'committed', lambda *args: records)
+    runner.run(args, [frame])
+    rows = read_predictions(tmp_path / preset / 'predictions.jsonl')
+    for i, q in enumerate(questions):
+        assert rows[i]['prompt'] == build_prompt(q, 'P1')
+        assert rows[i]['predicted_index'] == 1 and rows[i]['correct']
+        assert rows[i]['matching_type'] == ('fallback' if q.kind == 'LAN' else 'exact')
+        assert rows[i]['stage1_counts'] == [4] * 4 and rows[i]['stage2_counts'] == [1] * 4
+
+
+def test_bev_first_with_images_and_cache(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import numpy as np
+
+    from ..prompt_study import IMAGE_ORDER
+    from . import __main__ as runner
+
+    frame = Frame('FR1', tuple(VIEWS), ())
+    encoder = Mock()
+    images = [Mock() for _ in frame.images]
+    monkeypatch.setattr(runner, 'resolve_file', lambda path, folder: path)
+    monkeypatch.setattr(runner, 'load_frame', lambda names, paths: [images[frame.images.index(p)] for p in names])
+    runner.frame_features(frame, 0, None, None, encoder)
+    expected = [frame.images.index(name) for name in IMAGE_ORDER]
+    encoder.preprocess.assert_called_once_with([images[i] for i in expected])
+    for image in images:
+        image.close.assert_called_once()
+
+    cache = SimpleNamespace(read=lambda i: np.arange(4))
+    monkeypatch.setattr(runner.torch.Tensor, 'to', lambda tensor, device: tensor)
+    assert runner.frame_features(frame, 0, None, cache, None).tolist() == expected

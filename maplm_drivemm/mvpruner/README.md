@@ -1,9 +1,15 @@
 # MVPruner cho DriveMM FP16 trên MAPLM
 
 Chạy từ thư mục gốc repo với [môi trường DriveMM của baseline](../README.md#setup),
-CUDA và Transformers 4.46.3. Mỗi lượt dùng cả 4 ảnh theo thứ tự camera trước,
-camera sau trái, camera sau phải, LiDAR BEV. Mặc định đọc ảnh gốc và encode một lần
-cho mỗi frame. Mỗi câu có lựa chọn patch riêng.
+CUDA và Transformers 4.46.3. Hai preset dùng chung prompt P1 và evaluator với
+job 2332. Thứ tự ảnh và số patch trong mỗi mảng là BEV, trước, sau trái, sau phải.
+Cache đã tạo theo thứ tự dataset được đổi thứ tự khi đọc. Ảnh gốc được encode
+một lần cho mỗi frame. Mỗi câu có lựa chọn patch riêng.
+
+Với LAN, MVPruner chỉ dùng câu hỏi gốc sau prefix. Ba task còn lại có danh sách
+lựa chọn được đánh số. Cả hai bước pruning dùng các token từ đầu câu hỏi đến
+hết nội dung user, bao gồm lựa chọn nếu có. Dùng thư mục output mới để tách
+kết quả P1 khỏi job 2295. Chỉ resume trong cùng cấu hình.
 
 ## Chạy thử 8 frame, 32 câu cho mỗi cấu hình
 
@@ -32,16 +38,17 @@ có trọng số bằng nhau ở cả hai bước, số patch tổng lần lư�
 
 Trước layer 0, dùng độ đa dạng từng ảnh để chia ngân sách và tích vô hướng
 với embedding câu hỏi để chọn patch. Trước layer 16, dùng attention tại layer 15
-trung bình trên các head và các token từ đầu câu hỏi đến hết lựa chọn cuối,
-giữ nguyên prompt của baseline. Giữ vị trí RoPE gốc qua cả hai lần cắt và khi
+trung bình trên các head và các token của câu hỏi cùng lựa chọn nếu có.
+Giữ vị trí RoPE gốc qua cả hai lần cắt và khi
 decode, theo cách của nhánh drivelmm-o1. KV cache có độ dài riêng cho hai nhóm
-layer. Các token văn bản và bốn token xuống dòng của ảnh luôn được giữ.
+layer. Các token văn bản và token `image_newline` của bốn ảnh luôn được giữ.
 
 Tham khảo [script DriveMM](https://github.com/CHD-ZhanwenLiu-Group/MVPruner/blob/53ecc443fd7664a92e71ab6213f5611ef1ec5c7d/scripts/inference.py#L33-L36)
 và [thuật toán chọn patch](https://github.com/CHD-ZhanwenLiu-Group/MVPruner/blob/53ecc443fd7664a92e71ab6213f5611ef1ec5c7d/transformers/src/transformers/models/llama/modeling_llama_mvpruner.py#L990-L1138).
 
 Trong thư mục con mang tên cấu hình, `predictions.jsonl` ghi `stage1_counts` và
-`stage2_counts` theo thứ tự 4 ảnh. `metrics.json` ghi trung bình từng ảnh và điểm
+`stage2_counts` theo thứ tự 4 ảnh, cùng prompt, dự đoán gốc và kết quả parse.
+`scores.csv` ghi điểm theo cùng evaluator P1. `metrics.json` ghi trung bình từng ảnh và điểm
 MAPLM. `resources.json` ghi thời gian và đỉnh bộ nhớ. Để tính tỷ lệ giữ patch
 thực tế, cộng cả 8 giá trị trung bình của hai bước rồi chia cho 5.832.
 

@@ -1,0 +1,57 @@
+# Results stay in REPORT. Only remove the verified job scratch directory.
+readonly WORK JOB_SCRATCH REPORT
+work_id="$(stat -c '%d:%i' -- "$WORK")"
+readonly work_id
+work_marker="$(mktemp "$WORK/.owner.XXXXXXXXXXXXXXXX")"
+readonly work_marker
+worker_pid=''
+
+finish_job() {
+    local status=$? cleanup=skipped
+    trap - EXIT
+    trap '' HUP INT TERM
+    set +e
+    cd / || exit 1
+    if [[ "$WORK" == "$JOB_SCRATCH"/@JOB_NAME@.???????? && -d "$WORK" && ! -L "$WORK" && -O "$WORK" &&
+          "$(realpath -e -- "$WORK")" == "$WORK" && -n "$work_id" &&
+          "$(stat -c '%d:%i' -- "$WORK")" == "$work_id" &&
+          -f "$work_marker" && ! -L "$work_marker" && -O "$work_marker" &&
+          "$REPORT" != "$WORK" && "$REPORT" != "$WORK"/* ]]; then
+        cleanup=failed
+        if rm -rf --one-file-system --preserve-root=all -- "$WORK"; then
+            cleanup=ok
+        fi
+    fi
+    if [[ "$cleanup" != ok && "$status" == 0 ]]; then
+        status=1
+    fi
+    printf 'MAPLM_CLEANUP %s scratch=%s status=%s report=%s\n' "$cleanup" "$WORK" "$status" "$REPORT" >&3
+    printf 'MAPLM_CLEANUP %s scratch=%s status=%s report=%s\n' "$cleanup" "$WORK" "$status" "$REPORT"
+    exit "$status"
+}
+
+stop_job() {
+    trap '' HUP INT TERM
+    if [[ -n "$worker_pid" ]]; then
+        kill -TERM "$worker_pid" 2>/dev/null || true
+        wait "$worker_pid" 2>/dev/null || true
+    fi
+    exit "$1"
+}
+
+run_python() {
+    local rc=0
+    python "$@" &
+    worker_pid=$!
+    wait "$worker_pid" || rc=$?
+    worker_pid=''
+    return "$rc"
+}
+
+exec 3>&1
+trap finish_job EXIT
+trap 'stop_job 129' HUP
+trap 'stop_job 130' INT
+trap 'stop_job 143' TERM
+printf 'MAPLM_JOB scratch=%s report=%s\n' "$WORK" "$REPORT" >&3
+exec >> "$REPORT/launcher.log" 2>&1

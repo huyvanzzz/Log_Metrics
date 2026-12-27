@@ -89,12 +89,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('work', type=Path)
     parser.add_argument('--mvpruner', action='store_true', help='Run MVPruner 90 then 95 within one allocation')
+    parser.add_argument('--report', type=Path, help='Persistent results directory outside scratch')
     args = parser.parse_args()
     args.smoke_frames = 8
     args.max_new_tokens = 48
     model_dir = os.environ.get('MAPLM_MODEL_DIR')
-    output = args.work / 'results'
-    output.mkdir()
+    output = args.report or args.work / 'results'
+    output.mkdir(parents=True, exist_ok=args.report is not None)
     gpu = subprocess.check_output(
         ['nvidia-smi', '--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits'],
         text=True,
