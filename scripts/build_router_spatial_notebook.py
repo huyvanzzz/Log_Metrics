@@ -40,7 +40,9 @@ E5b bật coverage, E5c bật thêm cosine distance và empty flag. Bảy sequen
 E1 và E5a còn khác cách đọc text và pooling đầu ra. Dùng cặp E5a/b và E5b/c để đo riêng từng loại đặc trưng.
 """
 
-CONFIG = """import gc, os, shutil
+CONFIG = """if 'BUILD_ID' not in globals():
+    raise RuntimeError('Run the first setup code cell before configuring the routers.')
+import gc, os, shutil
 import numpy as np
 import pandas as pd
 import torch
@@ -197,6 +199,36 @@ GENERATE = """if RUN_OFFICIAL:
 """
 
 
+def setup_cell(base, files, run, packages):
+    for name, content in files.items():
+        if name.endswith('.py'):
+            compile(content, name, 'exec')
+    setup = ''.join(base['cells'][1]['source'])
+    payload = json.dumps(files, ensure_ascii=False).encode()
+    version = hashlib.sha256(payload + setup.encode()).hexdigest()
+    encoded = base64.b64encode(zlib.compress(payload, 9)).decode()
+    setup = setup.replace('/kaggle/working/routers_layer17', f'/kaggle/working/{run}_layer17')
+    setup = setup.replace('/kaggle/tmp/router-layer17-', f'/kaggle/tmp/{run}-{version[:10]}-')
+    setup += f"""
+import base64, zlib
+BUILD_ID = '{version}'
+WORK = Path('/kaggle/tmp/{run}_data_{version[:12]}')
+payload = zlib.decompress(base64.b64decode({encoded!r}))
+assert hashlib.sha256(payload).hexdigest() == '{hashlib.sha256(payload).hexdigest()}'
+for name, content in json.loads(payload).items():
+    path = SOURCE/name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content.encode('utf8'))
+del payload, content
+activate_source(SOURCE, packages=({','.join(map(repr, packages))}))
+from internvl_benchmark import store
+if Path(store.__file__).resolve() != (SOURCE/'internvl_benchmark/store.py').resolve():
+    raise RuntimeError('Restart kernel and run setup to activate the pinned benchmark.')
+print('Setup complete:', store.__file__)
+"""
+    return setup
+
+
 def build():
     base = json.loads((ROOT/'notebooks/kaggle_router_layer17_train_four.ipynb').read_text(encoding='utf8'))
     files = source_files()
@@ -209,28 +241,8 @@ def build():
         key = 'internvl_router_attention_ablation/' + name
         files[key] = (ROOT/key).read_text(encoding='utf8')
     files['router_kaggle.py'] = (ROOT/'drivelm_analysis/router_kaggle.py').read_text(encoding='utf8')
-    for name, content in files.items():
-        if name.endswith('.py'):
-            compile(content, name, 'exec')
-    setup = ''.join(base['cells'][1]['source'])
-    payload = json.dumps(files, ensure_ascii=False).encode()
-    version = hashlib.sha256(payload + setup.encode()).hexdigest()
-    encoded = base64.b64encode(zlib.compress(payload, 9)).decode()
-    setup = setup.replace('/kaggle/working/routers_layer17', '/kaggle/working/spatial_layer17')
-    setup = setup.replace('/kaggle/tmp/router-layer17-', f'/kaggle/tmp/spatial-{version[:10]}-')
-    setup += f"""
-import base64, zlib
-BUILD_ID = '{version}'
-WORK = Path('/kaggle/tmp/spatial_data_{version[:12]}')
-payload = zlib.decompress(base64.b64decode({encoded!r}))
-assert hashlib.sha256(payload).hexdigest() == '{hashlib.sha256(payload).hexdigest()}'
-for name, content in json.loads(payload).items():
-    path = SOURCE/name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(content.encode('utf8'))
-del payload, content
-activate_source(SOURCE, packages=('internvl_router_crb','internvl_router_spatial','internvl_router_attention_ablation','router_kaggle','drivevqa_eval'))
-"""
+    packages = ('internvl_router_crb','internvl_router_spatial','internvl_router_attention_ablation','router_kaggle','drivevqa_eval')
+    setup = setup_cell(base, files, 'spatial', packages)
     cells = [INTRO, setup, CONFIG,
              '## 1 · Kiểm tra nhãn và tạo cache\n\nTop-K stable toàn cục, ưu tiên vị trí gốc khi bằng điểm. '
              'Mỗi camera có 16 khối 4×4. Pooled FP16 theo frame, coverage, distance và empty theo QA × K. '
@@ -255,8 +267,9 @@ activate_source(SOURCE, packages=('internvl_router_crb','internvl_router_spatial
              PLAN, GENERATE]
     base['cells'] = []
     for index, source in enumerate(cells):
-        markdown = source.startswith('# ')
-        cell = dict(id=f'spatial-{index}', cell_type='markdown' if markdown or source.startswith('## ') else 'code',
+        # The setup inherited from train_four starts with a Python "# 1." comment.
+        markdown = index == 0 or source.startswith('## ')
+        cell = dict(id=f'spatial-{index}', cell_type='markdown' if markdown else 'code',
                     metadata={}, source=(source.strip()+'\n').splitlines(keepends=True))
         if cell['cell_type'] == 'code':
             compile(source, cell['id'], 'exec')
