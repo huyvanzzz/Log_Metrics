@@ -26,6 +26,13 @@ METHODS = (
         stages=[dict(before=0, keep=100), dict(before=16, keep=28)],
         attention_layer=15,
     ),
+    dict(
+        name='mvpruner_l16_384',
+        family='mvpruner',
+        gpu=0,
+        stages=[dict(before=0, keep=496), dict(before=16, keep=160)],
+        attention_layer=15,
+    ),
 )
 
 CONFIG_NAMES = tuple(m['name'] for m in METHODS)
