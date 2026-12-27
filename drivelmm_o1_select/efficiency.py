@@ -13,7 +13,7 @@ import torch
 
 from drivelmm_o1_efficiency import adapters, runner
 
-from .config import CONFIGS, VISUAL, method_config
+from .config import AVERAGE_CONFIGS, CONFIGS, VISUAL, method_config
 from .session import SelectionSession
 
 DEFAULT = 'prune2drive_153'
@@ -87,7 +87,7 @@ class TfpsAdapter(adapters.MethodAdapter):
 
 def register_adapters():
     """Add the Prune2Drive configs to the harness (not at import: importing this module must change nothing)."""
-    for config in CONFIGS:
+    for config in CONFIGS + AVERAGE_CONFIGS:
         if config['family'] == 'tfps' and config['name'] not in adapters.available():
             adapters.register(TfpsAdapter(method_config(config['name'])))
 

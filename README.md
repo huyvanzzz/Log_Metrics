@@ -179,4 +179,5 @@ For two GPUs: `scripts/rtx_4090/submit_p2d_2gpu.sh` (`--gpu-memory 26000 --gpus 
 one GPU runs `tfps_pre_76` then `prune2drive_30`, the other `prune2drive_109` (logs: `outputs_quality/log_p2d_gpu{0,1}.txt`; same results and selection folders).
 
 Latency (efficiency benchmark, Prune2Drive 153 only): `scripts/rtx_4090/submit_efficiency_p2d.sh`, results in `~/my_drivelmmo1/outputs_eff_p2d/`.
+Prune2Drive 109 (90% on average over the layers): `scripts/rtx_4090/submit_efficiency_p2d_109.sh`, same protocol, results in `~/my_drivelmmo1/outputs_eff_p2d_109/`; it stops if the GPU is busy.
 `Sel. (ms)` covers T-FPS (all six cameras at once) and the compaction.

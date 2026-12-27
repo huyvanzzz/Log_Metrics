@@ -28,12 +28,12 @@ def build(model, rows, clock, new=6):
     return adapter.build_session(model, max_prompt_length=max(len(r['input_ids']) for r in rows), max_new_tokens=new, clock=clock)
 
 
-def test_importing_registers_nothing_and_register_adds_both_prune2drive_budgets(registry):
+def test_importing_registers_nothing_and_register_adds_every_prune2drive_budget(registry):
     from drivelmm_o1_select import efficiency
     assert 'prune2drive_153' not in registry
     efficiency.register_adapters()
     efficiency.register_adapters()                                             # twice is harmless
-    assert [n for n in registry if n.startswith('prune2drive')] == ['prune2drive_153', 'prune2drive_76']
+    assert [n for n in registry if n.startswith('prune2drive')] == ['prune2drive_153', 'prune2drive_76', 'prune2drive_109', 'prune2drive_30']
 
 
 def test_timed_session_selects_the_same_tokens_and_logits_as_the_quality_session(model):
@@ -99,3 +99,16 @@ def test_main_registers_and_defaults_to_prune2drive_153(registry, monkeypatch):
     efficiency.main(base + ['--configs', 'prune2drive_76'])
     assert seen[0] == base + ['--configs', 'prune2drive_153'] and seen[1] == base + ['--configs', 'prune2drive_76']
     assert 'prune2drive_153' in registry
+
+
+def test_prune2drive_109_is_measured_with_the_budget_of_the_quality_run(registry):
+    """The registered method is the quality run's own config: 109 tokens after layer 0, 153.6 per layer on average."""
+    from drivelmm_o1_efficiency import config
+    from drivelmm_o1_select import efficiency
+    from drivelmm_o1_select.config import method_config
+    efficiency.register_adapters()
+    assert config.validate_configs(['prune2drive_109']) == ['prune2drive_109']
+    method = registry['prune2drive_109'].method
+    assert method == method_config('prune2drive_109')
+    assert method['before'] == 1 and method['views'] == [11, 41, 19, 11, 19, 8]
+    assert (1536 + 31 * method['keep']) / 32 == pytest.approx(153.6, abs=0.05)
