@@ -174,7 +174,8 @@ usage at the top of the script).
 The diversity configs (`qcts_mean_q_57_div19`, `div_76`, `div_raw_76`) have one command: `scripts/rtx_4090/submit_diversity.sh`. It downloads the attention from the same Kaggle dataset, selects from the
 attention and the Part A feature cache (`select --cache-dir`), then generates and computes ACC for the three in one job (same results and selection folders).
 
-`prune2drive_109`, `prune2drive_30` and `tfps_pre_76` have one command for two GPUs: `scripts/rtx_4090/submit_p2d_2gpu.sh` (`--gpu-memory 26000 --gpus 2`). It downloads the cache and the checkpoint once;
+`prune2drive_109`, `prune2drive_30` and `tfps_pre_76`: `scripts/rtx_4090/submit_p2d_1gpu.sh` runs them one after the other on one GPU (`--gpu-memory 26000`).
+For two GPUs: `scripts/rtx_4090/submit_p2d_2gpu.sh` (`--gpu-memory 26000 --gpus 2`). It downloads the cache and the checkpoint once;
 one GPU runs `tfps_pre_76` then `prune2drive_30`, the other `prune2drive_109` (logs: `outputs_quality/log_p2d_gpu{0,1}.txt`; same results and selection folders).
 
 Latency (efficiency benchmark, Prune2Drive 153 only): `scripts/rtx_4090/submit_efficiency_p2d.sh`, results in `~/my_drivelmmo1/outputs_eff_p2d/`.

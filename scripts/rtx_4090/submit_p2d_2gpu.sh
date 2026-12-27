@@ -45,18 +45,40 @@ if [ "${#GPUS[@]}" -lt 2 ]; then
     echo "two GPUs are needed, the job was given ${#GPUS[@]} (submit with --gpus 2)" >&2
     exit 2
 fi
-# A small calculation on each card, which also prints its uuid.
-UUIDS=()
-for gpu in "${GPUS[@]:0:2}"; do
-    if ! probe="$(CUDA_VISIBLE_DEVICES="$gpu" python -c "import torch; x = torch.ones(512, 512, device='cuda:0'); assert float((x @ x).sum()) == 512 ** 3; p = torch.cuda.get_device_properties(0); print(p.name, p.total_memory // 2 ** 20, 'MiB'); print('UUID', getattr(p, 'uuid', 'unknown, id $gpu'))")"; then
-        echo "GPU $gpu cannot be used (submit with --gpus 2)" >&2
-        exit 2
-    fi
-    echo "GPU $gpu: $probe"
-    UUIDS+=("$(grep '^UUID ' <<< "$probe")")
+# Both processes see both cards and use cuda:0 / cuda:1. HAMi (the GPU sharing layer of the server) counts the memory by card
+# number: with one visible card each, both would be "card 0" and share a single limit.
+export CUDA_VISIBLE_DEVICES="${GPUS[0]},${GPUS[1]}"
+# Try exactly that before the downloads: both cards hold memory at the same time, together more than the limit of one.
+cat << 'PROBE' > "$WORK_TMP/probe.py"
+import sys
+import time
+from pathlib import Path
+
+import torch
+
+HELD = 16 * 2 ** 30
+index, folder = int(sys.argv[1]), Path(sys.argv[2])
+device = f'cuda:{index}'
+memory = torch.empty(HELD, dtype=torch.uint8, device=device)
+x = torch.ones(512, 512, device=device)
+assert float((x @ x).sum()) == 512 ** 3
+(folder / f'probe{index}').touch()
+deadline = time.time() + 120
+while not (folder / f'probe{1 - index}').exists():
+    if time.time() > deadline:
+        sys.exit(f'GPU {1 - index} did not get its memory while GPU {index} held its own')
+    time.sleep(0.2)
+print(f'GPU {index}: {torch.cuda.get_device_name(index)}, 16 GiB held together with the other card')
+PROBE
+PROBES=()
+for index in 0 1; do
+    python "$WORK_TMP/probe.py" "$index" "$WORK_TMP" &
+    PROBES+=("$!")
 done
-if [ "${UUIDS[0]}" = "${UUIDS[1]}" ]; then
-    echo "both GPU ids are the same card ${UUIDS[0]} (submit with --gpus 2)" >&2
+PROBE_OK=1
+for pid in "${PROBES[@]}"; do wait "$pid" || PROBE_OK=0; done
+if [ "$PROBE_OK" = 0 ]; then
+    echo "the two GPUs cannot be used at the same time: device or memory error above; nothing was downloaded" >&2
     exit 2
 fi
 
@@ -122,11 +144,11 @@ disk "after checkpoint"
     python -c "import torch, transformers; print('torch', torch.__version__, 'cuda', torch.version.cuda, 'transformers', transformers.__version__)"
 } 2>&1 | tee "$OUT_HOME/run_info_p2d_2gpu.txt"
 
-# run_config <config>: answers + ACC, written straight into $OUT_HOME, so a killed job resumes where it stopped.
+# run_config <config> <device>: answers + ACC, written straight into $OUT_HOME, so a killed job resumes where it stopped.
 run_config() {
-    local cfg="$1"
+    local cfg="$1" device="$2"
     local gen_args=(generate --config "$cfg" --checkpoint-dir "$WORK_TMP/ckpt" --cache-dir "$CACHE_DIR"
-                    --out "$OUT_HOME" --batch-size "$BATCH_SIZE" --device cuda:0)
+                    --out "$OUT_HOME" --batch-size "$BATCH_SIZE" --device "$device")
     mkdir -p "$OUT_HOME/$cfg" || return 1
     if [ "$cfg" = "$PRE" ]; then
         gen_args+=(--selection "$SEL_DIR")
@@ -139,21 +161,20 @@ run_config() {
     echo "--- [$cfg] saved to $OUT_HOME/$cfg ---"
 }
 
-# lane <number> <gpu id> <configs...>: the configs one after the other on that GPU; finished ones are listed in $WORK_TMP/finished.
+# lane <number> <configs...>: the configs one after the other on cuda:<number>; finished ones are listed in $WORK_TMP/finished.
 lane() {
     local number="$1" cfg
-    export CUDA_VISIBLE_DEVICES="$2"
-    shift 2
+    shift
     for cfg in "$@"; do
-        if run_config "$cfg"; then echo "$cfg" >> "$WORK_TMP/finished"; else echo "--- [$cfg] FAILED ---"; fi
+        if run_config "$cfg" "cuda:$number"; then echo "$cfg" >> "$WORK_TMP/finished"; else echo "--- [$cfg] FAILED ---"; fi
     done 2>&1 | tee -a "$OUT_HOME/log_p2d_gpu$number.txt" | sed -u "s/^/[gpu$number] /"
 }
 
 echo "=== 3. Generate predictions & compute offline MCQ ACC on both GPUs ==="
 touch "$WORK_TMP/finished"
-lane 0 "${GPUS[0]}" $LANE0 &
+lane 0 $LANE0 &
 PID0=$!
-lane 1 "${GPUS[1]}" $LANE1 &
+lane 1 $LANE1 &
 PID1=$!
 wait "$PID0" || true
 wait "$PID1" || true

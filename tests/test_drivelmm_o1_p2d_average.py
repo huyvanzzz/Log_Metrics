@@ -17,6 +17,7 @@ from tests.test_drivelmm_o1_prune import quiet, read_lines, run_setup
 from tests.test_drivelmm_o1_select import author_fps
 
 SCRIPT = ROOT / 'scripts' / 'rtx_4090' / 'submit_p2d_2gpu.sh'
+ONE_GPU = ROOT / 'scripts' / 'rtx_4090' / 'submit_p2d_1gpu.sh'
 P90, P95, PRE = 'prune2drive_109', 'prune2drive_30', 'tfps_pre_76'
 SMALL_VIEWS = [2, 3, 2, 1, 1, 1]
 
@@ -140,7 +141,8 @@ def _bash():
 
 @pytest.fixture
 def server(tmp_path):
-    """Fake server tools. FAKE_GPUS: usable GPU ids (default "0 1"); FAKE_SAME=1: both ids are one card; FAKE_REPO=old: a clone
+    """Fake server tools. FAKE_GPUS: usable GPU ids (default "0 1"); FAKE_SHARED=1: the server
+    counts the memory of both cards together, so the second one gets none; FAKE_REPO=old: a clone
     without the configs; FAKE_FAIL=<config>: generating it fails. The first configs of the two GPUs wait for each other, so a
     script that runs them one after the other fails; the slower GPU checks that its downloads are still there at its end."""
     log, home, meet = tmp_path / 'calls.log', tmp_path / 'home', tmp_path / 'meet'
@@ -149,9 +151,13 @@ def server(tmp_path):
         'python': '''gpu="${CUDA_VISIBLE_DEVICES:-none}"
 line="gpu=$gpu python $*"
 echo "${line//$'\\n'/ }" > "$LOG.$$"          # one file per call: the two GPUs log at the same time
+case "$1" in */probe.py)
+    case " ${FAKE_GPUS-0 1} " in *" $2 "*) ;; *) echo "invalid device" >&2; exit 1;; esac
+    if [ -n "${FAKE_SHARED:-}" ] && [ "$2" = 1 ]; then echo "CUDA out of memory" >&2; exit 1; fi
+    echo "GPU $2: RTX 4090"; exit 0;;
+esac
 if [ "$1" = "-c" ]; then
     case "$2" in
-        *uuid*) case " ${FAKE_GPUS-0 1} " in *" $gpu "*) echo "noise"; if [ -n "${FAKE_SAME:-}" ]; then echo "UUID GPU-x"; else echo "UUID GPU-$gpu"; fi; echo "[HAMI-core Msg($$:1:limit.c:895)]: Exit cleanup complete for PID $$";; *) echo "no device" >&2; exit 1;; esac;;
         *method_config*) if [ "${FAKE_REPO:-}" = old ]; then echo "Unknown configuration" >&2; exit 1; fi;;
     esac
     exit 0
@@ -165,7 +171,7 @@ if [ "$cmd" = generate ]; then
     if [ "$cfg" = "${FAKE_FAIL:-}" ]; then touch "$MEET/$cfg"; echo "disk full" >&2; exit 1; fi
     touch "$MEET/$cfg"
     other=""; if [ "$cfg" = tfps_pre_76 ]; then other=prune2drive_109; elif [ "$cfg" = prune2drive_109 ]; then other=tfps_pre_76; fi
-    if [ -n "$other" ]; then n=0; while [ ! -e "$MEET/$other" ]; do n=$((n+1)); if [ $n -gt 100 ]; then echo "never ran together" >&2; exit 1; fi; sleep 0.1; done; fi
+    if [ -n "$other" ] && [ -z "${FAKE_ONE:-}" ]; then n=0; while [ ! -e "$MEET/$other" ]; do n=$((n+1)); if [ $n -gt 100 ]; then echo "never ran together" >&2; exit 1; fi; sleep 0.1; done; fi
     if [ "$cfg" = prune2drive_30 ]; then sleep 1; fi
     if [ ! -f "$cache/features.f16" ] || [ ! -d "$ckpt" ]; then echo "downloads are gone" >&2; exit 1; fi
 fi''',
@@ -180,14 +186,14 @@ for g in ${FAKE_GPUS-0 1}; do echo "GPU $g: NVIDIA GeForce RTX 4090 (UUID: GPU-$
         (tmp_path / 'bin' / name).chmod(0o755)
     home.mkdir()
     env = dict(os.environ, CONDA_BIN=msys(tmp_path / 'bin'), HOME=msys(home), CUDA_VISIBLE_DEVICES='0')      # the server presets 0, also for two GPUs
-    for name in ('OUT_HOME', 'SEL_DIR', 'BATCH_SIZE', 'FAKE_GPUS', 'FAKE_SAME', 'FAKE_REPO', 'FAKE_FAIL'):
+    for name in ('OUT_HOME', 'SEL_DIR', 'BATCH_SIZE', 'FAKE_GPUS', 'FAKE_SHARED', 'FAKE_REPO', 'FAKE_FAIL'):
         env.pop(name, None)
 
-    def go(**extra):
+    def go(script=SCRIPT, **extra):
         log.write_text('')
         shutil.rmtree(meet, ignore_errors=True)
         meet.mkdir()
-        result = subprocess.run([_bash(), str(SCRIPT)], env=dict(env, **extra), capture_output=True, text=True, encoding='utf-8', timeout=120)
+        result = subprocess.run([_bash(), str(script)], env=dict(env, **extra), capture_output=True, text=True, encoding='utf-8', timeout=120)
         own = sorted(tmp_path.glob('calls.log.*'), key=lambda p: p.stat().st_mtime_ns)
         calls = log.read_text().splitlines() + [p.read_text().strip() for p in own]
         for path in own:
@@ -197,19 +203,26 @@ for g in ${FAKE_GPUS-0 1}; do echo "GPU $g: NVIDIA GeForce RTX 4090 (UUID: GPU-$
     return go, home / 'my_drivelmmo1'
 
 
-def steps(calls, gpu=None):
-    """(command, config) of the package calls, of one GPU when given."""
+def steps(calls):
+    """(command, config) of the package calls."""
     out = []
     for call in calls:
-        match = re.match(r'gpu=(\S+) python -m \S+ (\S+) (.*)', call)
-        if match and gpu in (None, match[1]):
-            name = re.search(r'--config (\S+)', match[3]) or re.search(r'/([^/ ]+)\s*$', match[3])
-            out.append((match[2], name[1]))
+        match = re.match(r'gpu=\S+ python -m \S+ (\S+) (.*)', call)
+        if match:
+            name = re.search(r'--config (\S+)', match[2]) or re.search(r'/([^/ ]+)\s*$', match[2])
+            out.append((match[1], name[1]))
     return out
 
 
-def both(name):
-    return [('generate', name), ('acc', name)]
+def devices(calls):
+    """config -> (CUDA_VISIBLE_DEVICES, --device) of its generation."""
+    found = [re.match(r'gpu=(\S+) python -m \S+ generate --config (\S+) .*--device (\S+)', c) for c in calls]
+    return {m[2]: (m[1], m[3]) for m in found if m}
+
+
+# Both cards stay visible to both processes: the server's HAMi counts the memory by card number, so two processes that each
+# call their own card "0" share one limit (the first real run stopped with 8.8 GiB in use).
+PLACES = {PRE: ('0,1', 'cuda:0'), P95: ('0,1', 'cuda:0'), P90: ('0,1', 'cuda:1')}
 
 
 def test_script_is_valid_bash_with_unix_line_endings():
@@ -222,13 +235,15 @@ def test_script_downloads_once_and_runs_the_two_gpus_together(server):
     go, home = server
     result, calls = go()                                             # exactly `submit script`: nothing in the environment
     assert result.returncode == 0, result.stdout + result.stderr
-    assert steps(calls, '0') == [('select', PRE)] + both(PRE) + both(P95) and steps(calls, '1') == both(P90)
-    assert [s for s in steps(calls) if s[0] == 'select'] == [('select', PRE)]
+    done = steps(calls)
+    assert done[0] == ('select', PRE) and sorted(done[1:]) == sorted((c, n) for n in (PRE, P95, P90) for c in ('generate', 'acc'))
+    assert [s for s in done if s[1] == PRE] + [s for s in done if s[1] == P95] == [s for s in done if s[1] != P90]
+    assert devices(calls) == PLACES
     curls = [c for c in calls if c.startswith('curl ')]
     assert len(curls) == 1 and curls[0].endswith('/datasets/download/huyhuy12334/cache-drivelmmo1-test')
     assert sum('download_full' in c for c in calls) == 1
     generated = [c for c in calls if 'drivelmm_o1_select generate' in c]
-    assert all('--batch-size 8' in c and '--device cuda:0' in c and '--limit' not in c for c in generated)
+    assert all('--batch-size 8' in c and '--limit' not in c for c in generated)
     assert [('--selection ' in c) for c in generated] == [PRE in c for c in generated]
     out = home / 'outputs_quality'
     assert (out / PRE / f'{PRE}.npz').exists() and (out / PRE / f'{PRE}_stats.json').exists()
@@ -252,7 +267,7 @@ def test_a_failing_config_does_not_stop_the_others_and_is_reported(server, broke
 
 
 @pytest.mark.parametrize('extra,message', [(dict(FAKE_GPUS='0'), '--gpus 2'), (dict(FAKE_GPUS=''), '--gpus 2'),
-                                           (dict(FAKE_SAME='1'), '--gpus 2'), (dict(FAKE_REPO='old'), 'pushed')])
+                                           (dict(FAKE_SHARED='1'), 'memory'), (dict(FAKE_REPO='old'), 'pushed')])
 def test_script_stops_before_any_download(server, extra, message):
     go, _ = server
     result, calls = go(**extra)
@@ -262,6 +277,65 @@ def test_script_stops_before_any_download(server, extra, message):
 
 def test_script_uses_the_gpu_ids_the_server_gives(server):
     go, _ = server
-    result, calls = go(CUDA_VISIBLE_DEVICES='2,5', FAKE_GPUS='2 5')
+    result, calls = go(CUDA_VISIBLE_DEVICES='2,5')
     assert result.returncode == 0, result.stdout + result.stderr
-    assert [s for s in steps(calls, '2') if s[0] != 'select'] == both(PRE) + both(P95) and steps(calls, '5') == both(P90)
+    assert devices(calls) == {name: ('2,5', device) for name, (_, device) in PLACES.items()}
+
+
+def test_the_probe_holds_memory_on_both_cards_at_once():
+    text = SCRIPT.read_text(encoding='utf-8')
+    code = text[text.index("<< 'PROBE'"):].split('\n', 1)[1].split('\nPROBE\n')[0]
+    compile(code, 'probe.py', 'exec')
+    held = int(re.search(r'HELD = (\d+) \* 2 \*\* 30', code)[1])
+    assert held < 24 and 2 * held * 1024 > 28600                      # fits on a card, but not twice in one limit
+
+
+# ------------------------------------------------------------------ the one-GPU script
+
+IN_ORDER = [(command, name) for name in (PRE, P95, P90) for command in ('generate', 'acc')]
+
+
+def test_one_gpu_script_is_valid_bash_with_unix_line_endings():
+    assert subprocess.run([_bash(), '-n', str(ONE_GPU)]).returncode == 0
+    assert b'\r' not in ONE_GPU.read_bytes()
+
+
+def test_one_gpu_script_runs_the_three_configs_in_order(server):
+    go, home = server
+    result, calls = go(ONE_GPU, FAKE_ONE='1')
+    assert result.returncode == 0 and 'Done!' in result.stdout, result.stdout + result.stderr
+    assert steps(calls) == [('select', PRE)] + IN_ORDER
+    assert set(devices(calls).values()) == {('0', 'cuda:0')}
+    generated = [c for c in calls if 'drivelmm_o1_select generate' in c]
+    assert all('--batch-size 8' in c and '--limit' not in c for c in generated)
+    assert [('--selection ' in c) for c in generated] == [True, False, False]
+    assert len([c for c in calls if c.startswith('curl ')]) == 1 and sum('download_full' in c for c in calls) == 1
+    assert (home / 'outputs_quality' / PRE / f'{PRE}.npz').exists()
+
+
+def test_one_gpu_script_skips_what_another_job_finished(server):
+    go, home = server
+    for name, complete in ((PRE, True), (P95, True), (P90, False)):
+        (home / 'outputs_quality' / name).mkdir(parents=True)
+        (home / 'outputs_quality' / name / 'acc.json').write_text(json.dumps(dict(complete=complete), indent=2))
+    result, calls = go(ONE_GPU, FAKE_ONE='1')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert steps(calls) == [('generate', P90), ('acc', P90)]
+
+
+def test_one_gpu_script_downloads_nothing_when_all_is_finished_or_the_branch_is_old(server):
+    go, home = server
+    result, calls = go(ONE_GPU, FAKE_ONE='1', FAKE_REPO='old')
+    assert result.returncode == 2 and 'pushed' in result.stderr and not [c for c in calls if c.startswith('curl ')]
+    for name in (PRE, P95, P90):
+        (home / 'outputs_quality' / name).mkdir(parents=True, exist_ok=True)
+        (home / 'outputs_quality' / name / 'acc.json').write_text(json.dumps(dict(complete=True), indent=2))
+    result, calls = go(ONE_GPU, FAKE_ONE='1')
+    assert result.returncode == 0 and steps(calls) == [] and not [c for c in calls if c.startswith('curl ')]
+
+
+def test_one_gpu_script_fails_loudly(server):
+    go, _ = server
+    result, calls = go(ONE_GPU, FAKE_ONE='1', FAKE_FAIL=P95)
+    assert result.returncode != 0 and 'disk full' in result.stderr and 'Done!' not in result.stdout
+    assert steps(calls)[1:] == IN_ORDER[:3]
