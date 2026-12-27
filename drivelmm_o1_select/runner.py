@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 import numpy as np
+import torch
 
 from drivelmm_o1.files import read_json, write_json
 from drivelmm_o1.monitor import measured
@@ -19,6 +20,7 @@ from .config import LAYERS, VISUAL
 from .question_mean import REF_MEAN_META, REF_MEAN_NAME, attention_name
 from .reference import META_NAME, REF_NAME, check_order
 from .session import SelectionSession
+from .tfps import select_views
 
 
 def _fill_with_diverse(method, samples, features, target, visual):
@@ -39,15 +41,29 @@ def _fill_with_diverse(method, samples, features, target, visual):
     return selected
 
 
+def _farthest_points(method, samples, features, visual):
+    """[N, keep] ids in image order: T-FPS per camera on the projected features. The row number seeds the first token, as in `run`."""
+    selected = np.empty((len(samples), method['keep']), dtype=np.uint16)
+    for n, sample in enumerate(samples):
+        tokens = torch.from_numpy(np.array(features.get(sample['frame'])))[None]
+        if tokens.shape[1] != visual:
+            raise ValueError(f'the feature cache has {tokens.shape[1]} visual tokens per frame, expected {visual}')
+        selected[n] = select_views(tokens, [n], method['views'], method['seed'])[0].numpy()
+    return selected
+
+
 def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS, visual=VISUAL, features=None):
     """Choose the tokens of every question of the split: <out_dir>/<name>.npz (selected, ids; qcts: layer, js).
     A config with `query` reads the question means of that kind and the reference mean, the others the last-token files.
-    A config with `diversity` also reads `features` (FeatureStore); with target 0 it reads no attention at all."""
+    A config with `diversity` also reads `features` (FeatureStore); with target 0 it reads no attention at all.
+    Score `tfps` reads only `features`."""
     out_dir = Path(out_dir)
-    if 'diversity' in method and features is None:
+    if ('diversity' in method or method['score'] == 'tfps') and features is None:
         raise ValueError(f'{method["name"]} needs the image features (--cache-dir)')
     if method['score'] == 'diversity':
         return _save(method, samples, _fill_with_diverse(method, samples, features, None, visual), out_dir, visual)
+    if method['score'] == 'tfps':
+        return _save(method, samples, _farthest_points(method, samples, features, visual), out_dir, visual)
     if attn_dir is None:
         raise ValueError(f'{method["name"]} needs the attention (--attn)')
     query = method.get('query')

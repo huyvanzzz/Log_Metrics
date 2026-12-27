@@ -1,7 +1,7 @@
 """The fixed configurations. All keep original positions and use the generation policy of the pruning baselines.
 
 family 'scores': the visual tokens are chosen offline from the attention of the full model and removed before layer 0
-                 (DIVERSITY_CONFIGS: partly or only from the image features).
+                 (DIVERSITY_CONFIGS: partly or only from the image features; PRE_CONFIGS: T-FPS on the image features).
 family 'tfps'  : Prune2Drive; layer 0 sees every token, T-FPS per camera on the hidden states entering layer 1.
 """
 from drivelmm_o1_prune.config import DTYPE, GENERATION, LAYERS, NUM_VIEWS, VISUAL
@@ -45,7 +45,13 @@ MEAN_CONFIGS = (dict(_scores('qcts_mean_q_76', 'qcts'), query='mean_q'), dict(_s
 DIVERSITY_CONFIGS = (dict(_scores('qcts_mean_q_57_div19', 'qcts'), query='mean_q', target=57, diversity='unit'),
                      dict(_scores('div_76', 'diversity'), target=0, diversity='unit'),
                      dict(_scores('div_raw_76', 'diversity'), target=0, diversity='raw'))
-ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS
+# Prune2Drive with the papers' budget: "90% pruned" is the average over the LLM layers (MVPruner Sec. 4, Prune2Drive issue #2), and
+# layer 0 sees all 1536 tokens. 109 / 30 kept tokens average 153.6 / 77.1 per layer, as mvpruner_153 / mvpruner_76 (153.5 / 77);
+# prune2drive_153 / _76 above keep 153 / 76 AFTER the cut (average 196.2 / 121.6).
+AVERAGE_CONFIGS = (_tfps(109), _tfps(30))
+# prune2drive_76 moved before the LLM: same rule, per-camera counts and first tokens, on the projected image features.
+PRE_CONFIGS = (dict(_scores('tfps_pre_76', 'tfps'), views=view_counts(76), ratios=list(AUTHOR_RATIOS), seed=SEED),)
+ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS + AVERAGE_CONFIGS + PRE_CONFIGS
 
 
 def method_config(name):
