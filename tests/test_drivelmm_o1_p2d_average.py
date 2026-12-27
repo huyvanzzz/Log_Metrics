@@ -151,7 +151,7 @@ line="gpu=$gpu python $*"
 echo "${line//$'\\n'/ }" > "$LOG.$$"          # one file per call: the two GPUs log at the same time
 if [ "$1" = "-c" ]; then
     case "$2" in
-        *uuid*) case " ${FAKE_GPUS-0 1} " in *" $gpu "*) echo "noise"; if [ -n "${FAKE_SAME:-}" ]; then echo GPU-x; else echo "GPU-$gpu"; fi;; *) echo "no device" >&2; exit 1;; esac;;
+        *uuid*) case " ${FAKE_GPUS-0 1} " in *" $gpu "*) echo "noise"; if [ -n "${FAKE_SAME:-}" ]; then echo "UUID GPU-x"; else echo "UUID GPU-$gpu"; fi; echo "[HAMI-core Msg($$:1:limit.c:895)]: Exit cleanup complete for PID $$";; *) echo "no device" >&2; exit 1;; esac;;
         *method_config*) if [ "${FAKE_REPO:-}" = old ]; then echo "Unknown configuration" >&2; exit 1; fi;;
     esac
     exit 0
@@ -170,6 +170,8 @@ if [ "$cmd" = generate ]; then
     if [ ! -f "$cache/features.f16" ] || [ ! -d "$ckpt" ]; then echo "downloads are gone" >&2; exit 1; fi
 fi''',
         'git': '''echo "git $*" >> "$LOG"; if [ "$1" = clone ]; then mkdir -p "${@: -1}/drivelmm_o1_select"; fi''',
+        'nvidia-smi': '''echo "[HAMI-core Msg(51:1:libvgpu.c:879)]: Initializing....."
+for g in ${FAKE_GPUS-0 1}; do echo "GPU $g: NVIDIA GeForce RTX 4090 (UUID: GPU-$g)"; done''',
         'unzip': '''echo "unzip $*" >> "$LOG"; d="${@: -1}"; mkdir -p "$d/c"; echo {} > "$d/c/manifest.json"; echo x > "$d/c/features.f16"''',
     }
     msys = lambda p: re.sub(r'^([A-Za-z]):', lambda m: '/' + m.group(1).lower(), p.as_posix())  # noqa: E731
@@ -177,8 +179,8 @@ fi''',
         (tmp_path / 'bin' / name).write_text('#!/usr/bin/env bash\nLOG="%s"\nMEET="%s"\n%s\n' % (log.as_posix(), msys(meet), body), encoding='utf-8', newline='\n')
         (tmp_path / 'bin' / name).chmod(0o755)
     home.mkdir()
-    env = dict(os.environ, CONDA_BIN=msys(tmp_path / 'bin'), HOME=msys(home))
-    for name in ('CUDA_VISIBLE_DEVICES', 'OUT_HOME', 'SEL_DIR', 'BATCH_SIZE', 'FAKE_GPUS', 'FAKE_SAME', 'FAKE_REPO', 'FAKE_FAIL'):
+    env = dict(os.environ, CONDA_BIN=msys(tmp_path / 'bin'), HOME=msys(home), CUDA_VISIBLE_DEVICES='0')      # the server presets 0, also for two GPUs
+    for name in ('OUT_HOME', 'SEL_DIR', 'BATCH_SIZE', 'FAKE_GPUS', 'FAKE_SAME', 'FAKE_REPO', 'FAKE_FAIL'):
         env.pop(name, None)
 
     def go(**extra):
@@ -220,7 +222,7 @@ def test_script_downloads_once_and_runs_the_two_gpus_together(server):
     go, home = server
     result, calls = go()                                             # exactly `submit script`: nothing in the environment
     assert result.returncode == 0, result.stdout + result.stderr
-    assert steps(calls, '0') == both(PRE) + both(P95) and steps(calls, '1') == both(P90)
+    assert steps(calls, '0') == [('select', PRE)] + both(PRE) + both(P95) and steps(calls, '1') == both(P90)
     assert [s for s in steps(calls) if s[0] == 'select'] == [('select', PRE)]
     curls = [c for c in calls if c.startswith('curl ')]
     assert len(curls) == 1 and curls[0].endswith('/datasets/download/huyhuy12334/cache-drivelmmo1-test')
@@ -249,7 +251,7 @@ def test_a_failing_config_does_not_stop_the_others_and_is_reported(server, broke
     assert sorted(s[1] for s in steps(calls) if s[0] == 'acc') == sorted({PRE, P95, P90} - {broken})
 
 
-@pytest.mark.parametrize('extra,message', [(dict(FAKE_GPUS='0'), '--gpus 2'), (dict(CUDA_VISIBLE_DEVICES='0'), '--gpus 2'),
+@pytest.mark.parametrize('extra,message', [(dict(FAKE_GPUS='0'), '--gpus 2'), (dict(FAKE_GPUS=''), '--gpus 2'),
                                            (dict(FAKE_SAME='1'), '--gpus 2'), (dict(FAKE_REPO='old'), 'pushed')])
 def test_script_stops_before_any_download(server, extra, message):
     go, _ = server

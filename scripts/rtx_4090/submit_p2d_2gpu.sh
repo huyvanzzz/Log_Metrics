@@ -36,20 +36,24 @@ disk() { echo "--- free disk ($1) ---"; df -h "$WORK_TMP" "$OUT_HOME" || true; }
 disk start
 
 echo "=== 0. Check the two GPUs ==="
-IFS=',' read -r -a GPUS <<< "${CUDA_VISIBLE_DEVICES:-0,1}"
+IFS=',' read -r -a GPUS <<< "${CUDA_VISIBLE_DEVICES:-}"
 if [ "${#GPUS[@]}" -lt 2 ]; then
-    echo "two GPUs are needed, the job sees only '$CUDA_VISIBLE_DEVICES' (submit with --gpus 2)" >&2
+    # The server presets CUDA_VISIBLE_DEVICES=0 in every job; nvidia-smi lists the cards the job was really given.
+    mapfile -t GPUS < <(nvidia-smi -L | sed -n 's/^GPU \([0-9][0-9]*\):.*/\1/p')
+fi
+if [ "${#GPUS[@]}" -lt 2 ]; then
+    echo "two GPUs are needed, the job was given ${#GPUS[@]} (submit with --gpus 2)" >&2
     exit 2
 fi
-# A small calculation on each card; the last line of the output is its uuid.
+# A small calculation on each card, which also prints its uuid.
 UUIDS=()
 for gpu in "${GPUS[@]:0:2}"; do
-    if ! probe="$(CUDA_VISIBLE_DEVICES="$gpu" python -c "import torch; x = torch.ones(512, 512, device='cuda:0'); assert float((x @ x).sum()) == 512 ** 3; p = torch.cuda.get_device_properties(0); print(p.name, p.total_memory // 2 ** 20, 'MiB'); print(getattr(p, 'uuid', 'uuid unknown, id $gpu'))")"; then
+    if ! probe="$(CUDA_VISIBLE_DEVICES="$gpu" python -c "import torch; x = torch.ones(512, 512, device='cuda:0'); assert float((x @ x).sum()) == 512 ** 3; p = torch.cuda.get_device_properties(0); print(p.name, p.total_memory // 2 ** 20, 'MiB'); print('UUID', getattr(p, 'uuid', 'unknown, id $gpu'))")"; then
         echo "GPU $gpu cannot be used (submit with --gpus 2)" >&2
         exit 2
     fi
     echo "GPU $gpu: $probe"
-    UUIDS+=("$(tail -n 1 <<< "$probe")")
+    UUIDS+=("$(grep '^UUID ' <<< "$probe")")
 done
 if [ "${UUIDS[0]}" = "${UUIDS[1]}" ]; then
     echo "both GPU ids are the same card ${UUIDS[0]} (submit with --gpus 2)" >&2
