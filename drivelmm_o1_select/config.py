@@ -2,7 +2,7 @@
 
 family 'scores': the visual tokens are chosen offline from the attention of the full model and removed before layer 0
                  (DIVERSITY_CONFIGS: partly or only from the image features; PRE_CONFIGS: T-FPS on the image features;
-                 REPLAY_CONFIGS: the tokens another run kept).
+                 REPLAY_CONFIGS: the tokens another run kept; BASELINE_CONFIGS: HAWK and PruneSID).
 family 'tfps'  : Prune2Drive; layer 0 sees every token, T-FPS per camera on the hidden states entering layer 1.
 """
 from drivelmm_o1_prune.config import DTYPE, GENERATION, LAYERS, NUM_VIEWS, VISUAL
@@ -55,7 +55,11 @@ PRE_CONFIGS = (dict(_scores('tfps_pre_76', 'tfps'), views=view_counts(76), ratio
 # Exactly the tokens the finished run `source` kept after layer 0, cut before the LLM instead: separates the choice of the tokens from
 # their pass through layer 0. Analysis only (choosing them needs layer 0). The token file is in drivelmm_o1_select/data/.
 REPLAY_CONFIGS = (dict(_scores('prune2drive_76_pre', 'replay'), source='prune2drive_76'),)
-ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS + AVERAGE_CONFIGS + PRE_CONFIGS + REPLAY_CONFIGS
+# HAWK (hawk.py, head weights measured by hawk_weights.py) and PruneSID with a budget per image (prunesid.py). `dynamic`: `keep` is the mean
+# over the questions of the split, the number of tokens differs between frames.
+BASELINE_CONFIGS = tuple(dict(_scores(f'hawk_{keep}', 'hawk'), keep=keep) for keep in (153, 76)) + tuple(
+    dict(_scores(f'prunesid_dyn_{keep}', 'prunesid'), keep=keep, dynamic=True, seed=SEED) for keep in (153, 76))
+ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS + AVERAGE_CONFIGS + PRE_CONFIGS + REPLAY_CONFIGS + BASELINE_CONFIGS
 
 
 def method_config(name):

@@ -13,6 +13,12 @@
       -> SEL_DIR/<config>.npz, <config>_stats.json                (CPU)
   select    --config prune2drive_76_pre --from-run RUN --out SEL_DIR     (tokens of a finished prune2drive_76 run; already in
                                                                    drivelmm_o1_select/data)
+  select    --config prunesid_dyn_{153,76} --cache-dir CACHE --out SEL_DIR           (CPU)
+  select    --config hawk_{153,76} --weights FILE --checkpoint-dir CK --cache-dir CACHE --out SEL_DIR      (layer 0 of the model)
+  hawk-measure --checkpoint-dir CK --images-zip ZIP --train-json DriveLMMo1_TRAIN.json --out DIR [--limit N]
+      -> DIR/{losses.jsonl, weights.json, run.json, resources.json}   (HAWK head weights from the questions of
+                                                                   data/hawk_calibration.json; resumable, also after --limit)
+  hawk-weights --out DIR                                          (weights.json again from losses.jsonl; CPU)
   generate  --config NAME --checkpoint-dir CK --cache-dir CACHE --out OUT [--selection SEL_DIR] [--limit N]
             [--reuse-open RUN]                                     (copy the open questions of a finished run with the same tokens)
       -> OUT/NAME/{run.json, predictions.jsonl, stages.jsonl, resources.json, merge.json}   (resumable)
@@ -26,13 +32,12 @@ from drivelmm_o1.files import write_json
 from . import config
 
 
-def _engine(args, capture):
+def _load(args, capture):
     import torch
     from drivelmm_o1.data import load_samples
     from drivelmm_o1.merge import format_report, make_probe
     from drivelmm_o1.model import load_model, load_tokenizer
-    from drivelmm_o1.runner import CacheSource, Engine
-    from drivelmm_o1.vision_cache.cache import FeatureStore
+    from drivelmm_o1.runner import Engine
     dtype = getattr(torch, config.DTYPE)
     tokenizer = load_tokenizer(args.checkpoint_dir)
     model = load_model(args.checkpoint_dir, device=args.device, dtype=dtype, drop_vision=True, capture=capture,
@@ -43,7 +48,15 @@ def _engine(args, capture):
     if engine.layers != config.LAYERS or engine.image_tokens != config.VISUAL:
         raise ValueError(f'the configs are for {config.LAYERS} layers and {config.VISUAL} visual tokens; '
                          f'the checkpoint has {engine.layers} and {engine.image_tokens}')
-    source = CacheSource(FeatureStore.open(args.cache_dir), args.device, dtype=dtype, tokens_per_view=engine.tokens_per_view)
+    return engine
+
+
+def _engine(args, capture):
+    import torch
+    from drivelmm_o1.runner import CacheSource
+    from drivelmm_o1.vision_cache.cache import FeatureStore
+    engine = _load(args, capture)
+    source = CacheSource(FeatureStore.open(args.cache_dir), args.device, dtype=getattr(torch, config.DTYPE), tokens_per_view=engine.tokens_per_view)
     return engine, source
 
 
@@ -95,16 +108,58 @@ def cmd_select(args):
         selected = replay(method, load_samples(), args.from_run, args.out)
         print(f'{method["name"]}: {selected.shape} tokens of {args.from_run} -> {Path(args.out) / (method["name"] + ".npz")}')
         return
+    if method['score'] == 'hawk':
+        if not (args.weights and args.checkpoint_dir and args.cache_dir):
+            raise SystemExit(f'{method["name"]} needs --weights, --checkpoint-dir and --cache-dir')
+        engine, source = _engine(args, None)
+        selected = select(method, load_samples(), None, args.out, engine=engine, source=source, weights=args.weights)
+        print(f'{method["name"]}: selected {selected.shape} -> {Path(args.out) / (method["name"] + ".npz")}')
+        return
     features = None
-    if 'diversity' in method or method['score'] == 'tfps':
+    if 'diversity' in method or method['score'] in ('tfps', 'prunesid'):
         if not args.cache_dir:
             raise SystemExit(f'{method["name"]} needs --cache-dir')
         from drivelmm_o1.vision_cache.cache import FeatureStore
         features = FeatureStore.open(args.cache_dir)
-    if method['score'] not in ('diversity', 'tfps') and not args.attn:
+    if method['score'] not in ('diversity', 'tfps', 'prunesid') and not args.attn:
         raise SystemExit(f'{method["name"]} needs --attn')
     selected = select(method, load_samples(), args.attn, args.out, reference_dir=args.attn if method.get('query') else args.out, features=features)
     print(f'{method["name"]}: selected {selected.shape} -> {Path(args.out) / (method["name"] + ".npz")}')
+
+
+def _print_weights(report, out):
+    halves = f', correlation of the two halves {report["half_correlation"]:.3f}' if 'halves' in report else ''
+    print(f'{report["questions"]} questions, mean loss {report["mean_loss"]:.3f}{halves}, complete: {report["complete"]} -> {Path(out) / "weights.json"}')
+
+
+def cmd_hawk_measure(args):
+    import torch
+    from drivelmm_o1.files import read_json
+    from drivelmm_o1.monitor import ResourceMonitor, environment, format_resources
+    from drivelmm_o1.vision_cache.build import encode_frame
+    from drivelmm_o1.vision_cache.encoder import load_tower
+    from . import hawk_weights as hw
+    samples, images = hw.load_samples(args.train_json, read_json(hw.CALIBRATION)['ids']), hw.ZipImages(args.images_zip)
+    Path(args.out).mkdir(parents=True, exist_ok=True)
+    gpu = int(args.device.split(':')[1]) if args.device.startswith('cuda:') else (0 if args.device == 'cuda' else None)
+    monitor = ResourceMonitor([args.out, args.checkpoint_dir], gpu=gpu).start()
+    try:
+        env = environment([args.out, args.checkpoint_dir])
+        engine = _load(args, None)
+        towers = [load_tower(args.checkpoint_dir, dtype=d, device=args.device) for d in (torch.float16, torch.float32)]      # as the Part A cache
+        encode = lambda pixels: encode_frame(*towers, pixels, args.device, torch.float16)[0]                                  # noqa: E731
+        report = hw.measure(engine, encode, images, samples, args.out, monitor, size=engine.model.config.force_image_size, limit=args.limit,
+                            env=env)
+    finally:
+        monitor.stop()
+    if (Path(args.out) / 'resources.json').exists():
+        print(format_resources(read_json(Path(args.out) / 'resources.json')))
+    _print_weights(report, args.out)
+
+
+def cmd_hawk_weights(args):
+    from .hawk_weights import save_weights
+    _print_weights(save_weights(args.out), args.out)
 
 
 def cmd_generate(args):
@@ -136,7 +191,8 @@ def cmd_generate(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='drivelmm_o1_select', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name, func in (('attention', cmd_attention), ('reference', cmd_reference), ('question-mean', cmd_question_mean), ('select', cmd_select), ('generate', cmd_generate)):
+    for name, func in (('attention', cmd_attention), ('reference', cmd_reference), ('question-mean', cmd_question_mean), ('select', cmd_select),
+                       ('hawk-measure', cmd_hawk_measure), ('hawk-weights', cmd_hawk_weights), ('generate', cmd_generate)):
         p = sub.add_parser(name)
         p.set_defaults(func=func)
         p.add_argument('--out', required=True)
@@ -147,7 +203,16 @@ def main(argv=None):
         if name == 'select':
             p.add_argument('--cache-dir')
             p.add_argument('--from-run')
-        if name != 'select':
+            p.add_argument('--weights')
+            p.add_argument('--checkpoint-dir')
+            p.add_argument('--device', default='cuda:0')
+        if name == 'hawk-measure':
+            p.add_argument('--checkpoint-dir', required=True)
+            p.add_argument('--images-zip', required=True)
+            p.add_argument('--train-json', required=True)
+            p.add_argument('--limit', type=int)
+            p.add_argument('--device', default='cuda:0')
+        if name not in ('select', 'hawk-measure', 'hawk-weights'):
             p.add_argument('--checkpoint-dir', required=True)
             p.add_argument('--cache-dir', required=True)
             p.add_argument('--batch-size', type=int, default=config.BATCH_SIZE)

@@ -16,12 +16,14 @@ from drivelmm_o1_prune.engine import generate_batch
 from drivelmm_o1_prune.positions import positions
 from drivelmm_o1_prune.runner import PruneStore, _read_jsonl
 
-from . import diversity, scores
+from . import diversity, hawk, prunesid, scores
 from .config import LAYERS, VISUAL
 from .question_mean import REF_MEAN_META, REF_MEAN_NAME, attention_name
 from .reference import META_NAME, REF_NAME, check_order
 from .session import SelectionSession
 from .tfps import select_views
+
+PAD = np.iinfo(np.uint16).max        # fills the rows of a `dynamic` selection up to the longest one
 
 
 def _fill_with_diverse(method, samples, features, target, visual):
@@ -53,18 +55,46 @@ def _farthest_points(method, samples, features, visual):
     return selected
 
 
-def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS, visual=VISUAL, features=None):
+def _prunesid(method, samples, features, visual):
+    """([N, largest budget] ids in image order, filled with PAD; scale of the budgets): one choice per frame."""
+    by_frame = {}
+    for n, sample in enumerate(samples):
+        by_frame.setdefault(sample['frame'], []).append(n)
+    tokens = lambda frame: torch.from_numpy(np.array(features.get(frame))).float()        # noqa: E731
+    similarity = [prunesid.similarity_mean(tokens(frame)) for frame in by_frame]
+    budgets, scale = prunesid.dynamic_budgets(similarity, [len(rows) for rows in by_frame.values()], method['keep'])
+    if not 0 < budgets.min() <= budgets.max() <= visual:
+        raise ValueError(f'budgets {budgets.min()}..{budgets.max()} are outside 1..{visual}')
+    selected = np.full((len(samples), budgets.max()), PAD, dtype=np.uint16)
+    for (frame, rows), budget, value in zip(by_frame.items(), budgets.tolist(), similarity):
+        x = tokens(frame)
+        if len(x) != visual:
+            raise ValueError(f'the feature cache has {len(x)} visual tokens per frame, expected {visual}')
+        selected[rows, :budget] = prunesid.select_frame(x, budget, method['seed'], value)
+    return selected, scale
+
+
+def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS, visual=VISUAL, features=None, engine=None, source=None, weights=None):
     """Choose the tokens of every question of the split: <out_dir>/<name>.npz (selected, ids; qcts: layer, js).
     A config with `query` reads the question means of that kind and the reference mean, the others the last-token files.
     A config with `diversity` also reads `features` (FeatureStore); with target 0 it reads no attention at all.
-    Score `tfps` reads only `features`."""
+    Scores `tfps` and `prunesid` read only `features`; `hawk` needs the model (`engine`, `source`) and the head weights (`weights`, a file)."""
     out_dir = Path(out_dir)
-    if ('diversity' in method or method['score'] == 'tfps') and features is None:
+    if ('diversity' in method or method['score'] in ('tfps', 'prunesid')) and features is None:
         raise ValueError(f'{method["name"]} needs the image features (--cache-dir)')
     if method['score'] == 'diversity':
         return _save(method, samples, _fill_with_diverse(method, samples, features, None, visual), out_dir, visual)
     if method['score'] == 'tfps':
         return _save(method, samples, _farthest_points(method, samples, features, visual), out_dir, visual)
+    if method['score'] == 'prunesid':
+        selected, scale = _prunesid(method, samples, features, visual)
+        return _save(method, samples, selected, out_dir, visual, more_stats=dict(scale=scale))
+    if method['score'] == 'hawk':
+        if engine is None or source is None or weights is None:
+            raise ValueError(f'{method["name"]} needs the model and the head weights')
+        weights = hawk.load_weights(weights, engine.model.language_model.config.num_attention_heads)
+        selected = hawk.select_questions(engine, source, samples, weights, method['keep']).numpy().astype(np.uint16)
+        return _save(method, samples, selected, out_dir, visual, more_stats=dict(head_weights=[round(w, 6) for w in weights.tolist()]))
     if attn_dir is None:
         raise ValueError(f'{method["name"]} needs the attention (--attn)')
     query = method.get('query')
@@ -125,7 +155,10 @@ def _save(method, samples, selected, out_dir, visual, extra=None, more_stats=Non
     with open(tmp, 'wb') as handle:
         np.savez(handle, selected=selected, ids=np.array([s['id'] for s in samples]), **(extra or {}))
     os.replace(tmp, out_dir / f'{method["name"]}.npz')
-    stats = dict(config=method, rows=len(samples), tokens_per_camera=(np.bincount(selected.ravel() // (visual // 6), minlength=6) / len(samples)).tolist())
+    stats = dict(config=method, rows=len(samples), tokens_per_camera=(np.bincount(selected[selected != PAD] // (visual // 6), minlength=6) / len(samples)).tolist())
+    if method.get('dynamic'):
+        counts = (selected != PAD).sum(1)
+        stats.update(tokens_min=int(counts.min()), tokens_mean=float(counts.mean()), tokens_max=int(counts.max()))
     stats.update(more_stats or {})
     write_json(out_dir / f'{method["name"]}_stats.json', stats)
     return selected
@@ -175,6 +208,13 @@ def reuse_open(store, samples, selected, source_dir):
     return len(rows)
 
 
+def _own_counts(result, ids, engine):
+    """The records of one row of a `dynamic` run: the session filled its ids up to the longest row by repeating one."""
+    per_view = engine.image_tokens // engine.views
+    stage = dict(result['stages'][0], keep=len(ids), indices=ids, camera_counts=np.bincount(np.array(ids) // per_view, minlength=engine.views).tolist())
+    return dict(result, stages=[stage], layer_counts=[len(ids)] * len(result['layer_counts']))
+
+
 def run(engine, source, samples, method, out_dir, batch_size, monitor, selected=None, env=None, log=print, max_batches=None, reuse=None):
     """Generate `method` for every sample not yet in `out_dir`. `selected` [len(samples), keep]: family 'scores' only.
     `reuse`: folder of a finished run whose answers to the open questions are copied first (see `reuse_open`)."""
@@ -192,7 +232,9 @@ def run(engine, source, samples, method, out_dir, batch_size, monitor, selected=
         batches = batches[:max_batches]
     if not batches:
         return store
-    session = SelectionSession(engine.model.language_model, method, batch_capacity=batch_size,
+    dynamic = method.get('dynamic', False)       # the session then needs room for the longest row
+    size = dict(method, keep=int((selected != PAD).sum(1).max())) if dynamic else method
+    session = SelectionSession(engine.model.language_model, size, batch_capacity=batch_size,
                                max_prompt_length=max(len(e['ids']) for e in pending), max_new_tokens=engine.max_new_tokens,
                                visual_tokens=engine.image_tokens, num_views=engine.views, pad_id=engine.pad_id)
     try:
@@ -203,12 +245,14 @@ def run(engine, source, samples, method, out_dir, batch_size, monitor, selected=
                     number = store.row_of[entry['sample']['id']]
                     row = dict(input_ids=entry['ids'], row=number, **positions(entry, eos_id=engine.eos_id))
                     if selected is not None:
-                        row['selected'] = selected[number].tolist()
+                        row['selected'] = selected[number][selected[number] != PAD].tolist()
                     rows.append(row)
                 features = source.visual(entries)['visual_features']
                 features = features.reshape(len(entries), engine.image_tokens, features.shape[-1])
                 results = generate_batch(session, engine.tokenizer, rows, features, eos_id=engine.eos_id, pad_id=engine.pad_id,
                                          max_new_tokens=engine.max_new_tokens, min_new_tokens=engine.min_new_tokens)
+                if dynamic:
+                    results = [_own_counts(result, row['selected'], engine) for result, row in zip(results, rows)]
                 for entry, result in zip(entries, results):
                     store.put(entry['sample']['id'], result, len(entries))
                 done = index + 1

@@ -2,7 +2,7 @@
 
 The KV cache, compaction, masks, decoding and generation are the base class's. Its prefill already accepts a fixed
 selection per cut layer (`frozen_stages`); this class only supplies it:
-  scores: the ids in every row's `selected`;
+  scores: the ids in every row's `selected` (method `dynamic`: up to `keep` of them, a different number per row);
   tfps  : T-FPS on the hidden states entering the cut layer, taken by a forward hook on the layer before it.
 Every row also needs `row` (its index in the split) for the seeded T-FPS start.
 """
@@ -67,11 +67,14 @@ class SelectionSession(PruningSession):
         return super()._input(rows, projected)
 
     def _given(self):
+        keep, dynamic = self.method['keep'], self.method.get('dynamic', False)
+        given = []
         for row in self._rows:
-            ids = row.get('selected')
-            if ids is None or len(ids) != self.method['keep'] or len(set(ids)) != len(ids) or not 0 <= min(ids) <= max(ids) < self.total:
-                raise ValueError(f'row {row.get("row")}: the selection must be {self.method["keep"]} distinct visual ids')
-        return torch.tensor([list(row['selected']) for row in self._rows], dtype=torch.long)
+            ids = list(row.get('selected') or [])
+            if not (0 < len(ids) <= keep if dynamic else len(ids) == keep) or len(set(ids)) != len(ids) or not 0 <= min(ids) <= max(ids) < self.total:
+                raise ValueError(f'row {row.get("row")}: the selection must be {"at most " if dynamic else ""}{keep} distinct visual ids')
+            given.append(ids + ids[:1] * (keep - len(ids)))              # a repeated id keeps nothing more: the row just stays shorter
+        return torch.tensor(given, dtype=torch.long)
 
     def _run_prefill(self, state, *, use_cache, frozen_stages=None, disable_pruning=False, record=True):
         if frozen_stages is None and not disable_pruning:
