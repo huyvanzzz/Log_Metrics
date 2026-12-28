@@ -16,6 +16,7 @@ from .config import (
     VISUAL,
     validate_eval_specs,
 )
+from .e1_split import E1_RATES, E1_SPLIT, E1_TRAIN_50_SHA256, make_e1_nested_split
 from .runtime import (
     build_report,
     prepare_map_predictor_run,
@@ -28,6 +29,9 @@ __all__ = [
     'ADAPTER_REPO',
     'ADAPTER_REVISION',
     'BENCH_BATCH_SIZE',
+    'E1_RATES',
+    'E1_SPLIT',
+    'E1_TRAIN_50_SHA256',
     'EVAL_SPECS',
     'EXTRACT_BATCH_SIZE',
     'EXTRACT_CHUNK_SIZE',
@@ -38,6 +42,7 @@ __all__ = [
     'SPLIT_CFG',
     'TRAIN_CFG',
     'VISUAL',
+    'make_e1_nested_split',
     'validate_eval_specs',
     'prepare_map_predictor_run',
     'run_extract_and_qcts',

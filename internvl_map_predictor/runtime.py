@@ -37,6 +37,7 @@ from .data import (
     pack_question_arrays,
     tokenize_with_question_positions,
 )
+from .e1_split import make_e1_nested_split
 from .extract import _atomic_npy, compute_qcts_from_24layer, finalize_24layer_array
 
 _PROCESSES: dict[int, subprocess.Popen] = {}
@@ -203,6 +204,8 @@ def prepare_map_predictor_run(
     prepared_input: str = '',
     router_nll_input: str = '',
     precomputed_attn_dir: str = '',
+    train_split_mode: str = 'stratified_90_10',
+    train_rate: int = 100,
     epochs: int = TRAIN_CFG['epochs'],
     batch_size: int = BENCH_BATCH_SIZE,
     extract_batch_size: int = EXTRACT_BATCH_SIZE,
@@ -210,11 +213,13 @@ def prepare_map_predictor_run(
     eval_specs=EVAL_SPECS,
     run_preflight: bool = True,
 ) -> dict:
-    """Resolve model/all-splits cache/test rows, build leak-free 90/10 train split, pack predictor inputs."""
+    """Resolve model/all-splits cache/test rows, build train/val split, pack predictor inputs."""
     root = Path(output).resolve()
     root.mkdir(parents=True, exist_ok=True)
     specs = validate_eval_specs(eval_specs)
     train_cfg = dict(TRAIN_CFG, epochs=int(epochs))
+    if train_split_mode not in ('stratified_90_10', 'e1_nested'):
+        raise ValueError(f'Unknown train_split_mode: {train_split_mode}')
 
     if (
         (root / 'run.json').exists()
@@ -228,6 +233,8 @@ def prepare_map_predictor_run(
             and run.get('eval_specs') == specs
             and int(run.get('train_cfg', {}).get('epochs', -1)) == int(epochs)
             and int(run.get('batch_size', -1)) == int(batch_size)
+            and run.get('train_split_mode', 'stratified_90_10') == str(train_split_mode)
+            and int(run.get('train_rate', 100)) == int(train_rate)
         ):
             if precomputed_attn_dir and run.get('precomputed_attn_dir') != str(precomputed_attn_dir):
                 run['precomputed_attn_dir'] = str(precomputed_attn_dir)
@@ -255,7 +262,14 @@ def prepare_map_predictor_run(
 
     router_nll_path = _resolve_router_nll(router_nll_input)
     train_records = load_router_train_records(router_nll_path, cache_index)
-    split, split_report = make_stratified_frame_split(train_records, **SPLIT_CFG)
+    if train_split_mode == 'e1_nested':
+        split, split_report = make_e1_nested_split(
+            train_records,
+            rate=int(train_rate),
+            seed=int(SPLIT_CFG['seed']),
+        )
+    else:
+        split, split_report = make_stratified_frame_split(train_records, **SPLIT_CFG)
 
     train_rows = tokenize_with_question_positions(train_records, model_dir)
     unique_fidx = list(dict.fromkeys(int(r['feature_index']) for r in train_rows))
@@ -308,6 +322,8 @@ def prepare_map_predictor_run(
             reference_question=REFERENCE_QUESTION,
             predictor_cfg=dict(PREDICTOR_CFG),
             split_cfg=dict(SPLIT_CFG),
+            train_split_mode=str(train_split_mode),
+            train_rate=int(train_rate),
             train_cfg=train_cfg,
             eval_specs=specs,
             train_count=len(train_rows),

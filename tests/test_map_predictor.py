@@ -287,3 +287,26 @@ def test_build_report_and_zip(tmp_path):
     assert 'configs/MAP_div153/predictions.jsonl' in names
     assert 'configs/MAP_div76/predictions.jsonl' in names
     assert not any(n.startswith('attention_24layer/') for n in names)
+
+
+def test_e1_nested_split_exact_50pct():
+    from internvl_map_predictor.e1_split import E1_SPLIT, E1_TRAIN_50_SHA256, make_e1_nested_split
+    from internvl_router.labels import read_table
+
+    assert len(E1_SPLIT) == 34138
+    assert np.bincount(E1_SPLIT).tolist() == [27313, 3412, 3413]
+
+    nll_path = Path(__file__).resolve().parents[1] / 'router' / 'router_nll.json'
+    if not nll_path.is_file():
+        pytest.skip('router/router_nll.json not present')
+    records = read_table(nll_path)['records']
+    split, report = make_e1_nested_split(records, rate=50, seed=42)
+    assert split.shape == (34138,)
+    assert int((split == 0).sum()) == 13657
+    assert int((split == 1).sum()) == 3412
+    assert int((split == 2).sum()) == 3413
+    assert int((split == -1).sum()) == 13656
+    assert report['frame_overlap'] == 0
+    assert report['selected_train_sha256'] == E1_TRAIN_50_SHA256
+    assert np.array_equal(np.flatnonzero(split == 1), np.flatnonzero(E1_SPLIT == 1))
+    assert np.array_equal(np.flatnonzero(split == 2), np.flatnonzero(E1_SPLIT == 2))
