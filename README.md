@@ -150,6 +150,7 @@ Every stage writes disk-used peak / growth, RSS and system-RAM peak, torch VRAM 
 | `prune2drive_109` | 109 | 1 | T-FPS per camera, 11/41/19/11/19/8 tokens: 90% pruned on average over the layers |
 | `prune2drive_30` | 30 | 1 | T-FPS per camera, 3/12/5/3/5/2 tokens: 95% pruned on average over the layers |
 | `tfps_pre_76` | 76 | 0 | `prune2drive_76` moved before the LLM: same rule, counts and first tokens, on the projected image features |
+| `prune2drive_76_pre` | 76 | 0 | exactly the tokens the finished `prune2drive_76` run kept after layer 0, cut before the LLM instead (analysis only: choosing them needs layer 0) |
 
 "Visual tokens kept" is the number after the cut. Layer 0 of Prune2Drive sees all 1536 tokens, so `prune2drive_153` / `prune2drive_76` average 196.2 / 121.6 tokens per layer
 (87.2% / 92.1% pruned). The papers count the average over the layers: `prune2drive_109` / `prune2drive_30` average 153.6 / 77.1, next to 153.5 / 77 of `mvpruner_153` / `mvpruner_76`.
@@ -177,6 +178,9 @@ attention and the Part A feature cache (`select --cache-dir`), then generates an
 `prune2drive_109`, `prune2drive_30` and `tfps_pre_76`: `scripts/rtx_4090/submit_p2d_1gpu.sh` runs them one after the other on one GPU (`--gpu-memory 26000`).
 For two GPUs: `scripts/rtx_4090/submit_p2d_2gpu.sh` (`--gpu-memory 26000 --gpus 2`). It downloads the cache and the checkpoint once;
 one GPU runs `tfps_pre_76` then `prune2drive_30`, the other `prune2drive_109` (logs: `outputs_quality/log_p2d_gpu{0,1}.txt`; same results and selection folders).
+
+`prune2drive_76_pre`: `scripts/rtx_4090/submit_p2d_76_pre.sh` (one GPU, `--gpu-memory 26000`). Its tokens are in `drivelmm_o1_select/data/`, made by
+`python -m drivelmm_o1_select select --config prune2drive_76_pre --from-run <prune2drive_76 run> --out drivelmm_o1_select/data`.
 
 Latency (efficiency benchmark, Prune2Drive 153 only): `scripts/rtx_4090/submit_efficiency_p2d.sh`, results in `~/my_drivelmmo1/outputs_eff_p2d/`.
 Prune2Drive 109 (90% on average over the layers): `scripts/rtx_4090/submit_efficiency_p2d_109.sh`, same protocol, results in `~/my_drivelmmo1/outputs_eff_p2d_109/`; it stops if the GPU is busy.

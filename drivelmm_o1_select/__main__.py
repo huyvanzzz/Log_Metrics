@@ -11,6 +11,8 @@
   select    --config NAME --attn ATTN_DIR --out SEL_DIR [--cache-dir CACHE]          (CACHE: qcts_mean_q_57_div19, div_76,
                                                                    div_raw_76, tfps_pre_76; the last three need no --attn)
       -> SEL_DIR/<config>.npz, <config>_stats.json                (CPU)
+  select    --config prune2drive_76_pre --from-run RUN --out SEL_DIR     (tokens of a finished prune2drive_76 run; already in
+                                                                   drivelmm_o1_select/data)
   generate  --config NAME --checkpoint-dir CK --cache-dir CACHE --out OUT [--selection SEL_DIR] [--limit N]
             [--reuse-open RUN]                                     (copy the open questions of a finished run with the same tokens)
       -> OUT/NAME/{run.json, predictions.jsonl, stages.jsonl, resources.json, merge.json}   (resumable)
@@ -82,10 +84,16 @@ def cmd_question_mean(args):
 
 def cmd_select(args):
     from drivelmm_o1.data import load_samples
-    from .runner import select
+    from .runner import replay, select
     method = config.method_config(args.config)
     if method['family'] != 'scores':
         print(f'{method["name"]}: nothing to select offline')
+        return
+    if (method['score'] == 'replay') != bool(args.from_run):
+        raise SystemExit(f'{method["name"]} ' + (f'needs --from-run (a finished {method["source"]} run)' if method['score'] == 'replay' else 'takes no --from-run'))
+    if method['score'] == 'replay':
+        selected = replay(method, load_samples(), args.from_run, args.out)
+        print(f'{method["name"]}: {selected.shape} tokens of {args.from_run} -> {Path(args.out) / (method["name"] + ".npz")}')
         return
     features = None
     if 'diversity' in method or method['score'] == 'tfps':
@@ -138,6 +146,7 @@ def main(argv=None):
             p.add_argument('--attn')
         if name == 'select':
             p.add_argument('--cache-dir')
+            p.add_argument('--from-run')
         if name != 'select':
             p.add_argument('--checkpoint-dir', required=True)
             p.add_argument('--cache-dir', required=True)

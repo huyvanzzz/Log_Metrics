@@ -1,7 +1,8 @@
 """The fixed configurations. All keep original positions and use the generation policy of the pruning baselines.
 
 family 'scores': the visual tokens are chosen offline from the attention of the full model and removed before layer 0
-                 (DIVERSITY_CONFIGS: partly or only from the image features; PRE_CONFIGS: T-FPS on the image features).
+                 (DIVERSITY_CONFIGS: partly or only from the image features; PRE_CONFIGS: T-FPS on the image features;
+                 REPLAY_CONFIGS: the tokens another run kept).
 family 'tfps'  : Prune2Drive; layer 0 sees every token, T-FPS per camera on the hidden states entering layer 1.
 """
 from drivelmm_o1_prune.config import DTYPE, GENERATION, LAYERS, NUM_VIEWS, VISUAL
@@ -51,7 +52,10 @@ DIVERSITY_CONFIGS = (dict(_scores('qcts_mean_q_57_div19', 'qcts'), query='mean_q
 AVERAGE_CONFIGS = (_tfps(109), _tfps(30))
 # prune2drive_76 moved before the LLM: same rule, per-camera counts and first tokens, on the projected image features.
 PRE_CONFIGS = (dict(_scores('tfps_pre_76', 'tfps'), views=view_counts(76), ratios=list(AUTHOR_RATIOS), seed=SEED),)
-ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS + AVERAGE_CONFIGS + PRE_CONFIGS
+# Exactly the tokens the finished run `source` kept after layer 0, cut before the LLM instead: separates the choice of the tokens from
+# their pass through layer 0. Analysis only (choosing them needs layer 0). The token file is in drivelmm_o1_select/data/.
+REPLAY_CONFIGS = (dict(_scores('prune2drive_76_pre', 'replay'), source='prune2drive_76'),)
+ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS + AVERAGE_CONFIGS + PRE_CONFIGS + REPLAY_CONFIGS
 
 
 def method_config(name):

@@ -1,6 +1,7 @@
 """Token selection files and resumable generation. Output of a configuration is the same as drivelmm_o1_prune
 (run.json, predictions.jsonl, stages.jsonl, resources.json), so `drivelmm_o1_prune acc` and `drivelmm_o1.judge` read it."""
 import hashlib
+import json
 import os
 from pathlib import Path
 
@@ -94,6 +95,28 @@ def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS
         selected = _fill_with_diverse(method, samples, features, scores.top_k(values, method['target']), visual)
         stats['mean_overlap_with_top_k'] = float(np.mean([len(np.intersect1d(a, b)) for a, b in zip(selected, top)]))
     return _save(method, samples, selected, out_dir, visual, extra, stats)
+
+
+def replay(method, samples, run_dir, out_dir, visual=VISUAL):
+    """The visual tokens the finished run `run_dir` of config method['source'] kept, saved as the selection of `method`.
+    The run is only read (no `_read_jsonl`, which repairs a cut file in place)."""
+    run_dir = Path(run_dir)
+    source = read_json(run_dir / 'run.json')['config']
+    if source['name'] != method['source']:
+        raise ValueError(f'{run_dir} is a run of {source["name"]}, not of {method["source"]}')
+    if source['keep'] != method['keep']:
+        raise ValueError(f'{run_dir} keeps {source["keep"]} tokens, {method["name"]} needs {method["keep"]}')
+    with open(run_dir / 'stages.jsonl', encoding='utf-8') as handle:
+        stages = {r['id']: r['stages'] for r in map(json.loads, handle)}
+    if set(stages) != {s['id'] for s in samples}:
+        raise ValueError(f'{run_dir} does not hold the same questions: {len(stages)} for {len(samples)}')
+    kept = []
+    for sample in samples:
+        ids = stages[sample['id']][0]['indices']
+        if len(stages[sample['id']]) != 1 or len(ids) != method['keep'] or len(set(ids)) != len(ids) or not 0 <= min(ids) <= max(ids) < visual:
+            raise ValueError(f'{sample["id"]}: expected one cut to {method["keep"]} distinct visual ids below {visual}')
+        kept.append(sorted(ids))
+    return _save(method, samples, np.array(kept, dtype=np.uint16), Path(out_dir), visual)
 
 
 def _save(method, samples, selected, out_dir, visual, extra=None, more_stats=None):
