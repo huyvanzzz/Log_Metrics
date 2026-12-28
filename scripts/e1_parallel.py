@@ -63,15 +63,15 @@ def consume(queue, rank, store, batches, rows, order, ks, model, tokenizer, cach
     print(f'GPU {rank}: {count} QA in {time.monotonic()-started:.1f}s', flush=True)
 
 
-def launch(work, output, source, queue, devices):
+def launch(work, output, source, queue, devices, name='E1'):
     jobs = []
     try:
         for rank, device in enumerate(devices):
-            path = output/f'E1_gpu{rank}.log'
+            path = output/f'{name}_gpu{rank}.log'
             env = dict(os.environ, CUDA_VISIBLE_DEVICES=device, PYTHONPATH=str(source), PYTHONUNBUFFERED='1')
             with path.open('a', encoding='utf8') as log:
                 proc = subprocess.Popen([sys.executable, '-m', 'internvl_router_crb.parallel',
-                                         str(work), str(output), str(queue), str(rank)],
+                                         str(work), str(output), str(queue), str(rank), name],
                                         cwd=source, env=env, stdout=log, stderr=subprocess.STDOUT)
             jobs.append((proc, path))
         while True:
@@ -91,7 +91,7 @@ def launch(work, output, source, queue, devices):
                 p.wait()
 
 
-def parallel_generate(work, output, source, max_gpus=2):
+def parallel_generate(work, output, source, max_gpus=2, name='E1'):
     import torch
     from tempfile import TemporaryDirectory
     from internvl_benchmark.store import atomic_json, atomic_jsonl, digest, read_json
@@ -99,18 +99,18 @@ def parallel_generate(work, output, source, max_gpus=2):
     from internvl_router.selection import verify_selection
     from internvl_router.state import BenchmarkStore
 
-    root = output/'E1'
-    with FileLock(str(output/'E1.lock'), timeout=0):
+    root = output/name
+    with FileLock(str(output/f'{name}.lock'), timeout=0):
         verify_selection(root)
         run = read_json(root/'config.json')
-        rows, _, ks, batches = configuration_plan(root, run, 'E1')
+        rows, _, ks, batches = configuration_plan(root, run, name)
         if len(rows) != 16817 or len(ks) != len(rows) or digest(root/'inputs.jsonl') != run['policy']['inputs']:
             raise ValueError("Official inputs mismatch")
-        store = BenchmarkStore(root, run, 'E1', batches)
+        store = BenchmarkStore(root, run, name, batches)
         folder = store.folder
         if (folder/'complete.json').exists():
             store.finalized_rows()
-            print('Verified existing generation', folder)
+            print(f'{name}: verified existing generation', folder)
             return
         pending = schedule(batches, [len(r['input_ids']) for r in rows], ks, store)
         remaining = sum(len(batches[i]) for i in pending)
@@ -120,12 +120,12 @@ def parallel_generate(work, output, source, max_gpus=2):
                 raise RuntimeError('Enable a GPU')
             visible = os.environ.get('CUDA_VISIBLE_DEVICES')
             devices = visible.split(',')[:count] if visible else list(map(str, range(count)))
-            print('GPU devices', devices, 'QA pending', remaining, 'resuming', len(rows)-remaining, flush=True)
+            print(f'{name}: GPU devices', devices, 'QA pending', remaining, 'resuming', len(rows)-remaining, flush=True)
             with TemporaryDirectory(dir=work) as directory:
                 queue = Path(directory)
                 atomic_json(queue/'plan.json', dict(pending=pending, fingerprint=store.fingerprint))
                 (queue/'cursor').write_text('0')
-                launch(work, output, source, queue, devices)
+                launch(work, output, source, queue, devices, name=name)
         records = store.complete_rows()
         if ([r['eval_id'] for r in records] != list(range(16817)) or
                 [r['sample_id'] for r in records] != [f'test-{i}' for i in range(16817)] or
@@ -135,13 +135,14 @@ def parallel_generate(work, output, source, max_gpus=2):
         atomic_json(folder/'complete.json', dict(fingerprint=store.fingerprint, count=len(records),
                     predictions_sha256=digest(folder/'predictions.jsonl')))
         store.finalized_rows()
-        print('Verified 16,817 predictions', folder)
+        print(f'{name}: verified 16,817 predictions', folder)
 
 
 if __name__ == '__main__':
     from functools import partial
     from .benchmark import generate
-    work, output, queue, rank = sys.argv[1:]
-    generate(Path(work), Path(output), 'E1', batch_worker=partial(consume, Path(queue), int(rank)),
+    work, output, queue, rank, *rest = sys.argv[1:]
+    name = rest[0] if rest else 'E1'
+    generate(Path(work), Path(output), name, batch_worker=partial(consume, Path(queue), int(rank)),
              rank=int(rank))
 

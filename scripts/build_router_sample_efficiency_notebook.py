@@ -50,14 +50,16 @@ from internvl_router_scaling.report import distributions, chart
 GENERATION_NLL = ''          # file router_nll.json
 PROJECTED_CACHE_INPUT = ''   # folder with projected.npy, index.json and manifest.json
 BASE_INPUT = ''
-TRAIN_RATES = (100, 30, 50, 80)
+TRAIN_RATES = (50,)
 SAMPLE_SEED = 42
 RESUME_ROOT = ''             # unpacked scaling_layer17 folder
-RUN_OFFICIAL = False
+RUN_OFFICIAL = True
 OFFICIAL_RATES = TRAIN_RATES
+OFFICIAL_MODELS = ('E1',)
 PROMPT_ATTENTION_INPUT = ''
 PREPARED_INPUT = ''
 BENCH_BATCH = 8
+GENERATION_GPUS = 2
 
 if not TRAIN_RATES or len(set(TRAIN_RATES)) != len(TRAIN_RATES) or not set(TRAIN_RATES)<=set(RATES):
     raise ValueError('Choose distinct rates from 30, 50, 80, 100')
@@ -190,12 +192,14 @@ OFFICIAL_PLAN = """if RUN_OFFICIAL:
     from internvl_router_crb.benchmark import plan
     if not OFFICIAL_RATES or not set(OFFICIAL_RATES) <= set(RATES):
         raise ValueError('Choose OFFICIAL_RATES from the trained budgets')
+    if not OFFICIAL_MODELS or not set(OFFICIAL_MODELS) <= set(MODELS):
+        raise ValueError('Choose OFFICIAL_MODELS from E0, E1')
     reader = prepare_test(TEST, OUTPUT_ROOT, PROJECTED_CACHE_INPUT, PROMPT_ATTENTION_INPUT, BASE_INPUT,
                           PREPARED_INPUT, str(TRAIN/'merged') if (TRAIN/'merged').exists() else '')
     jobs = []
     for pct in OFFICIAL_RATES:
         trained = OUTPUT_ROOT/f'p{pct}'
-        for name in MODELS:
+        for name in OFFICIAL_MODELS:
             receipt = read_json(trained/name/'model.json')
             classes = route(TEST, trained, OFFICIAL/f'p{pct}', name)
             plan(TEST, OFFICIAL/f'p{pct}', reader, name, classes, BENCH_BATCH, receipt['best_sha'])
@@ -212,29 +216,29 @@ def build():
         if not path.name.startswith('test_'):
             files[path.relative_to(ROOT).as_posix()] = path.read_text(encoding='utf8')
     files['internvl_router_crb/__init__.py'] = (ROOT/'internvl_router_crb/__init__.py').read_text(encoding='utf8')
-    del files['internvl_router_crb/parallel.py']
     setup = setup_cell(nb, files, 'scaling', ('internvl_router_crb','internvl_router_scaling','drivevqa_eval'))
     official = """if RUN_OFFICIAL:
     from drivevqa_eval.score import score_rows
     from internvl_router.bench_worker import configuration_plan
     from internvl_router.state import BenchmarkStore
+    from internvl_router_crb.parallel import parallel_generate
     summaries = []
     for pct in OFFICIAL_RATES:
         folder = OFFICIAL/f'p{pct}'
-        for wave in waves('test', MODELS, TEST, folder, SOURCE):
-            for job in wave:
-                root = folder/job
-                policy = read_json(root/'config.json')
-                _, _, ks, batches = configuration_plan(root, policy, job)
-                items = BenchmarkStore(root, policy, job, batches).finalized_rows()
-                if len(items)!=16817 or not np.array_equal([r['k'] for r in items],ks):
-                    raise ValueError('Official order or selected K differs')
-                scores = score_rows(items)
-                overall = scores['acc']['all']
-                assert overall['count']==7525
-                atomic_json(root/'scores.json',scores)
-                summaries.append(dict(rate=pct,variant=job,mean_k=ks.mean(),**scores['metrics_display'],
-                                      ACC_Overall=overall['acc']))
+        for job in OFFICIAL_MODELS:
+            parallel_generate(TEST, folder, SOURCE, max_gpus=GENERATION_GPUS, name=job)
+            root = folder/job
+            policy = read_json(root/'config.json')
+            _, _, ks, batches = configuration_plan(root, policy, job)
+            items = BenchmarkStore(root, policy, job, batches).finalized_rows()
+            if len(items)!=16817 or not np.array_equal([r['k'] for r in items],ks):
+                raise ValueError('Official order or selected K differs')
+            scores = score_rows(items)
+            overall = scores['acc']['all']
+            assert overall['count']==7525
+            atomic_json(root/'scores.json',scores)
+            summaries.append(dict(rate=pct,variant=job,mean_k=ks.mean(),**scores['metrics_display'],
+                                  ACC_Overall=overall['acc']))
             pd.DataFrame(summaries).to_csv(OUTPUT_ROOT/'official.csv',index=False)
             display(pd.DataFrame(summaries))
     display(FileLink(str(bundle(OUTPUT_ROOT,'test'))))
