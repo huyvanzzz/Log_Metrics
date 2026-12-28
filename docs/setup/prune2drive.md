@@ -100,7 +100,9 @@ Paper: `α* = argmax_α M(α; D_val, W)`, `M(α) = R(α) − λ·Σα`. Ở đâ
      Ghép cặp theo từng câu (khác code gốc, xem mục 3).
    - Sinh greedy, tối đa **1024** token (`drive_nni.py:141-149`); output mỗi trial lưu ở `trial_outputs/`.
    - `score = 0.5·language + 0.5·ACC − 0.05·Σα`.
-5. 100 trial, **tuần tự** một worker (`trial_concurrency = 1` như code gốc). TPE của Optuna, tham số mặc định.
+5. 100 trial, **tuần tự** một worker (`trial_concurrency = 1` như code gốc). TPE của Optuna **4.x** (`requirements.txt`: `optuna>=4.0,<5`), tham số mặc định: mỗi camera một mô hình
+   độc lập (`multivariate=False`) như NNI. Từ Optuna 5.0 mặc định đổi sang mô hình chung cả 6 α, nên không dùng 5.x.
+   `code_identity` không ghi phiên bản Optuna: in `optuna.__version__` ở mỗi version khi chạy tiếp.
 6. `best.json` (schema v2) = trial có `score` cao nhất, giữ **tỉ lệ thô** `α`, kèm `sum_ratios`,
    `search_tokens`, `reward`. Benchmark chuẩn hóa theo 1.1.
 
@@ -120,7 +122,7 @@ Paper: `α* = argmax_α M(α; D_val, W)`, `M(α) = R(α) − λ·Σα`. Ở đâ
 | Reward | `0.5·language + 0.5·ACC`, ACC = câu đáp án 1 chữ cái | Code gốc `drive_nni.py:161-180`; paper Bảng 8 "reward scale 0.5" |
 | Phạt λ | 0.05 · Σα | Paper Eq. 2 + Bảng 8 (code gốc 0.03) |
 | Tầng cắt khi tìm | 1 | Giống lúc suy luận (code tìm gốc dùng 3, xem mục 3) |
-| Thuật toán tìm | TPE Optuna, mặc định, tuần tự | Code gốc dùng TPE của NNI |
+| Thuật toán tìm | TPE Optuna 4.x, mặc định, tuần tự | Code gốc dùng TPE của NNI |
 | Sinh lúc tìm | greedy, 1024 token, batch 8 | Code gốc `drive_nni.py:141-149` (batch: ở đây 8, gốc 1) |
 | Sinh lúc benchmark | greedy, 512 token, batch 8 | Giao thức chung của mọi phương pháp |
 
@@ -135,13 +137,13 @@ Paper: `α* = argmax_α M(α; D_val, W)`, `M(α) = R(α) − λ·Σα`. Ở đâ
 | Prompt | `1: <image> … 6: <image>. These six images are the front view, …` + câu hỏi (`drive_nni.py:110-115`), template llama3 của DriveMM | Template chat của InternVL như mọi phương pháp: `Front:<image>\n…Back-Right:<image>\n` + câu hỏi | Model khác; model LoRA được train với template này |
 | Vòng / khoảng | Code: 1000 / [0.1, 1] | 100 / [0.01, 1] | Theo paper Bảng 8 |
 | Tầng cắt khi tìm | Code tìm: `fastv_k = 3` | 1 | Script tìm phát hành thiếu `fastv_r`, `prune_method` mà code model cần, nên không chạy được; tìm và suy luận cùng điều kiện |
-| Thư viện TPE | NNI mặc định: 20 trial ngẫu nhiên đầu, nhóm tốt `min(ceil(0.25·√N), 25)` | Optuna mặc định: 10 trial đầu, nhóm tốt `min(ceil(0.1·N), 25)` | Cùng thuật toán; cả hai xét từng camera độc lập |
+| Thư viện TPE | NNI mặc định: 20 trial ngẫu nhiên đầu, nhóm tốt `min(ceil(0.25·√N), 25)` | Optuna 4.x mặc định: 10 trial đầu, nhóm tốt `min(ceil(0.1·N), 25)` | Cùng ý tưởng TPE; cả hai xét từng camera độc lập (Optuna 4.0.0 / 4.6.0 `multivariate=False`; từ 5.0.0 mặc định là mô hình chung, nên ghim `<5`). Số trial đầu và cỡ nhóm tốt vẫn khác NNI |
 | Accuracy trong reward | Paper: R chỉ là language similarity (Eq. 2), không có ACC. Code: câu đáp án 1 chữ cái | Câu đáp án 1 chữ cái, như code | Theo code (paper không nói câu nào chấm ACC) |
 | Ghép cặp ACC / language | Code: tách **output** theo "output là 1 chữ cái" và tách **GT** theo "GT là 1 chữ cái", hai danh sách riêng (`drive_nni.py:161-171`) | Tách theo GT, giữ cặp từng câu | Cách gốc lệch cặp khi model trả lời sai dạng, và chia cho 0 (crash) nếu không output nào là 1 chữ cái. Giống hệt code khi model luôn trả lời đúng dạng |
 | So output với chữ cái | Code: so **cả output** `answer == GT` (`drive_nni.py:34`) | So **ký tự đầu** của output `prediction[:1] == GT` | Người dùng chọn: smoke cho thấy model trả lời dạng `'C. Going ahead.'` (model LoRA train trên 0 câu đáp án chữ cái); so cả output thì ACC = 0 |
 | Suy luận phát hành | `inference.py` chia đều `0.095`; đường dùng tỉ lệ tìm (`llava_arch.py`, `Use_redundancy = False`) bị tắt và còn trộn entropy mà paper không nhắc | Dùng tỉ lệ TPE | Paper (Bảng 1 trùng dòng "TPE" của Bảng 7) và MVPruner đều báo cáo Prune2Drive với tỉ lệ đã tìm |
 | Sinh | `max_new_tokens = 1024`, batch 1 | Tìm: 1024, batch 8. Benchmark: 512 | Batch 8 với left-padding; preflight kiểm tra engine khớp HF |
-| Seed | NNI TPE không seed; `convert_data.py` không seed (file đã cố định) | Optuna seed 2026 | Để chạy lại được |
+| Seed | NNI TPE không seed; `convert_data.py` không seed (file đã cố định) | Optuna seed 42 (lần chạy `test_llama` layer 1; mặc định notebook là 2026) | Để chạy lại được |
 | Model / dữ liệu / chấm | DriveMM (729 token/ảnh), leaderboard DriveLM | InternVL2.5-2B + LoRA (256 token/ảnh), `drivevqa_eval` | Không so trực tiếp với số trong paper |
 
 **Lưu ý công bằng:** theo cách tính ngân sách của paper, layer 0 của Prune2Drive thấy đủ 1536 token, còn MAP direct
