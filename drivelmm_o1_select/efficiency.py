@@ -85,16 +85,19 @@ class TfpsAdapter(adapters.MethodAdapter):
                                      clock=clock, row_of=self.row_of, visual_tokens=self.visual_tokens)
 
 
-def register_adapters():
-    """Add the Prune2Drive configs to the harness (not at import: importing this module must change nothing)."""
+def register_adapters(output_dir=None):
+    """Add the Prune2Drive configs, HAWK 153 and PruneSID-Dyn 153 to the harness (not at import: importing this module must change nothing).
+    `output_dir`: where HAWK and PruneSID save the chosen tokens."""
+    from . import baseline_efficiency
     for config in CONFIGS + AVERAGE_CONFIGS:
         if config['family'] == 'tfps' and config['name'] not in adapters.available():
             adapters.register(TfpsAdapter(method_config(config['name'])))
+    baseline_efficiency.register_adapters(output_dir)
 
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    register_adapters()
+    register_adapters(runner.parse_args(argv).output_dir)
     if not any(a == '--configs' or a.startswith('--configs=') for a in argv):
         argv += ['--configs', DEFAULT]
     runner.main(argv)

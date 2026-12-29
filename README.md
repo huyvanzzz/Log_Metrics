@@ -202,3 +202,5 @@ the randomised PCA is seeded with 0 before every frame. HAWK keeps exactly 153 (
 Latency (efficiency benchmark, Prune2Drive 153 only): `scripts/rtx_4090/submit_efficiency_p2d.sh`, results in `~/my_drivelmmo1/outputs_eff_p2d/`.
 Prune2Drive 109 (90% on average over the layers): `scripts/rtx_4090/submit_efficiency_p2d_109.sh`, same protocol, results in `~/my_drivelmmo1/outputs_eff_p2d_109/`; it stops if the GPU is busy.
 `Sel. (ms)` covers T-FPS (all six cameras at once) and the compaction.
+HAWK 153 (all-layer head weights) and PruneSID-Dyn 153, one job, same protocol: `scripts/rtx_4090/submit_efficiency_hawk_prunesid.sh`, results in `~/my_drivelmmo1/outputs_eff_hawk_prunesid/`.
+The whole choice is inside the prefill time, the budget of the image and the CPU part of PruneSID included; `tokens.jsonl` holds the chosen tokens and, for PruneSID, the CPU part in ms.
