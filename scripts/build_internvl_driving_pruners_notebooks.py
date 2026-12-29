@@ -1,4 +1,4 @@
-"""Build the four output-free Kaggle notebooks of internvl_driving_pruners.
+"""Build the five output-free Kaggle notebooks of internvl_driving_pruners.
 
 Reuses (imports, does not modify) the shared source-sync cell of the analysis notebooks.
 """
@@ -368,11 +368,110 @@ display(FileLink(str(bundle(ROOT))))
     return notebook(intro, codes)
 
 
+
+def hawk():
+    intro = f'''
+    # HAWK (arXiv 2604.07812) on DriveLM test
+
+    Branch `{BRANCH}`. Enable **Internet + T4 x2**. Needs the **all-split** projected cache (the head weights are
+    measured on val). Details and sources: `docs/setup/hawk.md`.
+
+    **Stage 1, head weights (once).** The full model answers `SAMPLES` closed-answer val questions, then again with
+    the visual tokens hidden from one head at a time. Eq. 3 turns the ACC drops into 16 weights. Neither the paper nor
+    the official code says at which layer a head is masked, so two versions are measured:
+    `layer0` (head i of layer 0 only) and `all` (head i of all 24 layers). 1 + 16 + 16 = 33 runs.
+
+    **Stage 2, benchmark.** Layer-0 question-to-visual Q K^T without RoPE, L2-normalised per head (official code), summed
+    with the head weights; global top-K over the 6 cameras, pruned before layer 0. Two weight versions x 153 / 76 tokens =
+    4 configs on the full test split, scored with `drivevqa_eval`.
+
+    **Run order**: `SMOKE = True` first (few questions, separate OUTPUT; the weights are not meaningful). The cell after
+    stage 1 prints the measured time and an estimate for the full run. Then `SMOKE = False`.
+    With `RUN_BENCHMARK = False` the notebook stops after stage 1: look at the head drops and the split-half correlation
+    before spending GPU time on stage 2.
+
+    **Splitting over several Kaggle versions**: attach the previous version's output and set `PREVIOUS_OUTPUT` to its
+    `internvl_hawk_outputs/full` folder; finished runs are kept. Keep the same commit and Kaggle environment.
+    '''
+    codes = [header('internvl_hawk_outputs'), INPUTS.format(cache='all-split, 4072 frames') + '''
+SMOKE = True              # True: SMOKE_ROWS questions per run, separate OUTPUT; False: full run
+SMOKE_ROWS = 32
+SCOPES = ['layer0', 'all']  # head-weight versions to MEASURE in this version (the base run is shared)
+SAMPLES = 4000            # closed-answer val questions (user choice; the paper gives no number)
+SEED = 2026
+RUN_BENCHMARK = SMOKE     # full run: set True after looking at the head weights
+BENCHMARK_SCOPES = ['layer0', 'all']
+TOTAL_TOKENS = [153, 76]
+PREVIOUS_OUTPUT = ''      # earlier version's .../internvl_hawk_outputs/full; '' = none
+OUTPUT = OUTPUT_ROOT / ('smoke' if SMOKE else 'full')
+
+def previous(stage):
+    path = Path(PREVIOUS_OUTPUT) / stage
+    return str(path) if PREVIOUS_OUTPUT and (path / 'run.json').is_file() else ''
+if PREVIOUS_OUTPUT and not previous('weights'):
+    raise ValueError(f'{PREVIOUS_OUTPUT} has no weights/run.json; give the internvl_hawk_outputs/full folder')
+''', '''
+# 3. Stage 1: val questions and the runs of this version.
+import collections
+from internvl_driving_pruners.runtime import completed_configs, prepare_hawk_weights
+from internvl_benchmark.store import read_json, read_jsonl
+WEIGHTS_ROOT, RUN = prepare_hawk_weights(OUTPUT / 'weights', scopes=SCOPES, samples=SMOKE_ROWS if SMOKE else SAMPLES,
+                                         split='val', seed=SEED, batch_size=BATCH_SIZE,
+                                         previous_output=previous('weights'), **COMMON)
+print(WEIGHTS_ROOT, RUN['fingerprint'])
+print('question types:', dict(collections.Counter(r['acc_type'] for r in read_jsonl(WEIGHTS_ROOT / 'inputs.jsonl'))))
+print('finished earlier:', len(completed_configs(WEIGHTS_ROOT)), 'runs | requested now:',
+      len(read_json(WEIGHTS_ROOT / 'requested.json')['configs']))
+''', '''
+# 4. Run the full model and the ablations (one worker per GPU). Rerun to reconnect.
+from internvl_driving_pruners.runtime import launch_benchmark
+from internvl_driving_pruners.jobs import wait
+if launch_benchmark(WEIGHTS_ROOT) is not None:
+    wait(WEIGHTS_ROOT)
+''', '''
+# 5. Eq. 3 weights, one table per version, and the measured time.
+import pandas as pd
+from internvl_driving_pruners.hawk import build_weights
+WEIGHTS = build_weights(WEIGHTS_ROOT, uniform_if_flat=SMOKE)
+for scope, w in WEIGHTS.items():
+    print(f"{scope}: base ACC {w['base_acc']:.4f} | {w['questions']} questions | split-half correlation of the drops: "
+          f"{w['split_half_correlation']}" + (' | FLAT: placeholder uniform weights' if w['flat'] else ''))
+    display(pd.DataFrame(dict(head=range(len(w['weights'])), ACC=w['ablated_acc'], drop=w['drop'],
+                              right_to_wrong=w['lost'], wrong_to_right=w['gained'], weight=w['weights'])))
+gpu_seconds = max(w['seconds']['base'] + w['seconds']['ablations'] for w in WEIGHTS.values()) / (17 * w['questions'])
+print(f'{gpu_seconds:.3f} GPU-seconds per question and run; {SAMPLES} questions x 33 runs on 2 GPUs = about '
+      f'{gpu_seconds * SAMPLES * 33 / 2 / 3600:.1f} hours')
+''', '''
+# 6. Stage 2: freeze the weights into the benchmark configs and generate the test split.
+from internvl_driving_pruners.runtime import prepare_benchmark
+if RUN_BENCHMARK:
+    CONFIGS = [dict(method='hawk', scope=s, weights=str(WEIGHTS_ROOT / 'weights' / f'{s}.json'), total_tokens=t)
+               for t in TOTAL_TOKENS for s in BENCHMARK_SCOPES]
+    ROOT, _ = prepare_benchmark(OUTPUT / 'benchmark', configs=CONFIGS, batch_size=BATCH_SIZE,
+                                limit=SMOKE_ROWS if SMOKE else None, previous_output=previous('benchmark'), **COMMON)
+    print('finished earlier:', completed_configs(ROOT))
+    if launch_benchmark(ROOT) is not None:
+        wait(ROOT)
+''', '''
+# 7. Score (full test split only) and bundle.
+from IPython.display import FileLink
+if RUN_BENCHMARK:
+    from internvl_driving_pruners.reporting import bundle, score_benchmark
+    NAMES = completed_configs(ROOT)
+    display(pd.DataFrame(score_benchmark(ROOT, names=NAMES)).drop(columns=['params']))
+    display(FileLink(str(bundle(ROOT, NAMES))))
+for scope in WEIGHTS:
+    display(FileLink(str(WEIGHTS_ROOT / 'weights' / f'{scope}.json')))
+''']
+    return notebook(intro, codes)
+
+
 NOTEBOOKS = {
     'kaggle_internvl_driving_pruners_benchmark.ipynb': benchmark,
     'kaggle_internvl_prune2drive_tpe.ipynb': tpe,
     'kaggle_internvl_map_train.ipynb': map_train,
     'kaggle_internvl_direct_pruning.ipynb': direct_pruning,
+    'kaggle_internvl_hawk.ipynb': hawk,
 }
 
 if __name__ == '__main__':

@@ -1,4 +1,5 @@
 """Benchmark worker: build each method's plan, generate the test split, journal batches."""
+import contextlib
 from pathlib import Path
 import time
 
@@ -12,8 +13,11 @@ from .config import average_retention
 
 def build_plan(config, model, device, mv_log=None, root=None):
     method = config['method']
-    if method == 'full':
+    if method in ('full', 'hawk_ablation'):
         return {}
+    if method == 'hawk':
+        from .hawk import make_plan
+        return make_plan(config['weights'], config['total_tokens'])
     if method == 'prune2drive':
         from .prune2drive import make_plan, view_counts
         counts = view_counts(config['ratios'], config['budget'])
@@ -34,6 +38,14 @@ def build_plan(config, model, device, mv_log=None, root=None):
         return make_plan(load_scores(root, config['source']), read_jsonl(Path(root) / 'inputs.jsonl'),
                          config['total_tokens'], config['k0'])
     raise ValueError(method)
+
+
+def ablation(config, model, rows):
+    """HAWK head-weight measurement: one head blind to the visual tokens; a no-op for every other method."""
+    if config['method'] != 'hawk_ablation':
+        return contextlib.nullcontext()
+    from .hawk import ablate_head
+    return ablate_head(model, rows, config['scope'], config['head'])
 
 
 def _view_counts(ids, views):
@@ -114,7 +126,8 @@ def execute_config(root, name, model, tokenizer, cache, *, update, check):
             mv_log.clear()
         sync()
         started = time.perf_counter()
-        result, selection_seconds = run_batch(model, tokenizer, batch, features, plan)
+        with ablation(config, model, batch):
+            result, selection_seconds = run_batch(model, tokenizer, batch, features, plan)
         sync()
         seconds = time.perf_counter() - started
         out = []

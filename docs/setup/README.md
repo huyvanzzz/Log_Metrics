@@ -15,6 +15,7 @@ Ghi chú lịch sử thiết kế nằm ở [`docs/internvl_driving_pruners.md`]
 | MAP direct pruning (Sum24 / MAP-QCTS / MAP-QCTS + diversity) | [map_direct_ablation.md](map_direct_ablation.md) | `kaggle_internvl_direct_pruning.ipynb` | Đang chạy trên Kaggle |
 | MAP có predictor (train predictor + benchmark) | [map_predictor.md](map_predictor.md) | `kaggle_internvl_map_train.ipynb`, notebook benchmark | Chưa chạy trên Kaggle |
 | MVPruner | [mvpruner.md](mvpruner.md) | notebook benchmark | Chưa chạy trên Kaggle |
+| HAWK (đo trọng số head + benchmark) | [hawk.md](hawk.md) | `kaggle_internvl_hawk.ipynb` | Chưa chạy trên Kaggle |
 
 ## Phần chung cho mọi notebook
 
@@ -25,7 +26,7 @@ Push code trước khi chạy. Nếu Cell 1 báo "Restart kernel", restart rồi
 
 **Input cần gắn (Add Input).**
 - **Projected cache** của InternVL2.5-2B sau LoRA. Bản all-split (4,072 frame, train + val + test) là dataset
-  `internvl-cache-connector`. Bản này dùng được cho mọi notebook; notebook cần câu train (TPE, MAP train)
+  `internvl-cache-connector`. Bản này dùng được cho mọi notebook; notebook cần câu train/val (TPE, MAP train, HAWK)
   **bắt buộc** dùng bản all-split. Chỉ gắn **một** cache: gắn hai cache sẽ báo "Found 2 complete projected caches"
   (khi đó ghi rõ `PROJECTED_CACHE_INPUT`).
 - **Model**: hoặc thư mục model đã merge (`MERGED_MODEL_INPUT`), hoặc để notebook tải adapter LoRA từ Hugging

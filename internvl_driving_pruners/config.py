@@ -153,8 +153,23 @@ def normalize_config(config):
             c['k0'] = k0
             name = f"direct_qcts-{c['query']}_t{total:04d}_" + ('topk' if k0 is None else f'k0-{k0:04d}')
         c['source'] = f"{c['score']}-{c['query']}"
+    elif method in ('hawk', 'hawk_ablation'):
+        from .hawk import HEADS, SCOPES, ablation_name
+        if c.get('scope') not in SCOPES:
+            raise ValueError(f'{method} scope must be one of {SCOPES}')
+        if method == 'hawk':
+            total = c.get('total_tokens')
+            if type(total) is not int or not 1 <= total <= VIEWS * TOKENS_PER_VIEW:
+                raise ValueError(f'total_tokens must be an integer 1..{VIEWS * TOKENS_PER_VIEW}')
+            if not isinstance(c.get('weights'), str) or not c['weights']:
+                raise ValueError("hawk needs 'weights': path of weights/<scope>.json from the HAWK notebook")
+            name = f"hawk_{c['scope']}_t{total:04d}"
+        else:  # full model with one head blind to the visual tokens (offline head-weight measurement)
+            if type(c.get('head')) is not int or not 0 <= c['head'] < HEADS:
+                raise ValueError(f'head must be an integer 0..{HEADS - 1}')
+            name = ablation_name(c['scope'], c['head'])
     else:
-        raise ValueError("method must be 'full', 'prune2drive', 'mvpruner', 'map' or 'direct'")
+        raise ValueError("method must be 'full', 'prune2drive', 'mvpruner', 'map', 'direct', 'hawk' or 'hawk_ablation'")
     c['name'] = str(config.get('name') or name)
     if not c['name'].replace('_', '').replace('-', '').replace('.', '').isalnum():
         raise ValueError('config name may only contain letters, digits, _, - and .')

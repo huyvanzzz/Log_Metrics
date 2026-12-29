@@ -153,6 +153,13 @@ def _resolve_config(config):
             raise ValueError(f"MAP config {c['name']}: predictor not found at {path}; set 'predictor' to the trained best.pt")
         c['predictor'] = str(path)
         c['predictor_sha256'] = digest(path)
+    if c['method'] == 'hawk':
+        from .hawk import read_weights
+        path = Path(c['weights'])
+        record = read_weights(path, c['scope'])
+        c['weights'] = record['weights']
+        c['weights_source'] = dict(path=str(path), sha256=digest(path), run=record['run'], model=record['model'],
+                                   split=record['split'], questions=record['questions'], flat=record['flat'])
     return c
 
 
@@ -167,6 +174,12 @@ def prepare_benchmark(output, *, configs, batch_size=8, limit=None, projected_ca
     configs = [_resolve_config(c) for c in validate_configs(configs, batch_size)]
     artifact, cache = _common(root, merged_model_input, adapter_repo, adapter_revision, base_input,
                               projected_cache_input, need_all_splits=False)
+    for c in configs:
+        if c['method'] == 'hawk':
+            if c['weights_source']['model'] != identity(artifact['identity']):
+                raise ValueError(f"Config {c['name']}: the head weights were measured on a different model")
+            if c['weights_source']['flat'] and limit is None:
+                raise ValueError(f"Config {c['name']}: smoke placeholder weights cannot be used on the full test split")
     from internvl_analysis.inputs import prepare_test_inputs
     from .data import make_dataset, subset
     test_file = make_dataset('drivelm', prepared_input).file('test')
@@ -406,6 +419,46 @@ def launch_tpe(root, gpu=0):
         return None
     enqueue_initial(root)
     return jobs.launch(root, 'tpe', [['tpe']], gpus=[gpu])
+
+
+# ------------------------------------------------------------------ HAWK head weights
+
+def prepare_hawk_weights(output, *, scopes=('layer0', 'all'), samples=4000, split='val', seed=2026, batch_size=8,
+                         previous_output='', projected_cache_input='', merged_model_input='', adapter_repo='',
+                         adapter_revision='main', base_input='', prepared_input='', source_identity=None):
+    """Head-weight measurement: the full model once, then once per masked head and scope (sources: hawk.py docstring).
+
+    Runs are ordinary configs of this OUTPUT, so `launch_benchmark` executes and resumes them. `scopes` = what to
+    measure in this session; the base run is shared and other scopes can be added to the same OUTPUT later.
+    """
+    from .data import make_dataset, tokenize
+    from .hawk import BASE, HEADS, SCOPES, closed_rows
+    scopes = list(scopes)
+    if not scopes or len(set(scopes)) != len(scopes) or set(scopes) - set(SCOPES):
+        raise ValueError(f'SCOPES must be distinct values of {SCOPES}')
+    if type(samples) is not int or samples < 2:
+        raise ValueError('SAMPLES must be an integer >= 2')
+    if split not in ('train', 'val'):
+        raise ValueError("SPLIT must be 'val' or 'train'; test answers must not be used for the head weights")
+    configs = validate_configs([dict(method=BASE)] + [dict(method='hawk_ablation', scope=s, head=h)
+                                                      for s in scopes for h in range(HEADS)], batch_size)
+    root = Path(output).resolve()
+    if previous_output:
+        restore_previous(previous_output, root)
+    artifact, cache = _common(root, merged_model_input, adapter_repo, adapter_revision, base_input,
+                              projected_cache_input, need_all_splits=True)
+    dataset = make_dataset('drivelm', prepared_input)
+    rows = tokenize(closed_rows(dataset.rows(split), samples, seed), artifact['path'], cache['index'],
+                    views=dataset.views)
+    experiment = dict(stage='hawk_weights', model=artifact['identity'], cache=cache_fingerprint(cache),
+                      mapping=identity(rows), count=len(rows), split=split, seed=seed, batch_size=batch_size,
+                      generation=GENERATION, score='exact-match ACC on closed-answer rows', code=code_identity())
+    run = _init_run(root, experiment, {'inputs.jsonl': rows})
+    for c in configs:
+        atomic_json(root / 'configs' / c['name'] / 'config.json', c)
+    atomic_json(root / 'requested.json', dict(configs=[c['name'] for c in configs]))
+    atomic_json(root / 'provenance.json', dict(source=source_identity or {}, model_dir=artifact['path']))
+    return root, run
 
 
 # ------------------------------------------------------------------ MAP teacher + predictor
