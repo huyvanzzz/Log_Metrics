@@ -190,6 +190,8 @@ HAWK takes two jobs, one after the other (same options):
 1. `scripts/rtx_4090/submit_hawk_weights.sh` measures the weights of the 32 heads of layer 0, which the authors only released for Qwen2.5-VL: the rise of the loss on the reference
    answers of 1,500 train questions (`drivelmm_o1_select/data/hawk_calibration.json`: 150 per question type) when the image is hidden from one head. Result: `~/my_drivelmmo1/hawk_weights/` (`weights.json`
    also holds the weights of the two halves of the questions and their correlation). After checking them, copy `weights.json` to `drivelmm_o1_select/data/hawk_weights_8b.json` and push.
+   `scripts/rtx_4090/submit_hawk_weights_all_layers.sh` is the same measurement with the head of the same number hidden in every layer (the paper does not say which layers it ablates).
+   Result: `~/my_drivelmmo1/hawk_weights_all_layers/`.
 2. `scripts/rtx_4090/submit_hawk.sh` selects, generates and computes ACC for its two configs; it stops at once when the weights file is not in the repo.
 
 Differences from the released PruneSID code: mean similarity by Eq. 4 of the paper, kept tokens in image order for both budgets, and the budget per image (Eq. 7), which that code does not contain;

@@ -96,19 +96,22 @@ def prompt(engine, source, sample):
     return hw.build_input(engine, sample, features)
 
 
-def slow_loss(lm, item, blind=None):
-    """One plain forward of the whole model; `blind`: this head of layer 0 gets a full [heads, T, T] mask without the image columns."""
+def slow_loss(lm, item, blind=None, layers=1):
+    """One plain forward of the whole model; `blind`: this head of the first `layers` layers gets a full [heads, T, T] mask without the
+    image columns."""
     T = item['hidden'].shape[1]
-    attention = lm.model.layers[0].attention
+    attentions = [layer.attention for layer in lm.model.layers[:layers]]
     allowed = torch.ones(T, T, dtype=torch.bool).tril().expand(1, HEADS, T, T).clone()
     if blind is not None:
         allowed[:, blind, :, item['image'][0]:item['image'][1]] = False
-    previous = attention.forward
-    attention.forward = lambda *a, **k: previous(*a, **dict(k, attention_mask=allowed))
+    previous = [a.forward for a in attentions]
+    for attention, forward in zip(attentions, previous):
+        attention.forward = lambda *a, _forward=forward, **k: _forward(*a, **dict(k, attention_mask=allowed))
     try:
         hidden = lm.model(inputs_embeds=item['hidden'], use_cache=False).last_hidden_state
     finally:
-        attention.forward = previous
+        for attention, forward in zip(attentions, previous):
+            attention.forward = forward
     return float(F.cross_entropy(lm.output.head(hidden)[0, item['start'] - 1:-1].float(), item['answer']))
 
 
@@ -123,6 +126,20 @@ def test_losses_equal_one_plain_forward_per_head(tiny_model, tokenizer, tmp_path
         assert losses == pytest.approx([slow_loss(lm, item)] + [slow_loss(lm, item, h) for h in range(HEADS)], abs=2e-5)
     assert len(set(losses)) == HEADS + 1
     assert not lm.model.layers[0].attention._unpadded
+
+
+def test_a_head_can_be_blinded_in_every_layer(tiny_model, tokenizer, tmp_path):
+    from drivelmm_o1_select import hawk_weights as hw
+    engine, source, samples = run_setup(tiny_model, tokenizer, tmp_path)
+    lm = engine.model.language_model
+    item = prompt(engine, source, samples[1])
+    first = hw.answer_losses(lm, item)
+    for chunk in (2, 5):
+        losses = hw.answer_losses(lm, item, chunk=chunk, blind_layers='all')
+        assert losses == pytest.approx([slow_loss(lm, item)] + [slow_loss(lm, item, h, layers=len(lm.model.layers)) for h in range(HEADS)], abs=2e-5)
+    assert losses[0] == pytest.approx(first[0], abs=2e-5) and np.abs(np.subtract(losses, first))[1:].min() > 1e-5
+    with pytest.raises(ValueError, match='blind_layers'):
+        hw.answer_losses(lm, item, blind_layers='some')
 
 
 # ------------------------------------------------------------------ weights
@@ -179,6 +196,8 @@ def test_measure_reads_the_zip_resumes_and_writes_the_weights(tiny_model, tokeni
     torch.testing.assert_close(pixels[0], load_pixel_values([tmp_path / 'train' / p for p in samples[0]['images']], 56))
     with pytest.raises(ValueError, match='different'):
         hw.measure(engine, encode, images, samples[:3], tmp_path / 'whole', None, size=56, log=quiet)
+    with pytest.raises(ValueError, match='different'):                                         # never mixed with the layer 0 measurement
+        hw.measure(engine, encode, images, samples, tmp_path / 'whole', None, size=56, log=quiet, blind_layers='all')
     with pytest.raises(FileNotFoundError, match='images'):
         hw.measure(engine, encode, images, [dict(samples[0], images=['a/no.jpg'] * 6)], tmp_path / 'none', None, size=56, log=quiet)
 
@@ -203,6 +222,11 @@ def test_the_commands_from_checkpoint_to_selection(tiny_checkpoint, tokenizer, t
     first = (tmp_path / 'w' / 'weights.json').read_text()
     cli.main(['hawk-weights', '--out', str(tmp_path / 'w')])
     assert (tmp_path / 'w' / 'weights.json').read_text() == first and json.loads(first)['complete']
+    cli.main(['hawk-measure', '--images-zip', str(tmp_path / 'images.zip'), '--train-json', str(tmp_path / 'train.json'), '--out', str(tmp_path / 'w_all'),
+              '--blind-layers', 'all'] + common)
+    every = json.loads((tmp_path / 'w_all' / 'weights.json').read_text())
+    assert every['complete'] and 'every layer' in every['calibration']['blind'] and every['weights'] != json.loads(first)['weights']
+    assert json.loads(first)['calibration']['blind'] == 'one head of layer 0, image keys, every query'      # finished runs stay valid
     assert 'complete: True' in capsys.readouterr().out and (tmp_path / 'w' / 'resources.json').exists()
     tiny_cache(tmp_path / 'cache', samples)
     monkeypatch.setattr(config, 'ALL_CONFIGS', (dict(config.method_config('hawk_76'), keep=9),))
@@ -214,12 +238,18 @@ def test_the_commands_from_checkpoint_to_selection(tiny_checkpoint, tokenizer, t
 
 # ------------------------------------------------------------------ job 1
 
-SCRIPT = ROOT / 'scripts' / 'rtx_4090' / 'submit_hawk_weights.sh'
+SCRIPTS = {'hawk_weights': ROOT / 'scripts' / 'rtx_4090' / 'submit_hawk_weights.sh',
+           'hawk_weights_all_layers': ROOT / 'scripts' / 'rtx_4090' / 'submit_hawk_weights_all_layers.sh'}
+
+
+@pytest.fixture(params=SCRIPTS)
+def job(request):
+    return request.param
 
 
 @pytest.fixture
-def server(tmp_path):
-    return fake_server(tmp_path, SCRIPT, {
+def server(tmp_path, job):
+    return fake_server(tmp_path, SCRIPTS[job], {
         'python': '''line="python $*"; echo "${line//$'\\n'/ }" >> "$LOG"
 if [ "$1" = "-c" ]; then case "$2" in *hawk_weights*) if [ -n "${FAKE_OLD:-}" ]; then exit 1; fi;; esac; exit 0; fi
 while [ $# -gt 0 ]; do case "$1" in --images-zip|--train-json) test -f "$2" || exit 1;; esac; shift; done
@@ -228,20 +258,21 @@ if [ -n "${FAKE_FAIL:-}" ]; then echo "no memory" >&2; exit 1; fi''',
     }, ('OUT_DIR', 'LIMIT', 'REPO_URL', 'REPO_BRANCH', 'IMAGE_DATASET', 'CUDA_VISIBLE_DEVICES'))
 
 
-def test_script_measures_and_never_unpacks_the_images(server):
-    assert subprocess.run([_bash(), '-n', str(SCRIPT)]).returncode == 0
-    assert b'\r' not in SCRIPT.read_bytes() and '--gpu-memory 26000' in SCRIPT.read_text(encoding='utf-8')
+def test_script_measures_and_never_unpacks_the_images(server, job):
+    script = SCRIPTS[job]
+    assert subprocess.run([_bash(), '-n', str(script)]).returncode == 0
+    assert b'\r' not in script.read_bytes() and '--gpu-memory 26000' in script.read_text(encoding='utf-8')
     go, home = server
     result, calls = go()
     assert result.returncode == 0 and 'Done!' in result.stdout, result.stdout + result.stderr
     measure, = [c for c in calls if ' hawk-measure ' in c]
-    assert '--limit' not in measure and '/my_drivelmmo1/hawk_weights' in measure
+    assert '--limit' not in measure and f'/my_drivelmmo1/{job} ' in measure and ('--blind-layers all' in measure) == (job == 'hawk_weights_all_layers')
     assert not [c for c in calls if c.startswith('unzip')] and any('huynguyn12123/image-drivelm' in c for c in calls if c.startswith('curl'))
     work = re.search(r'/tmp/uet_drivelmmo1_\w+', measure).group(0)
     assert subprocess.run([_bash(), '-c', f'test -e {work}']).returncode == 1
     assert '--limit 10' in next(c for c in go(LIMIT='10')[1] if ' hawk-measure ' in c)
-    (home / 'hawk_weights').mkdir(exist_ok=True)
-    (home / 'hawk_weights' / 'weights.json').write_text(json.dumps(dict(complete=True), indent=2))
+    (home / job).mkdir(exist_ok=True)
+    (home / job / 'weights.json').write_text(json.dumps(dict(complete=True), indent=2))
     assert go()[1] == []
 
 

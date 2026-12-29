@@ -15,9 +15,10 @@
                                                                    drivelmm_o1_select/data)
   select    --config prunesid_dyn_{153,76} --cache-dir CACHE --out SEL_DIR           (CPU)
   select    --config hawk_{153,76} --weights FILE --checkpoint-dir CK --cache-dir CACHE --out SEL_DIR      (layer 0 of the model)
-  hawk-measure --checkpoint-dir CK --images-zip ZIP --train-json DriveLMMo1_TRAIN.json --out DIR [--limit N]
+  hawk-measure --checkpoint-dir CK --images-zip ZIP --train-json DriveLMMo1_TRAIN.json --out DIR [--limit N] [--blind-layers all]
       -> DIR/{losses.jsonl, weights.json, run.json, resources.json}   (HAWK head weights from the questions of
-                                                                   data/hawk_calibration.json; resumable, also after --limit)
+                                                                   data/hawk_calibration.json; resumable, also after --limit; --blind-layers all:
+                                                                   hide the image from the head in every layer, not only layer 0)
   hawk-weights --out DIR                                          (weights.json again from losses.jsonl; CPU)
   generate  --config NAME --checkpoint-dir CK --cache-dir CACHE --out OUT [--selection SEL_DIR] [--limit N]
             [--reuse-open RUN]                                     (copy the open questions of a finished run with the same tokens)
@@ -149,7 +150,7 @@ def cmd_hawk_measure(args):
         towers = [load_tower(args.checkpoint_dir, dtype=d, device=args.device) for d in (torch.float16, torch.float32)]      # as the Part A cache
         encode = lambda pixels: encode_frame(*towers, pixels, args.device, torch.float16)[0]                                  # noqa: E731
         report = hw.measure(engine, encode, images, samples, args.out, monitor, size=engine.model.config.force_image_size, limit=args.limit,
-                            env=env)
+                            env=env, blind_layers=args.blind_layers)
     finally:
         monitor.stop()
     if (Path(args.out) / 'resources.json').exists():
@@ -210,6 +211,7 @@ def main(argv=None):
             p.add_argument('--checkpoint-dir', required=True)
             p.add_argument('--images-zip', required=True)
             p.add_argument('--train-json', required=True)
+            p.add_argument('--blind-layers', choices=['first', 'all'], default='first')
             p.add_argument('--limit', type=int)
             p.add_argument('--device', default='cuda:0')
         if name not in ('select', 'hawk-measure', 'hawk-weights'):

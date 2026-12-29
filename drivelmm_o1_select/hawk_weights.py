@@ -1,7 +1,8 @@
 """HAWK head weights for DriveLMM-o1 (the authors released them for Qwen2.5-VL only).
 
 For every calibration question of the TRAIN split the reference answer is scored 1 + heads times: as it is, and with the image tokens
-hidden from one attention head of layer 0 (their key columns masked for every query of that head). Importance of a head = rise of the
+hidden from one attention head (their key columns masked for every query of that head): of layer 0 only (`blind_layers='first'`), or the
+head with the same number in every layer ('all'); the paper does not say which of the two it does. Importance of a head = rise of the
 loss (mean over the tokens of the whole reference answer, reasoning included). Eq. 3 of the paper turns the mean rises of one question
 type into weights (minus the minimum, divided by the sum); the weights of the types are averaged.
 The paper measures the drop of benchmark scores; the loss on reference answers is our choice."""
@@ -28,6 +29,7 @@ from drivelmm_o1_prune.runner import _append, _read_jsonl, ids_digest
 CALIBRATION = Path(__file__).resolve().parent / 'data' / 'hawk_calibration.json'
 PER_TYPE, SEED = 150, 0
 CHUNK = 11                    # variants per forward: 33 = 3 x 11
+BLIND = {'first': 'one head of layer 0, image keys, every query', 'all': 'the head with the same number in every layer, image keys, every query'}
 
 
 def _split(idx):
@@ -101,8 +103,8 @@ def build_input(engine, sample, features):
     return dict(hidden=hidden[None], image=(first, last), start=len(prompt), answer=ids[len(prompt):])
 
 
-def _first_attention(attn, hidden, image):
-    """Output per head of layer 0 [1, heads, T, d] with every token visible, and with the image columns hidden."""
+def _project(attn, hidden, image):
+    """q, k, v [n, heads, T, d] after RoPE; masks [T, T]: causal, and causal without the image columns."""
     b, t, _ = hidden.shape
     groups, d, kv = attn.num_key_value_groups, attn.head_dim, attn.num_key_value_heads
     packed = attn.wqkv(hidden).view(b, t, kv, groups + 2, d)
@@ -114,14 +116,34 @@ def _first_attention(attn, hidden, image):
     seen = torch.ones(t, t, dtype=torch.bool, device=hidden.device).tril()
     blind = seen.clone()
     blind[:, image[0]:image[1]] = False
+    return q, k, v, seen[None, None], blind[None, None]
+
+
+def _first_attention(attn, hidden, image):
+    """Output per head of layer 0 [1, heads, T, d] with every token visible, and with the image columns hidden."""
+    q, k, v, seen, blind = _project(attn, hidden, image)
     # the same kernel for both, so that they differ by the mask only
-    return [F.scaled_dot_product_attention(q, k, v, attn_mask=mask[None, None]) for mask in (seen, blind)]
+    return [F.scaled_dot_product_attention(q, k, v, attn_mask=mask) for mask in (seen, blind)]
+
+
+def _blinded_layer(layer, hidden, rows, heads, image):
+    """One decoder layer on [n, T, C] where row rows[i] has its head heads[i] blind to the image."""
+    attn = layer.attention
+    q, k, v, seen, blind = _project(attn, layer.attention_norm(hidden), image)
+    out = F.scaled_dot_product_attention(q, k, v, attn_mask=seen)
+    if rows:
+        one = [x[rows, heads][:, None] for x in (q, k, v)]
+        out[rows, heads] = F.scaled_dot_product_attention(*one, attn_mask=blind)[:, 0]
+    hidden = hidden + attn.wo(out.transpose(1, 2).reshape(hidden.shape))
+    return hidden + layer.feed_forward(layer.ffn_norm(hidden))
 
 
 @torch.inference_mode()
-def answer_losses(lm, item, chunk=CHUNK):
-    """[1 + heads] mean losses of the answer: unchanged, then with head 0, 1, ... of layer 0 blind to the image.
+def answer_losses(lm, item, chunk=CHUNK, blind_layers='first'):
+    """[1 + heads] mean losses of the answer: unchanged, then with head 0, 1, ... of layer 0 (or of every layer) blind to the image.
     Layer 0 attention is computed once; the other layers run on `chunk` variants at a time (same length: no padding)."""
+    if blind_layers not in BLIND:
+        raise ValueError(f'blind_layers must be one of {sorted(BLIND)}, not {blind_layers!r}')
     layers, x = lm.model.layers, item['hidden']
     attn, t = layers[0].attention, x.shape[1]
     full, blind = _first_attention(attn, layers[0].attention_norm(x), item['image'])
@@ -133,13 +155,14 @@ def answer_losses(lm, item, chunk=CHUNK):
         for start in range(0, len(variants), chunk):
             part = variants[start:start + chunk]
             out = full.repeat(len(part), 1, 1, 1)
-            for i, blinded in enumerate(part):
-                if blinded is not None:
-                    out[i, blinded] = blind[0, blinded]
+            rows = [i for i, blinded in enumerate(part) if blinded is not None]
+            heads = [part[i] for i in rows]
+            for i, blinded in zip(rows, heads):
+                out[i, blinded] = blind[0, blinded]
             hidden = x + attn.wo(out.transpose(1, 2).reshape(len(part), t, attn.hidden_size))
             hidden = hidden + layers[0].feed_forward(layers[0].ffn_norm(hidden))
             for layer in layers[1:]:
-                hidden = layer(hidden, position_ids=positions)[0]
+                hidden = _blinded_layer(layer, hidden, rows, heads, item['image']) if blind_layers == 'all' else layer(hidden, position_ids=positions)[0]
             hidden = lm.model.norm(hidden[:, item['start'] - 1:-1])
             losses += [float(F.cross_entropy(head(row).float(), item['answer'])) for row in hidden]
     finally:
@@ -189,12 +212,12 @@ def save_weights(out_dir):
     return report
 
 
-def measure(engine, encode, images, samples, out_dir, monitor, size=448, limit=None, env=None, log=print):
+def measure(engine, encode, images, samples, out_dir, monitor, size=448, limit=None, env=None, log=print, blind_layers='first'):
     """Append the losses of every sample not yet in <out_dir>/losses.jsonl (the first `limit` ones), then write weights.json.
     `encode`: pixels [6, 3, size, size] -> projected features [visual, C]. A run with `limit` is continued by a later full run."""
     out_dir = Path(out_dir)
     identity = dict(questions=len(samples), ids_sha256=ids_digest([s['id'] for s in samples]),
-                    dtype=str(next(engine.model.language_model.parameters()).dtype).replace('torch.', ''), blind='one head of layer 0, image keys, every query',
+                    dtype=str(next(engine.model.language_model.parameters()).dtype).replace('torch.', ''), blind=BLIND[blind_layers],
                     loss='mean over the tokens of the reference answer')
     if (out_dir / 'run.json').exists() and read_json(out_dir / 'run.json') != identity:
         raise ValueError(f'{out_dir} belongs to a different measurement')
@@ -211,7 +234,7 @@ def measure(engine, encode, images, samples, out_dir, monitor, size=448, limit=N
                 if index + 1 < len(todo):
                     waiting = pool.submit(images.pixels, todo[index + 1][1], size)
                 item = build_input(engine, sample, encode(pixels))
-                losses = answer_losses(engine.model.language_model, item)
+                losses = answer_losses(engine.model.language_model, item, blind_layers=blind_layers)
                 _append(out_dir / 'losses.jsonl', dict(row=row, id=sample['id'], qtype=sample['qtype'], tokens=len(item['answer']), losses=losses))
                 if (index + 1) % 10 == 0 or index + 1 == len(todo):
                     log(f'{index + 1}/{len(todo)} questions, {(time.time() - began) / (index + 1):.1f} s each, loss of the last one {losses[0]:.3f}')
