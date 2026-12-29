@@ -234,7 +234,7 @@ def build():
             if len(items)!=16817 or not np.array_equal([r['k'] for r in items],ks):
                 raise ValueError('Official order or selected K differs')
             scores = score_rows(items)
-            overall = scores['acc']['all']
+            overall = scores['acc']['overall']
             assert overall['count']==7525
             atomic_json(root/'scores.json',scores)
             summaries.append(dict(rate=pct,variant=job,mean_k=ks.mean(),**scores['metrics_display'],
