@@ -156,8 +156,9 @@ def test_select_and_run_end_to_end(tiny_model, tokenizer, tmp_path):
 
 # ------------------------------------------------------------------ the scripts of PruneSID and HAWK
 
-SCRIPTS = {n: ROOT / 'scripts' / 'rtx_4090' / f'submit_{n}.sh' for n in ('prunesid', 'hawk')}
-SID, HAWK = ['prunesid_dyn_153', 'prunesid_dyn_76'], ['hawk_153', 'hawk_76']
+SCRIPTS = {n: ROOT / 'scripts' / 'rtx_4090' / f'submit_{n}.sh' for n in ('prunesid', 'hawk', 'hawk_all_layers')}
+SID, HAWK, HAWK_ALL = ['prunesid_dyn_153', 'prunesid_dyn_76'], ['hawk_153', 'hawk_76'], ['hawk_all_153', 'hawk_all_76']
+WEIGHTS = dict(hawk='hawk_weights_8b.json', hawk_all_layers='hawk_weights_8b_all_layers.json')
 
 
 def _bash():
@@ -202,7 +203,7 @@ fi''',
         'git': '''echo "git $*" >> "$LOG"
 if [ "$1" = clone ]; then
     d="${@: -1}/drivelmm_o1_select/data"; mkdir -p "$d"
-    if [ "${FAKE_REPO:-}" = weights ]; then echo {} > "$d/hawk_weights_8b.json"; fi
+    if [ "${FAKE_REPO:-}" = weights ]; then echo {} > "$d/hawk_weights_8b.json"; echo {} > "$d/hawk_weights_8b_all_layers.json"; fi
 fi''',
         'unzip': '''echo "unzip $*" >> "$LOG"; d="${@: -1}"; mkdir -p "$d/c"; echo {} > "$d/c/manifest.json"; echo x > "$d/c/features.f16"''',
     }, ('OUT_HOME', 'SEL_DIR', 'BATCH_SIZE', 'REPO_URL', 'REPO_BRANCH', 'CACHE_DATASET', 'CUDA_VISIBLE_DEVICES'))
@@ -222,14 +223,15 @@ def test_script_is_valid_bash_with_unix_line_endings(script):
     assert b'\r' not in script.read_bytes() and '--gpu-memory 26000' in script.read_text(encoding='utf-8')
 
 
-@pytest.mark.parametrize('script,repo,names', [('prunesid', '', SID), ('hawk', 'weights', HAWK)])
+@pytest.mark.parametrize('script,repo,names', [('prunesid', '', SID), ('hawk', 'weights', HAWK), ('hawk_all_layers', 'weights', HAWK_ALL)])
 def test_script_runs_its_two_configs_and_skips_finished_ones(server, script, repo, names):
     go, home = server(script)
     result, calls = go(FAKE_REPO=repo)
     assert result.returncode == 0 and 'Done!' in result.stdout, result.stdout + result.stderr
     assert steps(calls) == wanted(names)
     for call in (c for c in calls if ' select ' in c):
-        assert ('/drivelmm_o1_select/data/hawk_weights_8b.json' in call and '--checkpoint-dir' in call) == (script == 'hawk')
+        assert ('--checkpoint-dir' in call) == (script in WEIGHTS)
+        assert re.findall(r'/drivelmm_o1_select/data/(\S+)', call) == ([WEIGHTS[script]] if script in WEIGHTS else [])
     work = re.search(r'/tmp/uet_drivelmmo1_\w+', ' '.join(calls)).group(0)
     assert subprocess.run([_bash(), '-c', f'test -e {work}']).returncode == 1
     for name in names:
@@ -246,7 +248,8 @@ def test_script_reuses_a_selection_and_stops_on_a_failure(server):
     assert steps(go()[1]) == [s for s in wanted(SID) if s != ('select', 'prunesid_dyn_153')]
 
 
-@pytest.mark.parametrize('script,repo,message', [('prunesid', 'old', 'pushed'), ('hawk', 'old', 'pushed'), ('hawk', '', 'submit_hawk_weights.sh first')])
+@pytest.mark.parametrize('script,repo,message', [('prunesid', 'old', 'pushed'), ('hawk', 'old', 'pushed'), ('hawk', '', 'submit_hawk_weights.sh first'),
+                                                 ('hawk_all_layers', 'old', 'pushed'), ('hawk_all_layers', '', 'submit_hawk_weights_all_layers.sh first')])
 def test_script_stops_before_any_download_when_something_is_missing(server, script, repo, message):
     result, calls = server(script)[0](FAKE_REPO=repo)
     assert result.returncode == 2 and message in result.stderr and not [c for c in calls if c.startswith('curl')]

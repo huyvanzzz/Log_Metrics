@@ -59,7 +59,10 @@ REPLAY_CONFIGS = (dict(_scores('prune2drive_76_pre', 'replay'), source='prune2dr
 # over the questions of the split, the number of tokens differs between frames.
 BASELINE_CONFIGS = tuple(dict(_scores(f'hawk_{keep}', 'hawk'), keep=keep) for keep in (153, 76)) + tuple(
     dict(_scores(f'prunesid_dyn_{keep}', 'prunesid'), keep=keep, dynamic=True, seed=SEED) for keep in (153, 76))
-ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS + AVERAGE_CONFIGS + PRE_CONFIGS + REPLAY_CONFIGS + BASELINE_CONFIGS
+# HAWK with the head weights of `hawk-measure --blind-layers all` (the image hidden from the head in every layer, not only layer 0).
+# Everything else, the scores of layer 0 included, is as in hawk_153 / hawk_76.
+HAWK_ALL_CONFIGS = tuple(dict(_scores(f'hawk_all_{keep}', 'hawk'), keep=keep, blind_layers='all') for keep in (153, 76))
+ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS + AVERAGE_CONFIGS + PRE_CONFIGS + REPLAY_CONFIGS + BASELINE_CONFIGS + HAWK_ALL_CONFIGS
 
 
 def method_config(name):

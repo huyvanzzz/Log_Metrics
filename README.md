@@ -152,6 +152,7 @@ Every stage writes disk-used peak / growth, RSS and system-RAM peak, torch VRAM 
 | `tfps_pre_76` | 76 | 0 | `prune2drive_76` moved before the LLM: same rule, counts and first tokens, on the projected image features |
 | `prune2drive_76_pre` | 76 | 0 | exactly the tokens the finished `prune2drive_76` run kept after layer 0, cut before the LLM instead (analysis only: choosing them needs layer 0) |
 | `hawk_153`, `hawk_76` | 153 / 76 | 0 | HAWK: query / key projections of layer 0 without RoPE, mean over the question and options, unit length per head, weighted sum over the heads; top-k over the six cameras |
+| `hawk_all_153`, `hawk_all_76` | 153 / 76 | 0 | the same with the head weights measured over all layers (`hawk_weights_8b_all_layers.json`) |
 | `prunesid_dyn_153`, `prunesid_dyn_76` | 153 / 76 on average over the questions | 0 | PruneSID, Dyn version, on the image features only: PCA groups, redundant tokens dropped, a share per group. Every frame has its own number of tokens (more for a more varied image) |
 
 "Visual tokens kept" is the number after the cut. Layer 0 of Prune2Drive sees all 1536 tokens, so `prune2drive_153` / `prune2drive_76` average 196.2 / 121.6 tokens per layer
@@ -191,7 +192,8 @@ HAWK takes two jobs, one after the other (same options):
    answers of 1,500 train questions (`drivelmm_o1_select/data/hawk_calibration.json`: 150 per question type) when the image is hidden from one head. Result: `~/my_drivelmmo1/hawk_weights/` (`weights.json`
    also holds the weights of the two halves of the questions and their correlation). After checking them, copy `weights.json` to `drivelmm_o1_select/data/hawk_weights_8b.json` and push.
    `scripts/rtx_4090/submit_hawk_weights_all_layers.sh` is the same measurement with the head of the same number hidden in every layer (the paper does not say which layers it ablates).
-   Result: `~/my_drivelmmo1/hawk_weights_all_layers/`.
+   Result: `~/my_drivelmmo1/hawk_weights_all_layers/`; its `weights.json` is `drivelmm_o1_select/data/hawk_weights_8b_all_layers.json`, used by `scripts/rtx_4090/submit_hawk_all_layers.sh`
+   (`hawk_all_153`, `hawk_all_76`).
 2. `scripts/rtx_4090/submit_hawk.sh` selects, generates and computes ACC for its two configs; it stops at once when the weights file is not in the repo.
 
 Differences from the released PruneSID code: mean similarity by Eq. 4 of the paper, kept tokens in image order for both budgets, and the budget per image (Eq. 7), which that code does not contain;

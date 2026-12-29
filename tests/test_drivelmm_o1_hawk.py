@@ -59,6 +59,18 @@ def test_wrong_weights_are_refused(tmp_path, bad):
         hawk.load_weights(path, HEADS)
 
 
+def test_the_all_layer_weights_have_their_own_configs():
+    from drivelmm_o1_select import config, hawk, hawk_weights as hw
+    for keep in (153, 76):
+        new, old = config.method_config(f'hawk_all_{keep}'), config.method_config(f'hawk_{keep}')
+        assert new == dict(old, name=f'hawk_all_{keep}', blind_layers='all') and 'blind_layers' not in old
+    for name, blind in (('hawk_weights_8b.json', 'first'), ('hawk_weights_8b_all_layers.json', 'all')):
+        path = hw.CALIBRATION.with_name(name)
+        report = json.loads(path.read_text(encoding='utf-8'))
+        assert report['complete'] and report['questions'] == 1500 and report['calibration']['blind'] == hw.BLIND[blind]
+        assert hawk.load_weights(path, 32).tolist() == pytest.approx(report['weights'])
+
+
 # ------------------------------------------------------------------ calibration questions
 
 def records(frames=30, types=(1, 2, 3)):
