@@ -166,10 +166,11 @@ def split_half(base, ablated, repeats=200, seed=2026):
     return float(np.mean(values)) if values else None
 
 
-def build_weights(root, scopes=None, *, uniform_if_flat=False):
+def build_weights(root, scopes=None, *, smoke=False):
     """Write weights/<scope>.json for every scope whose 16 ablation runs (and the base run) are finished.
 
-    `uniform_if_flat` is for smoke runs only: too few questions can leave every head with the same score.
+    `smoke` marks the files (the full benchmark refuses them) and writes uniform placeholder weights when too few
+    questions leave every head with the same score.
     """
     from .runtime import config_complete, read_run
     root = Path(root)
@@ -199,11 +200,11 @@ def build_weights(root, scopes=None, *, uniform_if_flat=False):
         weights = head_weights(base.mean(), ablated.mean(1))
         flat = weights is None
         if flat:
-            if not uniform_if_flat:
+            if not smoke:
                 raise ValueError(f'{scope}: every head has the same ACC, Eq. 3 is 0/0; no weights can be derived')
             weights = np.full(HEADS, 1 / HEADS)
         record = dict(
-            schema=SCHEMA, scope=scope, weights=[float(w) for w in weights], flat=flat,
+            schema=SCHEMA, scope=scope, weights=[float(w) for w in weights], flat=flat, smoke=bool(smoke),
             base_acc=float(base.mean()), ablated_acc=[float(v) for v in ablated.mean(1)],
             drop=[float(base.mean() - v) for v in ablated.mean(1)],
             # questions the ablation turned from right to wrong / from wrong to right

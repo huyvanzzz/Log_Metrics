@@ -210,7 +210,7 @@ def test_build_weights_from_prediction_files(tmp_path, monkeypatch):
         save(hawk.ablation_name('layer0', h), {1: range(2), 2: range(9)}.get(h, range(8)))
     built = hawk.build_weights(tmp_path)
     w = built['layer0']
-    assert set(built) == {'layer0'} and not w['flat']
+    assert set(built) == {'layer0'} and not w['flat'] and not w['smoke']
     np.testing.assert_allclose(w['weights'], np.array([.1, .7, 0] + [.1] * 13) / 2.1)
     assert (w['lost'][1], w['gained'][1], w['lost'][2], w['gained'][2]) == (6, 0, 0, 1)
     assert w['seconds'] == dict(base=2.0, ablations=32.0) and read_json(tmp_path / 'weights' / 'layer0.json') == w
@@ -259,11 +259,11 @@ def test_pipeline_weights_then_benchmark(tiny, tmp_path, monkeypatch):  # noqa: 
     assert len(runtime.completed_configs(root)) == 1 + 2 * HEADS_TINY
     with pytest.raises(ValueError, match='0/0'):  # random model: every answer is wrong for every head
         hawk.build_weights(root)
-    built = hawk.build_weights(root, uniform_if_flat=True)
+    built = hawk.build_weights(root, smoke=True)
     assert set(built) == {'layer0', 'all'} and built['all']['flat'] and built['all']['weights'] == [0.25] * 4
 
     path = root / 'weights' / 'all.json'
-    atomic_json(path, dict(read_json(path), weights=[0.1, 0.2, 0.3, 0.4], flat=False))
+    atomic_json(path, dict(read_json(path), weights=[0.1, 0.2, 0.3, 0.4], flat=False, smoke=False))
     import internvl_analysis.inputs as inputs
     monkeypatch.setattr(inputs, 'prepare_test_inputs', lambda *a: rows)
     spec = [dict(method='hawk', scope='all', weights=str(path), total_tokens=t) for t in (153, 76)]
@@ -286,12 +286,38 @@ def test_pipeline_weights_then_benchmark(tiny, tmp_path, monkeypatch):  # noqa: 
             reference = official_scores(q[None][:, :, question], k[None][:, :, row['image_positions']],
                                         torch.tensor(saved['weights']))
             assert rec['kept_ids']['0'] == official_keep(reference, total).tolist()
-    # Guards: other model, wrong scope, placeholder weights on the full split.
-    atomic_json(path, dict(read_json(path), flat=True))
-    with pytest.raises(ValueError, match='placeholder'):
+    # Guards: other model, wrong scope, smoke weights on the full split.
+    atomic_json(path, dict(read_json(path), smoke=True))
+    with pytest.raises(ValueError, match='smoke run'):
         runtime.prepare_benchmark(tmp_path / 'b2', configs=spec, batch_size=2)
-    atomic_json(path, dict(read_json(path), flat=False, model=identity(dict(name='other'))))
+    atomic_json(path, dict(read_json(path), smoke=False, model=identity(dict(name='other'))))
     with pytest.raises(ValueError, match='different model'):
         runtime.prepare_benchmark(tmp_path / 'b3', configs=spec, batch_size=2)
     with pytest.raises(ValueError, match='scope'):
         hawk.read_weights(path, 'layer0')
+
+
+@pytest.mark.parametrize('scopes', [('layer0', 'all'), ('all',)])
+def test_figure_cell_draws_ratio_and_interval(tmp_path, scopes):
+    """The notebook's figure cell runs on the weights files alone; ratios and intervals match a direct computation."""
+    import matplotlib
+    matplotlib.use('Agg')
+    from internvl_benchmark.store import atomic_json
+    from scripts.build_internvl_driving_pruners_notebooks import HAWK_FIGURE
+    rng = np.random.default_rng(0)
+    base = rng.random(500) < 0.8
+    flips = {s: rng.random((16, 500)) < 0.1 for s in scopes}
+    for s in scopes:
+        ablated = base ^ flips[s]
+        atomic_json(tmp_path / 'weights' / f'{s}.json', dict(
+            scope=s, questions=500, base_acc=base.mean(), ablated_acc=ablated.mean(1).tolist(), smoke=False,
+            lost=(base & ~ablated).sum(1).tolist(), gained=(~base & ablated).sum(1).tolist(), weights=[1 / 16] * 16))
+    space = dict(ROOT=tmp_path, display=lambda *_: None)
+    exec(HAWK_FIGURE, space)
+    ratio, half = space['effect'](space['RECORDS'][scopes[-1]])
+    ablated = base ^ flips[scopes[-1]]
+    paired = ablated.astype(float) - base
+    np.testing.assert_allclose(ratio, ablated.mean(1) / base.mean())
+    np.testing.assert_allclose(half, 1.96 * paired.std(1) / np.sqrt(500) / base.mean())
+    assert len(space['fig'].axes) == 2 * len(scopes)
+    assert (tmp_path / 'figures' / 'head_effect.png').stat().st_size > 0 and (tmp_path / 'figures' / 'head_effect.pdf').exists()

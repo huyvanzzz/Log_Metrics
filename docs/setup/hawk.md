@@ -98,6 +98,7 @@ Luật chọn câu có đáp án cố định là `drivevqa_eval.build_key.assig
 | Tắt head bằng attention viết lại từ đầu, chỉ bỏ cột ảnh của một head | `test_ablation_hides_visual_columns_of_one_head` |
 | Sinh từng bước dưới ablation bằng tính lại từ đầu; đúng layer; khôi phục model sau khi xong | `test_ablation_scope_cached_decode_and_restore` |
 | Eq. 3 | `test_eq3_weights_and_split_half`, `test_build_weights_from_prediction_files` |
+| Figure: tỉ lệ và khoảng tin cậy khớp cách tính trực tiếp từ từng câu | `test_figure_cell_draws_ratio_and_interval` |
 | Chỉ lấy câu có đáp án cố định, lặp lại được theo seed | `test_closed_rows_keep_only_closed_answers` |
 | Cả pipeline: đo, ghi trọng số, cắt đúng 153 / 76 token như tính tham chiếu độc lập | `test_pipeline_weights_then_benchmark` |
 
@@ -105,24 +106,38 @@ Các test chạy trên model cần `transformers==4.46.3`.
 
 ## 5. Setup và chạy trên Kaggle
 
-Notebook: `notebooks/kaggle_internvl_hawk.ipynb`.
+Hai notebook, chạy theo thứ tự. Cả hai cần Internet, T4 x2 và model merge hoặc `ADAPTER_REPO`.
 
-**Input:** projected cache bản **all-split** (bắt buộc, vì đo trên val) và model merge hoặc `ADAPTER_REPO`. Bật Internet, T4 x2.
+### 5.1 `kaggle_internvl_hawk_head_ablation.ipynb`: đo ảnh hưởng từng head
+**Input:** projected cache bản **all-split** (bắt buộc, vì đo trên val).
+1. **Smoke.** Giữ `SMOKE = True`, điền input ở Cell 2, chạy hết. Mỗi lượt chỉ 32 câu, trọng số **không có ý nghĩa**; notebook
+   benchmark từ chối dùng chúng trên bản test đủ. Cell 5 in số giây mỗi câu và ước tính cho bản đủ.
+2. **Chạy đủ.** `SMOKE = False`, Save & Run All. Nếu ước tính vượt 12 giờ, chia hai version: `SCOPES = ['layer0']` trước, rồi
+   `SCOPES = ['all']` ở version sau với `PREVIOUS_OUTPUT = '/kaggle/input/<notebook>/internvl_hawk_head_ablation_outputs/full'`.
+3. **Xem Cell 5 và Cell 6** trước khi sang notebook benchmark.
 
-1. **Smoke.** Giữ `SMOKE = True`, điền input ở Cell 2, chạy hết notebook. Mỗi lượt chỉ 32 câu, trọng số **không có ý
-   nghĩa**; bảng có thể ghi `FLAT` khi mọi head cho cùng điểm. Cell 5 in số giây mỗi câu và ước tính cho bản đủ.
-2. **Đo trọng số.** `SMOKE = False`, `RUN_BENCHMARK = False`, Save & Run All. Nếu ước tính vượt 12 giờ, chia hai version:
-   `SCOPES = ['layer0']` trước, rồi `SCOPES = ['all']` ở version sau với `PREVIOUS_OUTPUT`.
-3. **Xem Cell 5** trước khi chạy tiếp: mức giảm từng head và `split-half correlation`.
-4. **Benchmark.** Version mới: gắn output version trước, `PREVIOUS_OUTPUT = '/kaggle/input/<notebook>/internvl_hawk_outputs/full'`,
-   `RUN_BENCHMARK = True`. Bốn config: `hawk_layer0_t0153`, `hawk_all_t0153`, `hawk_layer0_t0076`, `hawk_all_t0076`.
-   Nếu không đủ thời gian cho cả bốn, giảm `TOTAL_TOKENS` hoặc `BENCHMARK_SCOPES` rồi chạy phần còn lại ở version sau.
+**Figure (Cell 6)**, mỗi phiên bản một hàng, giống Hình 2 (phải) của paper:
+- Trái: ACC khi tắt head chia cho ACC gốc. Dưới 1 là tắt head làm điểm giảm. Vạch dọc là khoảng tin cậy 95%
+  (xấp xỉ chuẩn, so từng câu giữa hai lượt chạy); chấm rỗng là khoảng đó còn chứa 1, tức chưa phân biệt được với nhiễu. Khoảng
+  tin cậy là phần nhóm thêm. Có 16 head nên một vài chấm đặc vẫn có thể là ngẫu nhiên. Trục dọc hai hàng khác nhau.
+- Phải: trọng số Eq. 3; nét đứt là mức chia đều 1/16.
+- Cell này chỉ đọc `weights/*.json`, nên sửa hình rồi chạy lại không ảnh hưởng các lượt đo.
 
-Trọng số nằm ở `internvl_hawk_outputs/full/weights/weights/<scope>.json`; kết quả ở `internvl_hawk_outputs/full/benchmark/`.
+Kết quả ở `internvl_hawk_head_ablation_outputs/full/`: `weights/<scope>.json`, `figures/head_effect.png` và `.pdf`.
+
+### 5.2 `kaggle_internvl_hawk_benchmark.ipynb`: benchmark trên test
+**Input:** output của notebook trên, và projected cache (bản test hoặc all-split).
+1. `WEIGHTS_INPUT` = thư mục `.../internvl_hawk_head_ablation_outputs/full/weights`.
+2. Smoke với `LIMIT = 200`, rồi `LIMIT = None`.
+3. Bốn config: `hawk_layer0_t0153`, `hawk_all_t0153`, `hawk_layer0_t0076`, `hawk_all_t0076`. Nếu không đủ thời gian, giảm `SCOPES`
+   hoặc `TOTAL_TOKENS` rồi chạy phần còn lại ở version sau với `PREVIOUS_OUTPUT`.
+
+Kết quả ở `internvl_hawk_benchmark_outputs/full/`.
 
 | Lỗi | Nguyên nhân / cách xử lý |
 |---|---|
 | `need the LoRA all-split projected cache` | Đang gắn cache chỉ có test; dùng `internvl-cache-connector` |
 | `every head has the same ACC, Eq. 3 is 0/0` | Tắt head nào điểm cũng như nhau; không suy ra được trọng số cho phiên bản đó |
 | `the head weights were measured on a different model` | Trọng số đo trên model khác; đo lại |
+| `head weights of a smoke run cannot be used` | `WEIGHTS_INPUT` đang trỏ tới thư mục `smoke`; dùng `full` |
 | `SAMPLES … exceeds …` | Val không đủ số câu có đáp án cố định; giảm `SAMPLES` |

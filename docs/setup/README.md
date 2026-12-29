@@ -15,7 +15,7 @@ Ghi chú lịch sử thiết kế nằm ở [`docs/internvl_driving_pruners.md`]
 | MAP direct pruning (Sum24 / MAP-QCTS / MAP-QCTS + diversity) | [map_direct_ablation.md](map_direct_ablation.md) | `kaggle_internvl_direct_pruning.ipynb` | Đang chạy trên Kaggle |
 | MAP có predictor (train predictor + benchmark) | [map_predictor.md](map_predictor.md) | `kaggle_internvl_map_train.ipynb`, notebook benchmark | Chưa chạy trên Kaggle |
 | MVPruner | [mvpruner.md](mvpruner.md) | notebook benchmark | Chưa chạy trên Kaggle |
-| HAWK (đo trọng số head + benchmark) | [hawk.md](hawk.md) | `kaggle_internvl_hawk.ipynb` | Chưa chạy trên Kaggle |
+| HAWK (đo trọng số head + benchmark) | [hawk.md](hawk.md) | `kaggle_internvl_hawk_head_ablation.ipynb`, `kaggle_internvl_hawk_benchmark.ipynb` | Chưa chạy trên Kaggle |
 
 ## Phần chung cho mọi notebook
 

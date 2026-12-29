@@ -159,7 +159,7 @@ def _resolve_config(config):
         record = read_weights(path, c['scope'])
         c['weights'] = record['weights']
         c['weights_source'] = dict(path=str(path), sha256=digest(path), run=record['run'], model=record['model'],
-                                   split=record['split'], questions=record['questions'], flat=record['flat'])
+                                   split=record['split'], questions=record['questions'], smoke=record['smoke'])
     return c
 
 
@@ -178,8 +178,8 @@ def prepare_benchmark(output, *, configs, batch_size=8, limit=None, projected_ca
         if c['method'] == 'hawk':
             if c['weights_source']['model'] != identity(artifact['identity']):
                 raise ValueError(f"Config {c['name']}: the head weights were measured on a different model")
-            if c['weights_source']['flat'] and limit is None:
-                raise ValueError(f"Config {c['name']}: smoke placeholder weights cannot be used on the full test split")
+            if c['weights_source']['smoke'] and limit is None:
+                raise ValueError(f"Config {c['name']}: head weights of a smoke run cannot be used on the full test split")
     from internvl_analysis.inputs import prepare_test_inputs
     from .data import make_dataset, subset
     test_file = make_dataset('drivelm', prepared_input).file('test')
