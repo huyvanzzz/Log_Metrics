@@ -1,4 +1,20 @@
-# Alternative router supervision
+# Alternative router supervision · v2
+
+**Mặc định hiện tại:** [T3/T4 rerun](../notebooks/kaggle_router_layer17_t3_t4_rerun.ipynb),
+33 cấu hình E1, seed 42, 10 epoch, 17 đợt trên hai GPU. Không train E0/T0/T1/T2/T5.
+Notebook supervision cũ cũng được cập nhật thành bản rerun v2 này.
+
+**Official T2a:** [T2a E1 Soft-BCE và MSE](../notebooks/kaggle_router_layer17_t2a_e1_official.ipynb).
+Import BCE từ ZIP/output cũ hoặc train lại; MSE train mới trên cùng isotonic target.
+Routing, generation hai GPU và pinned DriveVQA scoring cho 16.817 QA.
+BCE_CHECKPOINT_INPUT='auto' tự tìm một checkpoint cũ; '' buộc train BCE; hoặc đặt ZIP/model folder rõ.
+Official cần thêm prompt attention test, projected cache và checkpoint như pipeline trước.
+
+[Audit implementation](AUDIT_T3_T4.md) giải thích sửa đổi và giới hạn kiểm thử.
+Output v2 riêng, không resume optimizer/checkpoint T3/T4 v1. FEATURE_INPUT cũ vẫn dùng được sau kiểm tra hash.
+Kaggle chạy autograd self-check trước train; máy local không có PyTorch/CUDA.
+
+Phần dưới mô tả grid đầy đủ của phiên bản đầu; chỉ áp dụng khi mở lại các stage/method tương ứng.
 
 Notebook: [`kaggle_router_layer17_supervision.ipynb`](../notebooks/kaggle_router_layer17_supervision.ipynb).
 Upload notebook này lên Kaggle, bật Internet và T4 ×2, gắn Generation NLL Layer 17 và projected cache như các run E0/E1 trước.

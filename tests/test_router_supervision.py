@@ -11,6 +11,8 @@ from scipy.optimize import isotonic_regression
 
 from internvl_router_supervision.targets import K, allocate, oracle, isotonic, degradation, fit_stats, targets
 from internvl_router_supervision.quality import score, build_quality, validate_quality
+from internvl_router_supervision.calibration import (fit_group_calibration,apply_group_calibration,
+                                                   soft_policy,entropy_price,decision_cost)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -106,7 +108,7 @@ def test_notebook_compiles_and_contains_grid_and_isolated_workers():
     for name in ('T0','T1a','T1b','T1c','T2a','T2b','T2c','T3a','T3b','T3c','T4a','T4b','T4c','T4d','T5a','T5b','T5c','T5d'):
         assert name in text
     assert "PRESET = 'full'" in text
-    assert 'STAGES = (1, 2)' in text and 'SEEDS = (42,)' in text
+    assert 'STAGES = (2,)' in text and 'SEEDS = (42,)' in text
     assert 'GPU_COUNT = 2' in text and 'torch.cuda.device_count() < 2' in text
     assert 'quality_cohort' in text and 'full_correct_cohort' in text
     runner=(ROOT/'internvl_router_supervision/runner.py').read_text()
@@ -131,3 +133,54 @@ def test_notebook_compiles_and_contains_grid_and_isolated_workers():
     assert sum(j['mode']=='E0' for j in jobs)==1
     assert [(j['spec']['method'],j['mode']) for j in jobs[:2]]==[('T0','E0'),('T0','E1')]
     assert all(j['mode']=='E1' for j in jobs[2:])
+    assert len([j for j in jobs if j['spec']['stage']==2])==33
+
+
+def test_group_calibration_is_invariant_to_unidentifiable_group_offsets():
+    rng=np.random.default_rng(13)
+    groups=np.repeat([0,1,2],30)
+    x=rng.normal(size=(90,6))
+    u=x*.2+groups[:,None]*2
+    fit=fit_group_calibration(x,u,groups)
+    y=apply_group_calibration(x,groups,fit)
+    shifted=x+np.array([100.,-200.,45.])[groups,None]
+    fit_shifted=fit_group_calibration(shifted,u,groups)
+    np.testing.assert_allclose(apply_group_calibration(shifted,groups,fit_shifted),y,atol=1e-12)
+    # Small score variance no longer creates slopes of hundreds.
+    small=fit_group_calibration(x*1e-9,u,groups)
+    assert np.max(small['slope'])<1e-6
+    assert fit['source']=='train_only'
+
+
+def test_entropy_policy_decodes_back_to_measured_cost_and_adaptive_allocation():
+    d=np.array([[.4,.3,.2,.1,0.,0.,0.],[.1,.03,0.,0.,0.,0.,0.],
+                [.2,.12,.06,.01,0.,0.,0.],[.1,.08,.07,.06,.02,.01,0.]])
+    temperature=.01
+    price=entropy_price(d,64,temperature)
+    p=soft_policy(d,price,temperature)
+    assert (p*K).sum(1).mean()==pytest.approx(64)
+    recovered=decision_cost(np.log(p),temperature,price)
+    np.testing.assert_allclose(recovered-recovered[:,:1],d-d[:,:1],atol=1e-12)
+    true,_=allocate(d,64)
+    decoded,_=allocate(recovered,64)
+    np.testing.assert_array_equal(decoded,true)
+    assert len(np.unique(decoded))>1
+
+
+def test_all_new_notebooks_compile_and_official_uses_two_losses():
+    for name in ('kaggle_router_layer17_t3_t4_rerun.ipynb','kaggle_router_layer17_t2a_e1_official.ipynb'):
+        nb=json.loads((ROOT/'notebooks'/name).read_text(encoding='utf8'))
+        for c in nb['cells']:
+            if c['cell_type']=='code':
+                compile(''.join(c['source']),c['id'],'exec')
+                assert not c['outputs']
+    text=(ROOT/'scripts/build_router_t2a_official_notebook.py').read_text(encoding='utf8')
+    assert "VARIANTS=('soft_bce','mse')" in text
+    assert 'prepare_test(TEST,OUTPUT_ROOT' in text and 'parallel_generate' in text
+    assert "BCE_CHECKPOINT_INPUT='auto'" in text
+
+
+def test_production_autograd_when_torch_available():
+    pytest.importorskip('torch')
+    from internvl_router_supervision.selfcheck import run
+    run()

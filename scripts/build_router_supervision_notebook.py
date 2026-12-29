@@ -5,6 +5,7 @@ from build_router_spatial_notebook import setup_cell
 from build_router_e1_153 import ROOT, source_files
 
 OUTPUT = ROOT/'notebooks/kaggle_router_layer17_supervision.ipynb'
+RERUN_OUTPUT = ROOT/'notebooks/kaggle_router_layer17_t3_t4_rerun.ipynb'
 
 INTRO = """# Router Layer 17 · Alternative supervision T0–T5 · Kaggle T4 ×2
 
@@ -68,11 +69,11 @@ BASE_INPUT = ''
 FEATURE_INPUT = ''       # reusable supervision_features from a previous run
 SAVE_FEATURES = True     # a few GB; attach this folder next session to skip model preparation
 RESUME_ROOT = ''         # trusted unpacked supervision_layer17 output; never untrusted .pt
-PRESET = 'full'          # 42 configs: T0 E0+E1, all other configs E1 only = 43 runs
-STAGES = (1, 2)          # add 3 after preparing QUALITY_INPUT
-METHODS = ()            # empty = all selected preset; e.g. ('T0','T2a','T3c','T4d')
+PRESET = 'full'          # default filter: 33 T3/T4 E1 runs
+STAGES = (2,)            # rerun T3/T4 only; stage 1 and stage 3 are off
+METHODS = ('T3a','T3b','T3c','T4a','T4b','T4c','T4d')
 SEEDS = (42,)           # recommended final reporting: (42,43,44)
-GPU_COUNT = 2            # T0 E0/E1 first; then two different E1 configs per wave
+GPU_COUNT = 2            # two different E1 configurations per wave
 EPOCHS = 10
 BATCH_SIZE = 64          # same for all; reduce to 32 for ALL variants if memory is insufficient
 EVAL_BATCH = 128
@@ -144,6 +145,9 @@ with np.load(TRAIN/'dataset.npz',allow_pickle=False) as f:
     arrays = {k:f[k] for k in f.files}
 np.testing.assert_array_equal(arrays['split'],SPLIT)
 assert arrays['delta'].shape == (34138,7) and np.isfinite(arrays['delta']).all()
+np.save(OUTPUT_ROOT/'split.npy',SPLIT)
+atomic_json(OUTPUT_ROOT/'inputs_meta.json',dict(embedding=read_json(TRAIN/'manifest.json')['meta']['embedding_sha'],
+            pool=4,nll=NLL_SHA,split=digest(OUTPUT_ROOT/'split.npy')))
 # Identical template definition as the original CRB pipeline. Different-scene checks use frame_row.
 task_id = np.unique([r['qtype'] for r in records],return_inverse=True)[1]
 np.savez(TRAIN/'supervision_meta.npz',task_id=task_id)
@@ -212,8 +216,8 @@ PLAN = """def specifications(preset):
     for mu in ((.0001,.0004,.001) if full else (.0004,)):
         for temperature in ((.005,.01,.03) if full else (.01,)):
             add(2,'T4c',mu=mu,temperature=temperature)
-    for penalty in ((.1,1.,10.) if full else (1.,)):
-        add(2,'T4d',penalty=penalty)
+    for dual_lr in ((.1,.5,1.) if full else (.5,)):
+        add(2,'T4d',dual_lr=dual_lr,temperature=.01)
     for method in ('T5a','T5b'):
         add(3,method)
     if QUALITY_INPUT:
@@ -234,7 +238,7 @@ config = dict(epochs=EPOCHS,batch_size=BATCH_SIZE,eval_batch=EVAL_BATCH,lr=1e-4,
               weight_decay=.05,gamma=.9,budget=BUDGET,eval_budgets=list(EVAL_BUDGETS),
               oracle_seconds=ORACLE_SECONDS,require_exact_oracle=REQUIRE_EXACT_ORACLE,
               batch_group='template_id',pairs=4,quality_input=QUALITY_INPUT,
-              vision_shuffle=VISION_SHUFFLE)
+              vision_shuffle=VISION_SHUFFLE,implementation_revision='supervision-v2')
 jobs = []
 def add_jobs(spec,cohort='all',full_correct=False):
     key = spec['method']+'-'+hashlib.sha256(json.dumps(spec,sort_keys=True).encode()).hexdigest()[:8]
@@ -311,11 +315,12 @@ for metric in metrics:
 comparison.to_csv(OUTPUT_ROOT/'e1_vs_t0_e0.csv',index=False)
 display(comparison.query("split=='test' and budget==@BUDGET")[[
     'job','deg_pct','deg_pct_minus_baseline_e0','cvar95_pct_minus_baseline_e0']])
-for cohort,data in internal.groupby('cohort'):
+for cohort,data in internal[internal.job.isin(selected.job)].groupby('cohort'):
     fig,axes = plt.subplots(1,2,figsize=(13,4))
     for (spec,mode),group in data.groupby(['spec','mode']):
         means = group.groupby('budget')[['total_tflops','deg_pct','cvar95_pct']].mean().sort_index()
-        label=json.loads(spec)['method']+' '+mode
+        params=json.loads(spec)
+        label=params['method']+' '+mode+' '+','.join(f'{k}={v}' for k,v in params.items() if k not in ('stage','method'))
         axes[0].plot(means.total_tflops,means.deg_pct,'o-',label=label)
         axes[1].plot(means.index,means.cvar95_pct,'o-',label=label)
     axes[0].set(xlabel='Router + LLM prefill TFLOPs / QA',ylabel='Original NLL degradation (%)',title=cohort)
@@ -400,8 +405,57 @@ trong pipeline official hiện có; TFLOPs/NLL offline không thay thế benchma
 """
 
 
-def build():
-    base = json.loads((ROOT/'notebooks/kaggle_router_layer17_train_four.ipynb').read_text(encoding='utf8'))
+RERUN_INTRO = """# Layer 17 · Chạy lại riêng T3 và T4 · implementation v2
+
+Mặc định **33 cấu hình E1**, seed 42, 10 epoch; **17 đợt**, hai cấu hình khác nhau trên hai GPU T4.
+Không train E0, T0, T1, T2 hoặc T5. Mỗi model khởi tạo mới, không dùng checkpoint T3/T4 cũ.
+Stage 2 là nhóm objective allocation; không phải fine-tune tiếp stage 1.
+
+Gắn Generation NLL Layer 17 (`router_nll.json`, `manifest.json`, `export.json`) và projected cache all-splits.
+Nếu đã lưu `supervision_features`, đặt `FEATURE_INPUT` để dùng lại input cố định; vẫn gắn NLL để kiểm tra QA.
+Bật Internet + T4 ×2. Các file source được nhúng trong notebook.
+
+**Các sửa đổi có chủ đích:**
+
+* T3b: output score chuẩn hóa riêng từng transition; calibration chỉ dùng TRAIN, bù mức utility
+  trung bình của từng nhóm mà ranking trong nhóm không xác định được. Ridge ngăn slope bùng nổ.
+  Đây là ranking + train-only magnitude calibration; không tuyên bố ranking thuần tự xác định magnitude.
+* T3b/T3c: partner ưu tiên đúng same-task/template/question được chọn, luôn kiểm tra khác frame.
+* T4d: thay penalty budget từng minibatch bằng nonnegative global dual price, cập nhật trên toàn TRAIN
+  mỗi epoch; thêm entropy T=0.01. Inference dùng `-T*log p - price*K`, bỏ token price đã học,
+  thay vì coi `-log p` là degradation. Global budget tính trên QA duy nhất, không tính lặp partner.
+* Log thêm entropy, train expected K, dual price, score std, calibration slope và allocation histogram.
+  Không ép phải có nhiều K: nếu dữ liệu/model không phân biệt được, constant allocation vẫn có thể xảy ra.
+
+Grid T4d mới: `dual_lr = 0.1, 0.5, 1.0`, T=0.01; không phải ba giá trị penalty cũ.
+Đây là sửa protocol/objective, cần so sánh v2 riêng, không nối checkpoint v1.
+Output mới `/kaggle/working/supervision_t3_t4_v2_layer17` tránh ghi đè run cũ.
+"""
+
+RERUN_PROTOCOL = """## Protocol v2
+
+T3a: Huber trên utility; T3b: RankNet + calibration utility bằng train group priors và positive ridge slope;
+T3c: Soft-BCE + lambda RankNet (random/task/template/question × 0.1/0.5/1.0).
+T4a: threshold CE; T4b: exact train-oracle CE; T4c: cost-aware soft CE.
+T4d: expected degradation + T sum(p log p) + dual*(mean K/B-1), normalize quality terms by train mean d.
+Dual khởi tạo bằng train-label entropy oracle, sau đó cập nhật từ predicted mean K của toàn train.
+Không dùng validation/test labels để cập nhật dual hoặc fit calibration.
+
+Best checkpoint của tất cả model chọn theo validation original-degradation B=64. Test dùng original labels.
+K=8,16,32,64,128,256,512; eval B=32,64,128. Allocator token-feasible chung và allocator TFLOPs cũ
+được báo riêng. Kiểm tra actual mean K và reached trước khi so sánh.
+Exact train-oracle T4b có time limit, mặc định dừng nếu không chứng nhận optimality.
+
+Mỗi train QA làm anchor một lần/epoch, thêm partner để rank; T4d chỉ dùng anchor trong pointwise objective.
+Loss khác đơn vị không so sánh trực tiếp. Checkpoint/optimizer/RNG lưu từng epoch.
+TFLOPs chỉ gồm router + LLM prefill từ cache. Internal NLL không thay thế official answer scoring.
+
+Kiểm thử tổng hợp không chứng minh v2 sẽ tốt hơn trên dữ liệu thật. Nếu allocation lại tập trung K=64,
+xem histogram, entropy, utility std và dual trước khi kết luận.
+"""
+
+
+def payload_files():
     files = source_files()
     files['internvl_router_crb/__init__.py'] = (ROOT/'internvl_router_crb/__init__.py').read_text(encoding='utf8')
     files['router_reference_experiment.py'] = (ROOT/'drivelm_analysis/router_reference_experiment.py').read_text(encoding='utf8')
@@ -409,13 +463,21 @@ def build():
     files['router_kaggle.py'] = (ROOT/'drivelm_analysis/router_kaggle.py').read_text(encoding='utf8')
     for path in sorted((ROOT/'internvl_router_supervision').glob('*.py')):
         files['internvl_router_supervision/'+path.name] = path.read_text(encoding='utf8')
-    setup = setup_cell(base,files,'supervision',('internvl_router_crb','internvl_router_supervision',
+    return files
+
+
+def build():
+    base = json.loads((ROOT/'notebooks/kaggle_router_layer17_train_four.ipynb').read_text(encoding='utf8'))
+    files=payload_files()
+    setup = setup_cell(base,files,'supervision_t3_t4_v2',('internvl_router_crb','internvl_router_supervision',
                          'router_reference_experiment','router_oracle','router_kaggle','drivevqa_eval'))
     # Explicit extra dependency for MILP. Upstream setup already installs its pinned requirements.
     setup += "\nsubprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check','scipy==1.14.1'],check=True)\n"
-    sources = [INTRO,setup,CONFIG,'## 1 · Frozen input và target audit',PREP,
+    intro = RERUN_INTRO
+    sources = [intro,setup,CONFIG,'## 1 · Frozen input và target audit',PREP,
                '## 2 · T5 pilot tùy chọn: generate trước khi train',QUALITY,
-               '## 3 · Lập grid thực nghiệm',PLAN,PROTOCOL,
+               '## 3 · Lập grid thực nghiệm',PLAN,RERUN_PROTOCOL,
+               'from internvl_router_supervision.selfcheck import run\nrun()',
                '## 4 · Train trên hai GPU · log và checkpoint từng epoch',FIT,
                '## 5 · Kết quả internal test và E1 − E0',REPORT]
     base['cells'] = []
@@ -428,6 +490,7 @@ def build():
             cell.update(execution_count=None,outputs=[])
         base['cells'].append(cell)
     OUTPUT.write_text(json.dumps(base,ensure_ascii=False,indent=1)+'\n',encoding='utf8')
+    RERUN_OUTPUT.write_text(OUTPUT.read_text(encoding='utf8'),encoding='utf8')
 
 
 if __name__=='__main__':

@@ -9,6 +9,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from .targets import K, degradation, fit_stats, targets, allocate, oracle, power_fit
+from .calibration import (group_key, group_ids, fit_group_calibration, apply_group_calibration,
+                          entropy_price, soft_policy, decision_cost)
 
 
 def atomic_json(path, value):
@@ -42,7 +44,7 @@ def predictions(model, data, rows, batch_size, visual_rows=None):
     return z
 
 
-def decode(z, spec, stats, calibration=None):
+def decode(z, spec, stats, calibration=None, groups=None):
     """Return common allocation costs; calibrated utility magnitudes for pure ranking."""
     name = spec['method']
     if name.startswith('T1'):
@@ -56,12 +58,16 @@ def decode(z, spec, stats, calibration=None):
         b = np.logaddexp(0,z[:,1])
         return a[:,None]*(K[None,:]/8)**(-b[:,None])
     if name in ('T3a','T3b'):
-        u = z*stats['utility_scale']
-        if calibration is not None:
-            u = u*calibration[0] + calibration[1]
+        u = z*stats['utility_scale'] if name=='T3a' else z*stats['rank_temp']
+        if name=='T3b' and calibration is not None:
+            if groups is None:
+                raise ValueError('T3b needs group IDs for train-only calibration')
+            u=apply_group_calibration(z,groups,calibration)*stats['rank_temp']
         # Unknown d_512 is a row constant and does not change allocation.
         return np.c_[np.cumsum((u*np.diff(K))[:,::-1],axis=1)[:,::-1],np.zeros(len(u))]
     if name.startswith('T4'):
+        if name=='T4d':
+            return decision_cost(z,spec['temperature'],stats['decision_price'])
         if name == 'T4c':
             # -T log p approximates d+mu*K up to row constant. Undo training token price.
             return -spec['temperature']*z-spec['mu']*K
@@ -92,6 +98,13 @@ def rank_loss(pred, truth, rows, arrays, mode, stats, rng, pairs=4):
     temperature = torch.as_tensor(stats['rank_temp'],device=pred.device)
     value = F.softplus(-diff.sign()*(pred[aa]-pred[bb])/temperature)
     return value[mask].mean() if mask.any() else pred.sum()*0, int(mask.sum())
+
+
+def decision_objective(z, truth, k, budget, scale, temperature, dual):
+    """Entropy-regularized expected cost with a GLOBAL nonnegative dual price."""
+    logp=F.log_softmax(z,dim=1)
+    p=logp.exp()
+    return ((p*truth).sum(1).mean()+temperature*(p*logp).sum(1).mean())/scale+dual*((p*k).sum(1).mean()/budget-1)
 
 
 def batches(train, arrays, seed, epoch, batch_size, group_key):
@@ -216,6 +229,15 @@ def train_job(work, output, job):
     if width != 7:
         model.head[-1] = nn.Linear(64,width)
     model.cuda()
+    dual=0.
+    if name=='T4d':
+        stats['decision_scale']=max(float(original[tr].mean()),1e-4)
+        stats['decision_price']=entropy_price(original[tr],cfg['budget'],spec['temperature'])
+        dual=stats['decision_price']*cfg['budget']/stats['decision_scale']
+        prior=soft_policy(original[tr],stats['decision_price'],spec['temperature']).mean(0)
+        with torch.no_grad():
+            model.head[-1].bias.copy_(torch.as_tensor(np.log(np.maximum(prior,1e-8)),device='cuda',dtype=torch.float32))
+            model.head[-1].weight.mul_(0.01)
     optimizer = torch.optim.AdamW(model.parameters(),lr=cfg['lr'],weight_decay=cfg['weight_decay'])
     scheduler = torch.optim.lr_scheduler.ExponentialLR(optimizer,gamma=cfg['gamma'])
     scaler = torch.amp.GradScaler('cuda')
@@ -231,6 +253,7 @@ def train_job(work, output, job):
         scheduler.load_state_dict(state['scheduler'])
         scaler.load_state_dict(state['scaler'])
         start,best,history = state['epoch'],state['best'],state['history']
+        dual=state.get('next_dual',dual)
         torch.set_rng_state(state['cpu_rng'])
         torch.cuda.set_rng_state(state['gpu_rng'])
     ty = torch.as_tensor(target,device='cuda')
@@ -244,7 +267,11 @@ def train_job(work, output, job):
         begin = time.monotonic()
         # Epoch-local RNG makes resume at epoch boundaries reproducible.
         rng = np.random.default_rng(seed+epoch*1009)
-        for rows in batches(tr,a,seed,epoch,cfg['batch_size'],cfg['batch_group']):
+        if name=='T4d':
+            stats['decision_price']=dual*stats['decision_scale']/cfg['budget']
+        sampling_key=group_key(spec['pair_mode']) if name in ('T3b','T3c') else None
+        sampling_key=sampling_key or cfg['batch_group']
+        for rows in batches(tr,a,seed,epoch,cfg['batch_size'],sampling_key):
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast('cuda',dtype=torch.float16):
                 z = model(*data.batch(rows))
@@ -253,21 +280,22 @@ def train_job(work, output, job):
             if name.startswith('T1') or name == 'T3a':
                 loss = F.huber_loss(z,y)
             elif name == 'T3b':
-                loss,n = rank_loss(z*stats['utility_scale'],utility[rows],rows,a,spec['pair_mode'],stats,rng,cfg['pairs'])
+                loss,n = rank_loss(z*torch.as_tensor(stats['rank_temp'],device=z.device),utility[rows],rows,a,spec['pair_mode'],stats,rng,cfg['pairs'])
                 rank_pairs += n
             elif name in ('T4a','T4b'):
                 loss = F.cross_entropy(z,y.long())
             elif name == 'T4c':
                 loss = -(y*F.log_softmax(z,dim=1)).sum(1).mean()
             elif name == 'T4d':
-                p = F.softmax(z,dim=1)
-                expected_k = (p*k_tensor).sum(1).mean()
-                loss = (p*truth[rows]).sum(1).mean() + spec['penalty']*((expected_k-cfg['budget'])/cfg['budget']).square()
+                # Only uniform anchors contribute; sampled partners would bias the global constraint.
+                anchor_count=len(rows)//2
+                loss=decision_objective(z[:anchor_count],truth[rows[:anchor_count]],k_tensor,
+                                        cfg['budget'],stats['decision_scale'],spec['temperature'],dual)
             elif name == 'T2c':
                 curve = z[:,0:1].sigmoid()*(k_tensor[None,:]/8).pow(-F.softplus(z[:,1:2]))
                 loss = F.binary_cross_entropy(curve.clamp(1e-6,1-1e-6),truth[rows])
             else:
-                loss = F.binary_cross_entropy_with_logits(z,y)
+                loss = F.mse_loss(z.sigmoid(),y) if spec.get('loss')=='mse' else F.binary_cross_entropy_with_logits(z,y)
                 if name == 'T3c':
                     d = z.sigmoid()
                     u = (d[:,:-1]-d[:,1:])/torch.diff(k_tensor)
@@ -284,36 +312,55 @@ def train_job(work, output, job):
             total += float(loss.detach())*len(rows)
             count += len(rows)
         z = predictions(model,data,val,cfg['eval_batch'])
-        cal = utility_calibration(z,original[val],stats) if name == 'T3b' else None
-        cost = decode(z,spec,stats,cal)
+        cal=None
+        diagnostic={}
+        if name=='T3b':
+            ztrain=predictions(model,data,tr,cfg['eval_batch'])
+            utrain=(original[tr,:-1]-original[tr,1:])/np.diff(K)/stats['rank_temp']
+            cal=fit_group_calibration(ztrain,utrain,group_ids(a,tr,spec['pair_mode']))
+            diagnostic['rank_score_std']=ztrain.std(0).tolist()
+            diagnostic['calibration_slope']=cal['slope']
+        cost = decode(z,spec,stats,cal,group_ids(a,val,spec.get('pair_mode','random')))
         metrics = evaluate(cost,original[val],a,val,mode,[cfg['budget']],width)[0]
         criterion = metrics['deg_pct'] # Same allocation decision criterion for all objectives.
         event = dict(epoch=epoch+1,loss=total/count,seconds=time.monotonic()-begin,
                      rank_comparisons=rank_pairs,train_exposures=count,**metrics)
+        event.update(diagnostic)
+        next_dual=dual
+        if name=='T4d':
+            train_z=predictions(model,data,tr,cfg['eval_batch'])
+            logp=train_z-train_z.max(1,keepdims=True)
+            p=np.exp(logp);p/=p.sum(1,keepdims=True)
+            expected=float((p*K).sum(1).mean())
+            next_dual=max(0.,dual+spec['dual_lr']*(expected/cfg['budget']-1))
+            event.update(train_expected_mean_k=expected,dual=dual,next_dual=next_dual,
+                         decision_price=stats['decision_price'],entropy=float(-(p*np.log(np.maximum(p,1e-30))).sum(1).mean()))
         history.append(event)
         if criterion < best:
             best = criterion
-            save_state(folder/'best.pt',dict(model=model.state_dict(),epoch=epoch+1,identity=identity))
+            save_state(folder/'best.pt',dict(model=model.state_dict(),epoch=epoch+1,identity=identity,
+                                            calibration=cal,decision_price=stats.get('decision_price')))
         scheduler.step()
         state = dict(model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict(),scaler=scaler.state_dict(),
                      epoch=epoch+1,best=best,history=history,identity=identity,
+                     next_dual=next_dual,
                      cpu_rng=torch.get_rng_state(),gpu_rng=torch.cuda.get_rng_state())
         save_state(latest,state)
         atomic_json(folder/'history.json',history)
         print(job['id'],event,flush=True)
+        dual=next_dual
     state = torch.load(folder/'best.pt',map_location='cpu',weights_only=False)
     model.load_state_dict(state['model'])
-    calibration = None
+    calibration = state.get('calibration')
     if name == 'T3b':
-        # Fit six affine maps using validation only, restoring across-transition scale.
-        z = predictions(model,data,val,cfg['eval_batch'])
-        calibration = utility_calibration(z,original[val],stats)
-        atomic_json(folder/'calibration.json',dict(slope=calibration[0].tolist(),offset=calibration[1].tolist()))
+        atomic_json(folder/'calibration.json',calibration)
+    if name=='T4d':
+        stats['decision_price']=state['decision_price']
     atomic_json(folder/'target_stats.json',{k:np.asarray(v).tolist() for k,v in stats.items()})
     report = []
     for split, rows in (('val',val),('test',test)):
         z = predictions(model,data,rows,cfg['eval_batch'])
-        cost = decode(z,spec,stats,calibration)
+        cost = decode(z,spec,stats,calibration,group_ids(a,rows,spec.get('pair_mode','random')))
         np.savez_compressed(folder/f'{split}_predictions.npz',rows=rows,logits=z,cost=cost)
         for metric in evaluate(cost,original[rows],a,rows,mode,cfg['eval_budgets'],width):
             metric.update(job=job['id'],method=name,mode=mode,seed=seed,split=split,
@@ -363,19 +410,12 @@ def train_job(work, output, job):
                     members = np.flatnonzero(a['template_id'][rows]==g)
                     shuffled[members] = np.random.default_rng(seed).permutation(rows[members])
                 z_shuffle = predictions(model,data,rows,cfg['eval_batch'],shuffled)
-                shuffled_cost = decode(z_shuffle,spec,stats,calibration)
+                shuffled_cost = decode(z_shuffle,spec,stats,calibration,group_ids(a,rows,spec.get('pair_mode','random')))
                 shuffle_report = evaluate(shuffled_cost,original[rows],a,rows,mode,cfg['eval_budgets'],width)
                 for item in shuffle_report:
                     item['changed_frame_fraction'] = float((a['frame_row'][shuffled]!=a['frame_row'][rows]).mean())
                 atomic_json(folder/'test_vision_shuffle.json',shuffle_report)
     atomic_json(folder/'metrics.json',report)
-
-
-def utility_calibration(z, truth, stats):
-    z = z*stats['utility_scale']
-    u = (truth[:,:-1]-truth[:,1:])/np.diff(K)
-    slope = np.maximum(((z-z.mean(0))*(u-u.mean(0))).mean(0)/np.maximum(z.var(0),1e-12),0)
-    return [slope,u.mean(0)-slope*z.mean(0)]
 
 
 if __name__ == '__main__':
