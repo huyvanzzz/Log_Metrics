@@ -184,3 +184,30 @@ def test_production_autograd_when_torch_available():
     pytest.importorskip('torch')
     from internvl_router_supervision.selfcheck import run
     run()
+
+
+def test_original_checkpoint_lookup_rejects_e0_and_smoothed_variants(tmp_path):
+    from internvl_router_supervision.official import find_checkpoint,matches_job
+    variants=[('e0','E0','T0','soft_bce'),('smoothed','E1','T2a','soft_bce'),
+              ('original','E1','T0','soft_bce')]
+    for name,mode,method,loss in variants:
+        folder=tmp_path/name
+        folder.mkdir()
+        (folder/'job.json').write_text(json.dumps(dict(mode=mode,spec=dict(method=method,loss=loss))))
+    assert find_checkpoint('T0','soft_bce',tmp_path)==str(tmp_path/'original')
+    assert find_checkpoint('T0','mse',tmp_path)==''
+    assert not matches_job(dict(mode='E1',spec=dict(method='T2a')),'T0','soft_bce')
+    assert matches_job(dict(mode='E1',spec=dict(method='T0')),'T0','soft_bce')
+
+
+def test_one_cell_original_baselines_is_compatible_with_existing_kernel():
+    cell=(ROOT/'notebooks/cell_e1_original_official.py').read_text(encoding='utf8')
+    compile(cell,'baseline cell','exec')
+    assert "T0_LOSSES = ('soft_bce','mse')" in cell
+    assert "spec=dict(stage=1,method='T0',loss=loss)" in cell
+    assert "mode='E1'" in cell and "method='T0'" in cell
+    assert 'from .experiment' not in cell
+    assert 'def load_router(' in cell and 'def find_checkpoint(' in cell
+    assert 'official_comparison_t0_t2a.csv' in cell
+    nb=json.loads((ROOT/'notebooks/kaggle_router_layer17_t2a_e1_official.ipynb').read_text(encoding='utf8'))
+    assert ''.join(nb['cells'][-1]['source']).strip()==cell.strip()

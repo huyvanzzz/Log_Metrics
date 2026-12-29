@@ -6,7 +6,36 @@ from pathlib import Path
 import numpy as np
 
 
-def import_t2a(source, destination, loss='soft_bce'):
+def matches_job(job, method, loss):
+    return (job.get('mode')=='E1' and job.get('spec',{}).get('method')==method
+            and job['spec'].get('loss','soft_bce')==loss)
+
+
+def find_checkpoint(method, loss, root='/kaggle/input'):
+    """Find exact method/loss metadata; never mistake E0 or T2a for the original E1."""
+    root=Path(root)
+    found=[]
+    for p in root.rglob('job.json'):
+        try:
+            job=json.loads(p.read_text(encoding='utf8'))
+            if matches_job(job,method,loss):
+                found.append(p.parent)
+        except (KeyError,ValueError,TypeError):
+            continue
+    for p in root.rglob('supervision_layer17.zip'):
+        with zipfile.ZipFile(p) as archive:
+            count=sum(matches_job(json.loads(archive.read(n)),method,loss)
+                      for n in archive.namelist() if n.endswith('/job.json'))
+        if count==1:
+            found.append(p)
+        elif count>1:
+            raise ValueError(f'Multiple {method} {loss} checkpoints in {p}; select a model folder')
+    if len(found)>1:
+        raise ValueError(f'Multiple {method} {loss} candidates; set an explicit path: {found}')
+    return str(found[0]) if found else ''
+
+
+def import_router(source, destination, loss='soft_bce', method='T2a'):
     """Copy only the selected checkpoint and its JSON metadata, never extract a ZIP tree."""
     source,destination=Path(source),Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
@@ -16,10 +45,10 @@ def import_t2a(source, destination, loss='soft_bce'):
             for name in archive.namelist():
                 if name.endswith('/job.json'):
                     job=json.loads(archive.read(name))
-                    if job['mode']=='E1' and job['spec']['method']=='T2a' and job['spec'].get('loss','soft_bce')==loss:
+                    if matches_job(job,method,loss):
                         candidates.append((name.rsplit('/',1)[0],job))
             if len(candidates)!=1:
-                raise ValueError(f'Expected one {loss} T2a E1 checkpoint, found {len(candidates)}')
+                raise ValueError(f'Expected one {loss} {method} E1 checkpoint, found {len(candidates)}')
             prefix,job=candidates[0]
             for name in ('best.pt','job.json','target_stats.json','history.json'):
                 (destination/name).write_bytes(archive.read(prefix+'/'+name))
@@ -30,25 +59,29 @@ def import_t2a(source, destination, loss='soft_bce'):
         for folder in dict.fromkeys(folders):
             if (folder/'job.json').is_file():
                 job=json.loads((folder/'job.json').read_text(encoding='utf8'))
-                if job['mode']=='E1' and job['spec']['method']=='T2a' and job['spec'].get('loss','soft_bce')==loss:
+                if matches_job(job,method,loss):
                     candidates.append(folder)
         if len(candidates)!=1:
-            raise ValueError(f'Select a single T2a E1 {loss} output folder')
+            raise ValueError(f'Select a single {method} E1 {loss} output folder')
         for name in ('best.pt','job.json','target_stats.json','history.json'):
             if (candidates[0]/name).resolve()!=(destination/name).resolve():
                 shutil.copyfile(candidates[0]/name,destination/name)
     from internvl_benchmark.store import atomic_json, digest
-    atomic_json(destination/'import.json',dict(source=str(source),loss=loss,sha256=digest(destination/'best.pt')))
+    atomic_json(destination/'import.json',dict(source=str(source),method=method,loss=loss,sha256=digest(destination/'best.pt')))
 
 
-def load_t2a(folder, expected_dataset, loss, device='cuda:0'):
+def import_t2a(source, destination, loss='soft_bce'):
+    return import_router(source,destination,loss,method='T2a')
+
+
+def load_router(folder, expected_dataset, loss, device='cuda:0', method='T2a'):
     import torch
     from internvl_router_crb.model import make_model
     from internvl_router_crb.data import MAX_Q
     state=torch.load(Path(folder)/'best.pt',map_location='cpu',weights_only=True)
     job=state['identity']['job']
-    if job['mode']!='E1' or job['spec']['method']!='T2a' or job['spec'].get('loss','soft_bce')!=loss:
-        raise ValueError('Checkpoint is not the requested T2a E1 loss variant')
+    if not matches_job(job,method,loss):
+        raise ValueError(f'Checkpoint is not the requested {method} E1 loss variant')
     recorded=state['identity']['dataset']
     for key in ('nll','pool','split_sha'):
         if recorded[key]!=expected_dataset[key]:
@@ -61,7 +94,11 @@ def load_t2a(folder, expected_dataset, loss, device='cuda:0'):
     return model.eval().to(device),state['epoch']
 
 
-def route(work, trained, output, loss, budget, expected_dataset):
+def load_t2a(folder, expected_dataset, loss, device='cuda:0'):
+    return load_router(folder,expected_dataset,loss,device,method='T2a')
+
+
+def route(work, trained, output, loss, budget, expected_dataset, method='T2a'):
     import torch
     from internvl_router_crb.training import Inputs
     from internvl_router_reg.policy import calibrate_lambda,cost_matrix
@@ -70,7 +107,7 @@ def route(work, trained, output, loss, budget, expected_dataset):
     work,trained,output=Path(work),Path(trained),Path(output)
     output.mkdir(parents=True,exist_ok=True)
     data=Inputs(work,'E1','cuda:0')
-    model,epoch=load_t2a(trained,expected_dataset,loss)
+    model,epoch=load_router(trained,expected_dataset,loss,method=method)
     logits=predictions(model,data,np.arange(len(data.a['prompt_length'])),128)
     d=1/(1+np.exp(-np.clip(logits,-60,60)))
     fit=calibrate_lambda(d,cost_matrix(data.a['prompt_length']),budget)
@@ -78,7 +115,7 @@ def route(work, trained, output, loss, budget, expected_dataset):
     if not fit['reached']:
         raise ValueError(f'Official mean K not reached: {fit}')
     np.savez_compressed(output/'router_predictions.npz',logits=logits,d_hat=d,classes=classes)
-    atomic_json(output/'lambda.json',dict(fit,loss=loss,best_epoch=epoch,checkpoint_sha256=digest(trained/'best.pt')))
+    atomic_json(output/'lambda.json',dict(fit,method=method,loss=loss,best_epoch=epoch,checkpoint_sha256=digest(trained/'best.pt')))
     del model,data
     torch.cuda.empty_cache()
     return classes
