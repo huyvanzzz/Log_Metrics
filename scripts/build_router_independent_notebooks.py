@@ -54,6 +54,10 @@ PROMPT_ATTENTION_INPUT = ''
 BASE_INPUT = ''
 PREPARED_INPUT = ''
 IMAGE_INPUT = ''        # optional local root preserving the pinned HF image paths
+IMAGE_DOWNLOAD_DIR = '/kaggle/working/independent_images'  # preserve separately for session resume
+IMAGE_DOWNLOAD_WORKERS = 2  # lower request concurrency; set 1 for stricter throttling
+IMAGE_DOWNLOAD_RETRIES = 8  # per request; Retry-After cooldown applies to ALL workers
+IMAGE_REUSE_ROOTS = ()      # mounted previous independent_images folder(s), if any
 TRAIN_IMAGE_INDEX = ''  # optional original multi_frame/data-input-data-generation-router.json
 EXTRACTION_BATCH_FRAMES = 8
 RESUME_ROOT = ''        # previous independent_cache output, including partial feature progress
@@ -75,7 +79,9 @@ if cache is None:
     scratch = build_cache(WORK, nll=GENERATION_NLL, projected=PROJECTED_CACHE_INPUT,
         attention=PROMPT_ATTENTION_INPUT, base=BASE_INPUT, prepared=PREPARED_INPUT,
         image_input=IMAGE_INPUT, train_image_index=TRAIN_IMAGE_INDEX,
-        batch_frames=EXTRACTION_BATCH_FRAMES, artifact_output=OUTPUT_ROOT)
+        batch_frames=EXTRACTION_BATCH_FRAMES, artifact_output=OUTPUT_ROOT,
+        image_download_dir=IMAGE_DOWNLOAD_DIR, image_download_workers=IMAGE_DOWNLOAD_WORKERS,
+        image_download_retries=IMAGE_DOWNLOAD_RETRIES, image_reuse_roots=IMAGE_REUSE_ROOTS)
     cache = scratch
 display(read_json(cache/'independent_cache.json'))
 for stage in ('train','official'):
@@ -229,6 +235,8 @@ in scratch and are excluded from the exported feature dataset.
 
 Save output as a Kaggle dataset for stages 2 and 3. Extraction progress and
 partial feature arrays are committed directly to OUTPUT_ROOT for resume.
+Raw downloads are saved separately in IMAGE_DOWNLOAD_DIR. Keep that folder too;
+mount it in IMAGE_REUSE_ROOTS on another session to avoid downloading valid images again.
 ''',
             train='''# 2 · Independent visual encoder · Train and validation calibration
 

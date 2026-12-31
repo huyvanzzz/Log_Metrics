@@ -311,6 +311,161 @@ class IndependentRouterTests(unittest.TestCase):
                 prepare_output(output, ('E2a',), mode='test', cache=cache, trained=trained, target=32)
             self.assertEqual(before, digest(output/'test_settings.json'))
 
+    def fake_image_hub(self):
+        from internvl_benchmark.cache import CAMERAS
+        from internvl_router_independent.images import IMAGE_REVISION
+        frames = [[f'data/nuscenes/samples/{c}/frame.jpg' for c in CAMERAS]]
+        contents = {p.removeprefix('data/'): ('image-'+str(i)).encode() for i,p in enumerate(frames[0])}
+        siblings = [types.SimpleNamespace(rfilename=n, size=len(value),
+                    lfs=dict(sha256=hashlib.sha256(value).hexdigest()), blob_id=None) for n,value in contents.items()]
+        calls = dict(metadata=[], downloads=[])
+        hub = types.ModuleType('huggingface_hub')
+        class API:
+            def __init__(self, token=None):
+                self.token = token
+            def repo_info(self, repo, **kwargs):
+                calls['metadata'].append((repo, kwargs, self.token))
+                return types.SimpleNamespace(sha=IMAGE_REVISION, siblings=siblings)
+        def download(repo, name, **kwargs):
+            calls['downloads'].append((name, kwargs))
+            path = Path(kwargs['local_dir'])/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(contents[name])
+            return str(path)
+        hub.HfApi = API
+        hub.hf_hub_download = download
+        hub.get_token = lambda: 'synthetic-hf-token'
+        return frames, contents, hub, calls
+
+    def test_download_resume_skips_valid_files_reuses_old_and_repairs_corruption(self):
+        from internvl_router_independent.images import resolve_images
+        from internvl_benchmark.store import read_json
+        frames, contents, hub, calls = self.fake_image_hub()
+        names = sorted(contents)
+        with tempfile.TemporaryDirectory() as temporary:
+            root, old = Path(temporary)/'images', Path(temporary)/'old'
+            for base,name,value in [(root,names[0],contents[names[0]]),
+                                    (root,names[1],b'X'*len(contents[names[1]])),
+                                    (old,names[2],contents[names[2]])]:
+                (base/name).parent.mkdir(parents=True, exist_ok=True)
+                (base/name).write_bytes(value)
+            stream = io.StringIO()
+            with mock.patch.dict(sys.modules, {'huggingface_hub':hub}), redirect_stdout(stream):
+                result = resolve_images(frames, '', root, reuse_roots=(old,))
+                self.assertEqual(len(calls['downloads']), 4)
+                for raw,path in result.items():
+                    self.assertEqual(path.read_bytes(), contents[raw.removeprefix('data/')])
+                flags = {name: kw['force_download'] for name,kw in calls['downloads']}
+                self.assertNotIn(names[0], flags)
+                self.assertNotIn(names[2], flags)
+                self.assertTrue(flags[names[1]])
+                self.assertFalse(flags[names[3]])
+                self.assertTrue(all(kw['token'] == 'synthetic-hf-token' for _,kw in calls['downloads']))
+                self.assertNotIn('synthetic-hf-token', stream.getvalue())
+                hub.HfApi = mock.Mock(side_effect=AssertionError('metadata network call on resume'))
+                hub.hf_hub_download = mock.Mock(side_effect=AssertionError('redownload of valid images'))
+                resolve_images(frames, '', root)
+                # Mounting the old image tree in a new session reuses both its
+                # metadata and payload, without any Hugging Face requests.
+                fresh = Path(temporary)/'new-session'
+                resolve_images(frames, '', fresh, reuse_roots=(root,))
+                self.assertTrue(read_json(fresh/'image_progress.json')['complete'])
+            self.assertTrue(read_json(root/'image_progress.json')['complete'])
+            self.assertEqual(read_json(root/'image_progress.json')['verified'], 6)
+
+    def test_retry_after_seconds_http_date_and_shared_cooldown(self):
+        from datetime import datetime, timezone
+        from internvl_router_independent.images import Cooldown, retry_after_seconds, _retry
+        self.assertEqual(retry_after_seconds('45', 60), 45)
+        self.assertEqual(retry_after_seconds('invalid', 120), 120)
+        self.assertEqual(retry_after_seconds('nan', 60), 60)
+        self.assertEqual(retry_after_seconds('Thu, 01 Jan 2026 00:00:45 GMT', 60,
+                         datetime(2026,1,1,tzinfo=timezone.utc)), 45)
+        clock = [0.]
+        class Stop:
+            def is_set(self):
+                return False
+            def wait(self, seconds):
+                clock[0] += seconds
+        gate = Cooldown(Stop(), clock=lambda: clock[0])
+        gate.defer(45)
+        gate.defer(10)  # another worker cannot shorten the global deadline
+        observed = []
+        _retry(lambda: observed.append(clock[0]), gate, 1, 'peer worker')
+        self.assertEqual(observed, [45.])
+
+    def test_429_retries_metadata_and_file_requests_without_real_sleep(self):
+        from internvl_router_independent import images
+        frames, contents, hub, calls = self.fake_image_hub()
+        gates = []
+        class NoSleep(images.Cooldown):
+            def __init__(self, stop):
+                self.now = 0.
+                super().__init__(stop, clock=lambda: self.now)
+                gates.append(self)
+            def wait(self):
+                if self.stop.is_set():
+                    raise RuntimeError('stopped')
+                self.now = max(self.now, self.deadline)
+        class Limited(Exception):
+            def __init__(self):
+                self.response = types.SimpleNamespace(status_code=429, headers={'Retry-After':'45'})
+        api = hub.HfApi
+        attempts = []
+        class FlakyAPI(api):
+            def repo_info(self, *args, **kwargs):
+                attempts.append(gates[0].now)
+                if len(attempts) == 1:
+                    raise Limited()
+                return super().repo_info(*args, **kwargs)
+        original = hub.hf_hub_download
+        file_attempts = []
+        def flaky(*args, **kwargs):
+            file_attempts.append(gates[0].now)
+            if len(file_attempts) == 1:
+                raise Limited()
+            return original(*args, **kwargs)
+        hub.HfApi, hub.hf_hub_download = FlakyAPI, flaky
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(sys.modules, {'huggingface_hub':hub}), \
+                mock.patch.object(images, 'Cooldown', NoSleep), redirect_stdout(io.StringIO()):
+            images.resolve_images(frames, '', Path(temporary), download_workers=1, max_retries=2)
+        self.assertEqual(attempts, [0.,45.])
+        self.assertEqual(file_attempts[:2], [45.,90.])
+        self.assertEqual(len(calls['downloads']), 6)
+        self.assertEqual(len(gates), 1)  # metadata and every worker use the same cooldown
+
+    def test_retry_exhaustion_preserves_verified_files_and_next_run_continues(self):
+        from internvl_router_independent import images
+        frames, contents, hub, calls = self.fake_image_hub()
+        names = sorted(contents)
+        class NoSleep(images.Cooldown):
+            def wait(self):
+                if self.stop.is_set():
+                    raise RuntimeError('stopped')
+        class Limited(Exception):
+            def __init__(self):
+                self.response = types.SimpleNamespace(status_code=429, headers={'Retry-After':'45'})
+        attempts = []
+        original = hub.hf_hub_download
+        def limited(repo, name, **kwargs):
+            attempts.append(name)
+            raise Limited()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root/names[0]).parent.mkdir(parents=True)
+            (root/names[0]).write_bytes(contents[names[0]])
+            hub.hf_hub_download = limited
+            with mock.patch.dict(sys.modules, {'huggingface_hub':hub}), mock.patch.object(images, 'Cooldown', NoSleep), \
+                    redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, 'same image directory'):
+                    images.resolve_images(frames, '', root, download_workers=1, max_retries=1)
+                self.assertEqual(len(attempts), 2)
+                self.assertEqual((root/names[0]).read_bytes(), contents[names[0]])
+                hub.hf_hub_download = original
+                images.resolve_images(frames, '', root, download_workers=1)
+            self.assertEqual(len(calls['downloads']), 5)
+            self.assertNotIn(names[0], [name for name,_ in calls['downloads']])
+
     def test_three_notebooks_compile_embed_current_source_and_rebuild_identically(self):
         sys.path.insert(0, str(ROOT/'scripts'))
         try:

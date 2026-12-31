@@ -20,7 +20,7 @@ def profile_online(work, cache, trained, output, variants, target=64, count=8, i
     from internvl_analysis.collector import collect_prompt_attention
     from internvl_benchmark.adapter import fuse_and_compact
     from internvl_benchmark.cache import CAMERAS, _native_extractor
-    from internvl_lora.cache_worker import resolve_images
+    from .images import resolve_images
     from internvl_router.pooled import pool_frame
     from internvl_router_reg.policy import choose, cost_matrix, K_ARRAY
     from internvl_router_reg.losses import predict_numpy
@@ -35,7 +35,8 @@ def profile_online(work, cache, trained, output, variants, target=64, count=8, i
     rows = read_jsonl(work/'inputs.jsonl')
     indices = np.sort(np.random.default_rng(seed).choice(len(rows), min(count, len(rows)), replace=False))
     selected = [rows[int(i)] for i in indices]
-    paths = resolve_images([r['camera_paths'] for r in selected], image_input, work/'online_images', 8)
+    paths = resolve_images([r['camera_paths'] for r in selected], image_input,
+                           output.parent/'independent_images', download_workers=2)
     model_dir = read_json(work/'execution.json')['model_dir']
     llm = load_merged(model_dir, 'cuda:0').eval().requires_grad_(False)
     tokenizer = AutoTokenizer.from_pretrained(model_dir, trust_remote_code=True, use_fast=False, local_files_only=True)

@@ -87,12 +87,14 @@ def find_cache(explicit='', root='/kaggle/input'):
 
 
 def build_cache(output, *, nll='', projected='', attention='', base='', prepared='',
-                image_input='', train_image_index='', batch_frames=8, artifact_output=None):
+                image_input='', train_image_index='', batch_frames=8, artifact_output=None,
+                image_download_dir='', image_download_workers=2, image_download_retries=8,
+                image_reuse_roots=()):
     """One notebook stage prepares both train and official reusable features."""
     import router_kaggle as rk
     from internvl_benchmark.cache import frame_key
     from internvl_benchmark.store import read_jsonl
-    from internvl_lora.cache_worker import resolve_images
+    from .images import resolve_images
     from internvl_router_crb.data import prepare_train, prepare_test
     from internvl_router_crb.reference import SPLIT
     from .features import extract
@@ -122,8 +124,13 @@ def build_cache(output, *, nll='', projected='', attention='', base='', prepared
     if not wanted <= groups.keys():
         raise ValueError('Raw image index misses required train/official frames')
     frames = [groups[key] for key in sorted(wanted)]
-    image_work = output/'image_downloads'
-    resolved = resolve_images(frames, image_input, image_work, 8)
+    # Outside the feature dataset and independent of the source/version hash.
+    # Completed downloads survive both cell reruns and saved Kaggle output.
+    image_work = Path(image_download_dir) if image_download_dir else artifacts.parent/'independent_images'
+    legacy = sorted(output.parent.glob('independent_cache_*/image_downloads'))
+    resolved = resolve_images(frames, image_input, image_work, image_download_workers,
+                              max_retries=image_download_retries,
+                              reuse_roots=(*image_reuse_roots, output/'image_downloads', *legacy))
     for folder in (artifacts/'train', artifacts/'official'):
         extract(folder, groups, resolved, batch_frames=batch_frames)
     # Keep only reusable inputs; never bundle the merged multi-GB VLM in cache.
