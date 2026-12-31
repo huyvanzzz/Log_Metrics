@@ -1,0 +1,116 @@
+{
+  "revision": "cc60b773698c4d95705acb7632256f105105967a",
+  "max_question": 119,
+  "text_dim": 2048,
+  "torch_version": "2.14.0+cpu",
+  "cuda": false,
+  "efficientnet_count_method": "torchvision B0 stage geometry, no weights loaded",
+  "variants": [
+    {
+      "variant": "E0",
+      "visual_tokens": 0,
+      "trainable": 1631495,
+      "frozen_in_router": 0,
+      "additional_frozen_efficientnet": 0,
+      "module_counts": {
+        "encoder": 1614080,
+        "head": 17415
+      },
+      "baseline_forward_and_padding_check": "passed on CPU"
+    },
+    {
+      "variant": "E1",
+      "visual_tokens": 96,
+      "trainable": 2166023,
+      "frozen_in_router": 0,
+      "additional_frozen_efficientnet": 0,
+      "module_counts": {
+        "visual_norm": 4096,
+        "visual_proj": 524544,
+        "question_norm": 4096,
+        "question_proj": 524544,
+        "camera": 1536,
+        "cell": 4096,
+        "position": 30464,
+        "kind": 768,
+        "blocks": 1054208,
+        "head": 17415
+      },
+      "baseline_forward_and_padding_check": "passed on CPU"
+    },
+    {
+      "variant": "E2a",
+      "visual_tokens": 6,
+      "trainable": 1963783,
+      "frozen_in_router": 0,
+      "additional_frozen_efficientnet": 4007548,
+      "module_counts": {
+        "visual_norm": 2560,
+        "visual_proj": 327936,
+        "question_norm": 4096,
+        "question_proj": 524544,
+        "camera": 1536,
+        "position": 30464,
+        "kind": 768,
+        "blocks": 1054208,
+        "head": 17415
+      }
+    },
+    {
+      "variant": "E2b",
+      "visual_tokens": 96,
+      "trainable": 1967879,
+      "frozen_in_router": 0,
+      "additional_frozen_efficientnet": 4007548,
+      "module_counts": {
+        "visual_norm": 2560,
+        "visual_proj": 327936,
+        "question_norm": 4096,
+        "question_proj": 524544,
+        "camera": 1536,
+        "cell": 4096,
+        "position": 30464,
+        "kind": 768,
+        "blocks": 1054208,
+        "head": 17415
+      }
+    },
+    {
+      "variant": "E3a",
+      "visual_tokens": 6,
+      "trainable": 1587015,
+      "frozen_in_router": 0,
+      "additional_frozen_efficientnet": 4007548,
+      "module_counts": {
+        "visual_norm": 2560,
+        "visual_proj": 327936,
+        "question_norm": 4096,
+        "question_proj": 147776,
+        "camera": 1536,
+        "position": 30464,
+        "kind": 768,
+        "blocks": 1054208,
+        "head": 17415
+      }
+    },
+    {
+      "variant": "E3b",
+      "visual_tokens": 96,
+      "trainable": 1591111,
+      "frozen_in_router": 0,
+      "additional_frozen_efficientnet": 4007548,
+      "module_counts": {
+        "visual_norm": 2560,
+        "visual_proj": 327936,
+        "question_norm": 4096,
+        "question_proj": 147776,
+        "camera": 1536,
+        "cell": 4096,
+        "position": 30464,
+        "kind": 768,
+        "blocks": 1054208,
+        "head": 17415
+      }
+    }
+  ]
+}
