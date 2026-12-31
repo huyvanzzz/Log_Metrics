@@ -168,8 +168,19 @@ def normalize_config(config):
             if type(c.get('head')) is not int or not 0 <= c['head'] < HEADS:
                 raise ValueError(f'head must be an integer 0..{HEADS - 1}')
             name = ablation_name(c['scope'], c['head'])
+    elif method == 'prunesid':
+        # Dyn version: total_tokens is the mean over the test questions, every frame has its own number (prunesid.py).
+        total = c.get('total_tokens')
+        if type(total) is not int or not VIEWS <= total <= VIEWS * TOKENS_PER_VIEW:
+            raise ValueError(f'total_tokens must be an integer {VIEWS}..{VIEWS * TOKENS_PER_VIEW}')
+        c['seed'] = c.get('seed', 0)
+        if type(c['seed']) is not int:
+            raise ValueError('seed must be an integer')
+        c['dynamic'] = True
+        name = f'prunesid_dyn_t{total:04d}'
     else:
-        raise ValueError("method must be 'full', 'prune2drive', 'mvpruner', 'map', 'direct', 'hawk' or 'hawk_ablation'")
+        raise ValueError("method must be 'full', 'prune2drive', 'mvpruner', 'map', 'direct', 'hawk', 'hawk_ablation' "
+                         "or 'prunesid'")
     c['name'] = str(config.get('name') or name)
     if not c['name'].replace('_', '').replace('-', '').replace('.', '').isalnum():
         raise ValueError('config name may only contain letters, digits, _, - and .')

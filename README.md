@@ -9,7 +9,8 @@ Kaggle notebooks (Internet + T4 x2):
 2. [Direct pruning](notebooks/kaggle_internvl_direct_pruning.ipynb): Sum24 vs MAP-QCTS top-K vs MAP-QCTS + Eq. 4 at 153 and 76 visual tokens (no predictor), with a smoke-test mode.
 3. [Prune2Drive TPE ratio search](notebooks/kaggle_internvl_prune2drive_tpe.ipynb) (optional).
 4. [Benchmark: Prune2Drive / MVPruner / MAP](notebooks/kaggle_internvl_driving_pruners_benchmark.ipynb).
-5. [SUM24 checks](notebooks/kaggle_internvl_sum24_checks.ipynb), kept unchanged from the main project
+5. [PruneSID-Dyn benchmark](notebooks/kaggle_internvl_prunesid_benchmark.ipynb) (guide: [docs/setup/prunesid.md](docs/setup/prunesid.md)).
+6. [SUM24 checks](notebooks/kaggle_internvl_sum24_checks.ipynb), kept unchanged from the main project
    (guide: [docs/internvl_sum24.md](docs/internvl_sum24.md)); it still pulls source from its own branch.
 
 Shared infrastructure kept from the main project (used, not changed): `internvl_analysis` (merged LoRA model,

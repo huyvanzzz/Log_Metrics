@@ -111,7 +111,7 @@ def bundle(root, names=None):
     names = names or read_json(root / 'requested.json')['configs']
     files = ['run.json', 'inputs.jsonl', 'requested.json', 'provenance.json', 'reports/summary.json', 'reports/summary.csv']
     for name in names:
-        for f in ('config.json', 'predictions.jsonl', 'complete.json', 'metrics.json'):
+        for f in ('config.json', 'selection.json', 'predictions.jsonl', 'complete.json', 'metrics.json'):
             files.append(f'configs/{name}/{f}')
     files = [f for f in files if (root / f).exists()]
     destination = root / 'internvl_driving_pruners_results.zip'

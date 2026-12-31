@@ -1,4 +1,4 @@
-"""Build the six output-free Kaggle notebooks of internvl_driving_pruners.
+"""Build the seven output-free Kaggle notebooks of internvl_driving_pruners.
 
 Reuses (imports, does not modify) the shared source-sync cell of the analysis notebooks.
 """
@@ -549,6 +549,63 @@ display(FileLink(str(bundle(ROOT, NAMES))))
     return notebook(intro, codes)
 
 
+def prunesid_benchmark():
+    intro = f'''
+    # PruneSID-Dyn (ICLR 2026, arXiv 2603.09480): DriveLM test benchmark
+
+    Branch `{BRANCH}`. Enable **Internet + T4 x2**. Details and sources: `docs/setup/prunesid.md`.
+    Same token choice as the team's 8B branch (`origin/drivelmm-o1`): PCA groups over the 1536 projected tokens of the six
+    cameras, redundant tokens dropped inside each group, a share per group, a budget per frame (more tokens for a more
+    varied frame). The question is not used, so tokens are chosen once per frame, on the CPU, and removed before layer 0.
+
+    Two configs, 153 and 76 visual tokens **on average over the test questions**, on the full test split (16,817
+    questions), greedy natural EOS (max 512), scored with `drivevqa_eval`. No training, no head weights, no attention export.
+
+    **Run order**: `LIMIT = 200` first (separate OUTPUT, not scored), then `LIMIT = None`. The budgets are always scaled on
+    all test questions, so the mean over a smoke subset differs a little from 153 / 76.
+    **Splitting over several Kaggle versions**: list one budget in `TOTAL_TOKENS`, then attach this output to the next
+    version and set `PREVIOUS_OUTPUT` to the folder that contains `run.json`. Finished configs are kept and reported.
+    '''
+    codes = [header('internvl_prunesid_benchmark_outputs'), INPUTS.format(cache='test-only or all-split') + '''
+TOTAL_TOKENS = [153, 76]     # mean kept visual tokens of 1536, over the test questions
+SEED = 0                     # start of the randomised PCA, the same for every frame (as the 8B branch)
+LIMIT = 200                  # None = full test split
+PREVIOUS_OUTPUT = ''         # earlier version's OUTPUT folder (contains run.json), attached as an input; '' = none
+OUTPUT = OUTPUT_ROOT / ('full' if LIMIT is None else f'smoke{LIMIT}')
+CONFIGS = [dict(method='prunesid', total_tokens=t, seed=SEED) for t in TOTAL_TOKENS]
+''', '''
+# 3. Resolve the test prompts and choose the tokens of every frame (CPU).
+from internvl_driving_pruners.runtime import completed_configs, prepare_benchmark
+from internvl_benchmark.store import read_json
+ROOT, RUN = prepare_benchmark(OUTPUT, configs=CONFIGS, batch_size=BATCH_SIZE, limit=LIMIT,
+                              previous_output=PREVIOUS_OUTPUT, **COMMON)
+print(ROOT, RUN['fingerprint'])
+print('finished earlier:', completed_configs(ROOT))
+for name in read_json(ROOT / 'requested.json')['configs']:
+    print('run now:', name, json.dumps(read_json(ROOT / 'configs' / name / 'selection.json')['stats'], indent=1))
+''', '''
+# 4. Launch one worker per GPU (configs are split round-robin) and wait. Rerun to reconnect.
+from internvl_driving_pruners.runtime import launch_benchmark
+from internvl_driving_pruners.jobs import wait
+if launch_benchmark(ROOT) is not None:
+    wait(ROOT)
+''', '''
+# 5. Check that every row kept the tokens chosen for its frame, then score (full test split only).
+import pandas as pd
+from internvl_driving_pruners.prunesid import check
+from internvl_driving_pruners.reporting import score_benchmark
+NAMES = completed_configs(ROOT)
+display(pd.DataFrame(check(ROOT, NAMES)))
+display(pd.DataFrame(score_benchmark(ROOT, names=NAMES)).drop(columns=['params']))
+''', '''
+# 6. Result ZIP (predictions, chosen tokens, metrics, summary; no model/cache).
+from internvl_driving_pruners.reporting import bundle
+from IPython.display import FileLink
+display(FileLink(str(bundle(ROOT, NAMES))))
+''']
+    return notebook(intro, codes)
+
+
 NOTEBOOKS = {
     'kaggle_internvl_driving_pruners_benchmark.ipynb': benchmark,
     'kaggle_internvl_prune2drive_tpe.ipynb': tpe,
@@ -556,6 +613,7 @@ NOTEBOOKS = {
     'kaggle_internvl_direct_pruning.ipynb': direct_pruning,
     'kaggle_internvl_hawk_head_ablation.ipynb': hawk_ablation,
     'kaggle_internvl_hawk_benchmark.ipynb': hawk_benchmark,
+    'kaggle_internvl_prunesid_benchmark.ipynb': prunesid_benchmark,
 }
 
 if __name__ == '__main__':

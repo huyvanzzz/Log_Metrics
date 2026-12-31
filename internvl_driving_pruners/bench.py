@@ -37,6 +37,9 @@ def build_plan(config, model, device, mv_log=None, root=None):
         from .direct import load_scores, make_plan
         return make_plan(load_scores(root, config['source']), read_jsonl(Path(root) / 'inputs.jsonl'),
                          config['total_tokens'], config['k0'])
+    if method == 'prunesid':
+        from .prunesid import load_selection, make_plan
+        return make_plan(load_selection(root, config)['frames'])
     raise ValueError(method)
 
 

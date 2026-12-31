@@ -75,6 +75,11 @@ def resolve_cache(projected_cache_input, model_identity, *, need_all_splits=Fals
     return receipt
 
 
+def open_features(receipt):
+    from internvl_benchmark.cache import CacheReader
+    return CacheReader(receipt)
+
+
 def cache_fingerprint(receipt):
     from internvl_analysis.cache import cache_identity
     return cache_identity(receipt)
@@ -184,6 +189,7 @@ def prepare_benchmark(output, *, configs, batch_size=8, limit=None, projected_ca
     from .data import make_dataset, subset
     test_file = make_dataset('drivelm', prepared_input).file('test')
     rows = prepare_test_inputs(dict(model_dir=artifact['path'], prepared_file=str(test_file)), cache)
+    split_rows = rows  # PruneSID-Dyn scales its budgets on the whole split, also in a smoke run
     if limit is not None:
         rows = subset(rows, int(limit), 2026)
     experiment = dict(stage='benchmark', model=artifact['identity'], cache=cache_fingerprint(cache),
@@ -192,6 +198,9 @@ def prepare_benchmark(output, *, configs, batch_size=8, limit=None, projected_ca
     run = _init_run(root, experiment, {'inputs.jsonl': rows})
     for c in configs:
         folder = root / 'configs' / c['name']
+        if c['method'] == 'prunesid':
+            from .prunesid import freeze
+            c = freeze(c, folder, split_rows, lambda: open_features(cache))
         if (folder / 'config.json').exists() and read_json(folder / 'config.json') != c:
             raise ValueError(f"Config {c['name']} already exists with different settings; rename it or use a new OUTPUT")
         atomic_json(folder / 'config.json', c)
