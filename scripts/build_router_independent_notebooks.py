@@ -16,6 +16,9 @@ def package_files():
         for path in sorted((ROOT/name).glob('*.py')):
             if path.name != 'build.py' and not path.name.startswith('test_'):
                 files[path.relative_to(ROOT).as_posix()] = path.read_text(encoding='utf-8')
+    # The four-router setup intentionally filters out top-level helpers. The
+    # independent cache stage needs this one to resolve the original image index.
+    files['router_kaggle.py'] = (ROOT/'drivelm_analysis/router_kaggle.py').read_text(encoding='utf-8')
     return files
 
 
@@ -205,7 +208,10 @@ for relative, contents in EMBEDDED_FILES.items():
     path = SOURCE/relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(contents, encoding='utf-8')
-activate_source(SOURCE, packages=('internvl_router_crb','{PACKAGE}'))
+activate_source(SOURCE, packages=('internvl_router_crb','{PACKAGE}','router_kaggle'))
+import router_kaggle
+if Path(router_kaggle.__file__).resolve() != (SOURCE/'router_kaggle.py').resolve():
+    raise RuntimeError('router_kaggle must load from this notebook source bundle')
 WORK = Path('/kaggle/tmp/independent_{stage}_{version}')
 WORK.mkdir(parents=True, exist_ok=True)
 '''

@@ -333,10 +333,48 @@ class IndependentRouterTests(unittest.TestCase):
                                and n.func.attr == 'b64decode' and isinstance(n.args[0], ast.Constant))
                 files = json.loads(zlib.decompress(base64.b64decode(encoded)))
                 self.assertEqual(files, builder.package_files())
+                self.assertEqual(files['router_kaggle.py'],
+                                 (ROOT/'drivelm_analysis/router_kaggle.py').read_text(encoding='utf-8'))
                 for name, code in files.items():
                     compile(code, name, 'exec')
         finally:
             sys.path.remove(str(ROOT/'scripts'))
+
+    def test_notebook_installs_and_imports_image_index_helper_from_its_bundle(self):
+        # Execute the real install tail, without cloning, pip, Kaggle paths or
+        # mocked router_kaggle imports. This catches missing files in the bundle.
+        for stage in ('cache', 'train', 'test'):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as temporary:
+                nb = json.loads((ROOT/f'notebooks/kaggle_router_independent_{stage}.ipynb').read_text(encoding='utf-8'))
+                setup = ''.join(nb['cells'][1]['source'])
+                install = ast.parse(setup[setup.rindex('import base64, zlib'):])
+                nodes = []
+                for node in install.body:
+                    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'WORK' for t in node.targets):
+                        break
+                    nodes.append(node)
+                source = Path(temporary)
+                old_path = sys.path.copy()
+                previous = sys.modules.pop('router_kaggle', None)
+                calls = []
+
+                def activate(directory, packages):
+                    calls.append(packages)
+                    sys.path.insert(0, str(directory))
+                    sys.modules.pop('router_kaggle', None)
+
+                scope = dict(SOURCE=source, Path=Path, json=json, activate_source=activate)
+                try:
+                    exec(compile(ast.Module(body=nodes, type_ignores=[]), '<notebook-install>', 'exec'), scope)
+                    module = scope['router_kaggle']
+                    self.assertEqual(Path(module.__file__).resolve(), (source/'router_kaggle.py').resolve())
+                    self.assertTrue(callable(module.read_subset))
+                    self.assertIn('router_kaggle', calls[0])
+                finally:
+                    sys.path[:] = old_path
+                    sys.modules.pop('router_kaggle', None)
+                    if previous is not None:
+                        sys.modules['router_kaggle'] = previous
 
 
 if __name__ == '__main__':
