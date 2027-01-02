@@ -1,5 +1,5 @@
 {
-  "source_sha": "95abec205834b5e3a7f9e6b71e67d9b914df4ed3614d8a8b5816b118be6eebac",
+  "source_sha": "e7af7bf8ae40a5660b6199ee0eff96c5efb5c502299d13147188748de70c29c0",
   "files": {
     "internvl_analysis/__init__.py": "b2309ca1442db4a02259e71df2ca86a6871dc6b045e53911be0294277a2e69eb",
     "internvl_analysis/cache.py": "020361d84133eacb98c3754b27a5096a316a25e0b4c26d22ad56ddb94565e282",
@@ -153,7 +153,7 @@
     "drivevqa_eval/data/manifest.json": "10c6ae59ee24318a7f5b2c1a5780260b0063de61c82bdeec3bbccd3c20e1f2e4",
     "drivevqa_eval/data/test_key.jsonl": "714d0cfb2c21aaa17da14a8fabcae2eda901806c6605dca119c5b0338f6445d2",
     "bootstrap.py": "6183f6cbef84cbe1f0cb350f17f957bf1a9ccf46d385bfe0cf1df583ef5f0542",
-    "run_selected_k.py": "22f14c6082a5d4b5dea76b8772b0c906d196d58977b741ddd387e76c2ad8fe77",
+    "run_selected_k.py": "5c366e3941b0f5b29cf7c0728e4e458a85127025e523f66c5f7d69d093bc9ff6",
     "plot_from_zip.py": "555f8eb1a2a7eb58d054036526232e40414b092d589c70bf77d0cf6481711fb9",
     "rd_router/data.py": "a21fb94aa778f05ffb6ed11ac667e01fdc6b56b3d3fc4502212508e3419b4b44",
     "rd_router/evaluation.py": "83cea18dd93f57d94850ff282452284e7efbe70ad9f828e0da28c056c163c4ea",
@@ -166,11 +166,13 @@
     "rd_router/training.py": "99fb0ad25e17cf11df5e63cfc1243db8db793b9b9e4110297b17dfeac38d6cda",
     "rd_router/utility.py": "118f34629246f4bc7cfc89b665175abdd1b7888553d92548d4b07a734edb4c78",
     "rd_router/__init__.py": "fefd74ec89fb0b87f668746a7a33fa6304b9a5e241231132c9e4dee626c0c6a5",
-    "selected_k_eval/plan.py": "e0744742062a4ed41e4df63871c4dbb4e270d33b43980d053eaae8109fb9c834",
-    "selected_k_eval/report.py": "cf3fc699c0c07ca0ba26236711226dd8da87af2afb45bd286665394a9ac64156",
-    "selected_k_eval/runtime.py": "14a700b1db9818ac934adbd5ea78de539dba9d9f6d2bc8491d1feb7ac534310b",
+    "selected_k_eval/fresh.py": "4510ec82dce185e800d6835e13d5dd97c327ce68a7f8e3c0fcd687de4e5eee6a",
+    "selected_k_eval/plan.py": "ea56ec7a18cbf0845a5e5c24eb9a1802610e7cb2ad58fb52b557b2278e909db1",
+    "selected_k_eval/report.py": "5edce5442a0ee28c26c22afc4e0e53bf203019a24dcc9565a9091da4e0e13933",
+    "selected_k_eval/runtime.py": "5941128462c35bfa56e989b2830bea812aacfa899f90b22f9ed25407ae48bcbe",
     "selected_k_eval/__init__.py": "8192665ce79084ef4bc0527e2bde6b21260d088d16be0dff2ab9b09f1ed0f66a",
     "selected_tests/conftest.py": "92dc94037b41918efab60088afc796219e794e039aa568b6a74612d9d18dd8ca",
+    "selected_tests/test_fresh.py": "97d68fa56490576855173535a68c2b09a7585fac436f35bf8907c998179bd4a8",
     "selected_tests/test_selected_k.py": "8700131462094b0c5e1eb0e3351778c7e016bbd9a9ff8cd1235246b172c44615",
     "router_kaggle.py": "715288b4fb20091aa304fe54eba6a976e1bf3ec8afaa9c3816c6be00d0c8b65c"
   }

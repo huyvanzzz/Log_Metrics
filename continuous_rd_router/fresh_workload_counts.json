@@ -1,0 +1,22 @@
+{
+  "qa_count": 3413,
+  "baseline_generations": 3413,
+  "fresh_nll_examples": 75202,
+  "off_grid_examples": 47898,
+  "reference_plus_7": 27304,
+  "gpu_nll_examples": [
+    37597,
+    37605
+  ],
+  "nll_batch_forwards_at_batch4": [
+    9587,
+    9590
+  ],
+  "total_nll_batch_forwards": 19177,
+  "baseline_generation_batches_at_batch4": [
+    427,
+    427
+  ],
+  "total_generation_batches": 854,
+  "note": "Counts exclude numerical parity probes; generation batches each require multiple autoregressive decoding steps; NLL counts are exact for this deterministic partition and batch4."
+}

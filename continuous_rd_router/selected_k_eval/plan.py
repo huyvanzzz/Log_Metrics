@@ -130,6 +130,7 @@ def make_plan(zip_path,nll_path,output,*,seed=42,targets=TARGETS):
         targets=list(targets),qa_count=3413,split='internal_test_only',nll_sha=NLL_SHA,
         nll_path=str(Path(nll_path).resolve()),policy=policy,checkpoints=checkpoint_receipts,
         unique_forward_jobs=len(jobs),naive_dense_requests=2*len(targets)*3413,
+        fresh_baseline_generations=3413,fresh_nll_jobs=len(jobs)+3413*(len(K7)+1),
         fixed_k_new_targets=[k for k in targets if k not in K7],
         files={name:digest(output/name) for name in ('allocations.npz','predicted_degradation.npz','labels.npz','qa.json','calibration.json','jobs.json')},
         training=False,official=False)

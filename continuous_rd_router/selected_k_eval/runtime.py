@@ -64,7 +64,13 @@ def batch_jobs(jobs,batch_size):
 
 
 def prepare(output,*,references='',target_input='',projected='',base='',merged='',work='',gpu_count=2,batch_size=4,
-            parity_atol=2e-3,parity_rtol=2e-3):
+            parity_atol=2e-3,parity_rtol=2e-3,reference_mode='regenerate_internal',generation_batch_size=4):
+    if reference_mode=='regenerate_internal':
+        from .fresh import prepare as fresh_prepare
+        return fresh_prepare(output,target_input=target_input,projected=projected,base=base,merged=merged,work=work,
+            gpu_count=gpu_count,batch_size=batch_size,generation_batch_size=generation_batch_size,
+            parity_atol=parity_atol,parity_rtol=parity_rtol)
+    if reference_mode!='original':raise ValueError('Unknown reference mode')
     import router_kaggle as rk
     output=Path(output);plan=validate_plan(output)
     qa=read_json(output/'qa.json');jobs=read_json(output/'jobs.json')
@@ -146,14 +152,18 @@ def nll_for_jobs(model,prepared,qa,reader,order,jobs):
     import torch
     from internvl_benchmark.adapter import fuse_and_compact
     from internvl_analysis.collector import score_fixed_answer
-    batch=[];features=[]
+    batch=[];features=[];feature_cache={}
     for row,k in jobs:
         item=dict(prepared[row])
         if k!=1536:item['selection']=np.sort(order[row,:k]).tolist()
         batch.append(item)
-        feature=np.array(reader[reader.index[qa[row]['frame_key']]],copy=True)
-        if feature.shape!=(6,256,2048) or feature.dtype!=np.float16 or not np.isfinite(feature).all():
-            raise ValueError('Invalid frozen visual feature payload')
+        key=qa[row]['frame_key']
+        if key not in feature_cache:
+            feature=np.array(reader[reader.index[key]],copy=True)
+            if feature.shape!=(6,256,2048) or feature.dtype!=np.float16 or not np.isfinite(feature).all():
+                raise ValueError('Invalid frozen visual feature payload')
+            feature_cache[key]=feature
+        feature=feature_cache[key]
         features.append(feature)
     if any(k==1536 for _,k in jobs) and not all(k==1536 for _,k in jobs):
         raise ValueError('Full/pruned requests must use separate batches')
@@ -168,6 +178,9 @@ def nll_for_jobs(model,prepared,qa,reader,order,jobs):
 
 
 def worker(output,rank,*,preflight_only=False):
+    if read_json(Path(output)/'execution_spec.json').get('reference_mode')=='regenerate_internal':
+        from .fresh import worker as fresh_worker
+        return fresh_worker(output,rank,preflight_only=preflight_only)
     import torch
     from internvl_analysis.checkpoint import load_merged,verify_artifact
     from internvl_benchmark.cache import CacheReader

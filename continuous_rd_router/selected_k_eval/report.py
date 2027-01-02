@@ -2,7 +2,7 @@
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from internvl_benchmark.store import read_json,atomic_json,identity
+from internvl_benchmark.store import read_json,atomic_json,identity,digest
 from rd_router import K7
 from rd_router.policy import cost_matrix,calibrate,choose
 from rd_router.metrics import tail
@@ -83,29 +83,43 @@ def plot_pareto(frame,output,metric='deg_pct',filename='pareto'):
         else:ax.set_xlabel('Mean TFLOPs (LLM prefill)')
         ax.legend(fontsize=8,loc='upper right')
     fig.suptitle('Continuous RD Router · measured selected-K teacher-forcing · seed '+str(int(frame.seed.iloc[0])),fontsize=13)
-    fig.supxlabel('Model λ frozen from validation. Shared original baseline-generated tokens. Oracle is retrospective K7, not dense/global optimum.',fontsize=9)
+    reference='New baseline generated IDs; every NLL remeasured.' if 'reference_protocol' in frame and (frame.reference_protocol=='fresh_references_all_nll_remeasured').all() else 'Shared original baseline-generated tokens.'
+    fig.supxlabel('Model λ frozen from validation. '+reference+' Oracle: retrospective K7, not dense/global optimum.',fontsize=9)
     for ext in ('png','pdf','svg'):fig.savefig(output/f'{filename}.{ext}',dpi=180)
     plt.close(fig)
 
 
 def finalize(output):
     output=Path(output);plan=validate_plan(output)
-    measured,seconds=read_measurements(output,plan)
+    execution=read_json(output/'execution_spec.json') if (output/'execution_spec.json').exists() else {}
+    fresh=execution.get('reference_mode')=='regenerate_internal'
+    if fresh:
+        from .fresh import read_measurements as read_fresh
+        measured,seconds,fresh_ref,fresh_nll7=read_fresh(output,plan)
+    else:measured,seconds=read_measurements(output,plan)
     with np.load(output/'labels.npz') as labels:
         ref=labels['nll_ref'];nll7=labels['nll7'];prompt=labels['prompt_length'];ids=labels['ids']
+    if fresh:
+        ref,nll7=fresh_ref,fresh_nll7
+        np.savez_compressed(output/'labels_fresh.npz',ids=ids,nll_ref=ref,nll7=nll7,prompt_length=prompt,
+                            reference_protocol='fresh_references_all_nll_remeasured')
     with np.load(output/'allocations.npz') as a:allocations={k:a[k] for k in a.files}
     with np.load(output/'predicted_degradation.npz') as a:predictions={k:a[k] for k in a.files}
     cals=read_json(output/'calibration.json');rows=np.arange(len(ref));summary=[]
     long=[]
     def add(experiment,target,ks,cal=None,pred=None):
         values,sources=measured_lookup(ks,nll7,measured)
+        fresh_k7=sum(s=='measured_7_reused' for s in sources)
+        if fresh:sources=['measured_fresh_k7' if s=='measured_7_reused' else 'measured_fresh_selected_k' for s in sources]
         truth=degradation(values,ref)
         from internvl_router.flops import llm_prefill_flops,physical_tokens
         costs=llm_prefill_flops(physical_tokens(prompt,ks))/1e12
         item=dict(experiment=experiment,split='internal_test',qa_count=len(ref),seed=plan['seed'],target=target,
             mean_k=float(np.mean(ks)),deviation=float(np.mean(ks)-target),mean_prefill_tflops=float(costs.mean()),
-            evaluation_source='measured_selected_k' if 'measured_selected_k' in sources else 'measured_7',
-            measured_new_count=sources.count('measured_selected_k'),reused_7_count=sources.count('measured_7_reused'),
+            evaluation_source='measured_fresh_reference' if fresh else ('measured_selected_k' if 'measured_selected_k' in sources else 'measured_7'),
+            measured_new_count=len(sources) if fresh else sources.count('measured_selected_k'),
+            reused_7_count=0 if fresh else sources.count('measured_7_reused'),shared_fresh_k7_count=fresh_k7 if fresh else 0,
+            reference_protocol='fresh_references_all_nll_remeasured' if fresh else 'original_references',
             lam=cal['lam'] if cal else None,calibration_source=cal['source'] if cal else 'none',
             **tail(truth))
         if cal and cal['source']=='validation':item['validation_mean_k']=cal['mean_k']
@@ -132,8 +146,9 @@ def finalize(output):
     plot_pareto(frame,output,metric='cvar95_pct',filename='pareto_cvar95')
     atomic_json(output/'evaluation_complete.json',dict(fingerprint=plan['fingerprint'],qa_count=len(ref),
         measured_unique_jobs=len(measured),gpu_compute_seconds_sum=seconds,targets=plan['targets'],
-        training=False,official=False,quality='measured original K7 labels and selected-K teacher forcing; no interpolated truth',
+        training=False,official=False,baseline_generations=len(ref) if fresh else 0,
+        quality='fresh baseline references; every NLL remeasured' if fresh else 'measured original K7 labels and selected-K teacher forcing; no interpolated truth',
         oracle='Retrospective K7 Lagrangian reference; not a certified global integer or dense oracle',
-        refs_sha=plan['policy']['references_sha256']))
+        refs_sha=digest(output/'full_answers'/'predictions.jsonl') if fresh else plan['policy']['references_sha256']))
     print(frame[['experiment','target','mean_k','deg_pct','cvar95_pct']].to_string(index=False))
     return frame

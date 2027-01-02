@@ -1,126 +1,79 @@
-# Teacher-forcing selected K — internal test E4/E7
+# Internal Pareto — fresh baseline references — T4 ×2
 
-Notebook: **[kaggle_internal_selected_k_e4_e7.ipynb](kaggle_internal_selected_k_e4_e7.ipynb)**.
-
+Mở **[kaggle_internal_selected_k_e4_e7.ipynb](kaggle_internal_selected_k_e4_e7.ipynb)** trên Kaggle.
 Chỉ **3.413 QA internal test**, targets **8,16,32,64,76,128,153,256,512**.
-Không train lại, không generate đáp án mới, không chạy official 16.817 QA.
-Validation prediction cache gồm 3.412 QA chỉ dùng để calibrate lambda; không chạy VLM trên validation.
+Không train lại router hoặc chạy official. Mặc định `REFERENCE_MODE='regenerate_internal'`.
 
-## Gắn dữ liệu và chạy trên Kaggle
+## Inputs
 
-Bật **Internet + T4×2**, upload notebook, gắn các dataset đã giải nén và điền cell cấu hình:
+- `RESULT_ZIP`: `continuous_rd_results.zip` đã có checkpoint/prediction cache.
+- `GENERATION_NLL`: dataset [data-router-nll-generation](https://www.kaggle.com/datasets/cunmincut/data-router-nll-generation), gồm router_nll.json, manifest.json, export.json. Dùng xác minh QA/model/split; NLL cũ không dùng tính quality trong chế độ fresh.
+- `PROJECTED_CACHE_INPUT`: all-splits projected cache như lần train. Raw NLL không chứa visual features.
+- Base+LoRA tải theo revision ghim; có thể đặt `MERGED_MODEL_INPUT` để dùng merged artifact đã kiểm tra.
+- **Không cần REFERENCES_INPUT gốc**: tự sinh baseline một lần/QA và lưu nguyên generated_ids.
+- `TARGET_INPUT` tùy chọn. Nếu thiếu exact original targets, tính lại last-prompt Layer17 mean-head attention trên internal, dùng chung ranking cho mọi model.
 
-```python
-RESULT_ZIP = '/kaggle/input/.../continuous_rd_results.zip'
-GENERATION_NLL = '/kaggle/input/.../router-generation-34000/router_nll.json'
-REFERENCES_INPUT = '/kaggle/input/.../full_answers/predictions.jsonl'
-TARGET_INPUT = '/kaggle/input/.../target_last_layer17'
-PROJECTED_CACHE_INPUT = '/kaggle/input/.../projected-cache'
-BASE_INPUT = ''
-MERGED_MODEL_INPUT = ''
-```
+Bật **Internet + T4×2**, điền paths, Run All. Source nhúng trong notebook; giữ nguyên CUDA torch/torchvision.
 
-Các `/.../` là mount paths thực của bạn. Có thể để trống để tự tìm ZIP, NLL, references và exact targets;
-nếu có nhiều bản NLL, đặt đường dẫn rõ ràng. Bản NLL phải là **Generation NLL train**, SHA:
-`ee21f865a0313a50782a46037c6b001364a29c25eca60f250a6f48d40493ca5a`.
+## Pipeline
 
-**ZIP router không có baseline generated token IDs hoặc visual features/ranking.** Vì vậy ZIP một mình
-không đủ để chạy teacher-forcing. File references cần đúng file gốc của lần đo nhãn:
+1. Kiểm tra ZIP/QA/split/checkpoint SHAs. Không train/chọn lại checkpoint hoặc gamma.
+2. Calibrate lambda bằng validation predictions/costs, freeze trên test. Không chạy VLM trên validation.
+3. Hai GPU chia frame shards; mỗi QA chỉ thuộc một GPU; mỗi GPU load một VLM frozen.
+4. Full-1536 baseline sinh đáp án một lần/QA: greedy, max512 new tokens. Lưu raw generated_ids; không decode rồi tokenize lại hoặc dùng GT A làm target.
+5. Ranking Layer17 lấy từ prompt chưa có đáp án. Nếu có original targets đúng checksum, tái sử dụng ranking đó.
+6. Teacher target bỏ terminal EOS; câu sinh rỗng chấm một EOS, cùng convention cũ.
+7. **Đo lại nll_ref full-1536, mọi K7 và selected/fixed K** trên cùng chuỗi mới. Gom trùng (QA,K).
+8. Tính lại E1–E7, Fixed K và Oracle từ nhãn mới. Không ghép fresh selected-K NLL với nll_ref/K7 cũ.
 
-```text
-references_sha256:
-cdf001a02dacba7bbeec232215f77603bcd9bcc259f1aec1dbe0fd2c6c7a21ce
+Đây là evaluation protocol mới `fresh_references_all_nll_remeasured`. Router parameters, decisions K và validation calibration từ ZIP được giữ nguyên; chỉ nhãn internal evaluation được đo mới.
 
-targets_sha256:
-82239067397f0ffced2db83d18b96d05df7c667ea5cca005f7a8de8143a8b7f5
-```
+## Số lượt chạy với ZIP seed42 hiện tại
 
-`full_answers/predictions.jsonl` được tạo bởi notebook Generation NLL/reference experiment ban đầu.
-File phải chứa exact `generated_ids` và sample/eval IDs của 34.138 QA. Notebook chỉ đưa **3.413 dòng
-internal** qua VLM. Không dùng trường GT `A`, không decode rồi tokenize lại, không sinh lại câu trả lời
-để ghép với `nll_ref` cũ. Nếu thiếu file này, notebook dừng trước khi tải model và báo checksum cần tìm.
+| Công việc | Số mẫu |
+|---|---:|
+| Baseline full-1536 generation | 3.413 QA |
+| Fresh nll_ref + 7 mốc | 3.413 × 8 = 27.304 |
+| Off-grid E4/E7 và Fixed K76/153 sau gom trùng | 47.898 |
+| **Tổng teacher-forcing NLL** | **75.202 (QA,K)** |
 
-`TARGET_INPUT` cần `targets.npy`, `samples.jsonl`, `manifest.json` đúng **original Layer17 α=0.7**.
-Không dùng official attention, QCTS ranking hoặc một export gần giống: cached K7 labels phải được đo bằng
-cùng token selection. Projected cache là all-splits cache đúng identity E1; không tải ảnh/extract lại features.
+Đây là số mẫu, không phải số batch forward. Với NLL batch4 mỗi GPU và partition hiện tại:
 
-`BASE_INPUT=''` tải frozen InternVL2_5-2B + LoRA theo revision ghim trong manifest. Có thể dùng
-`MERGED_MODEL_INPUT` là merged artifact cũ có manifest và checksums hợp lệ để tiết kiệm tải/CPU merge.
-Không thay VLM, LoRA, native tokenizer, RoPE hay precision protocol.
+- GPU0: **37.597 mẫu → 9.587 NLL batch forwards**.
+- GPU1: **37.605 mẫu → 9.590 NLL batch forwards**.
+- Tổng **19.177 NLL batch forwards**, hai GPU chạy song song.
+- Baseline generation: **854 batches** trên cả hai GPU. Mỗi batch có nhiều bước autoregressive decode.
+- Nếu không có ranking gốc: thêm **3.413 prompt-attention samples**, tương đương854 batches ở batch4.
 
-Run All. Source được nhúng trong notebook, không cần push GitHub. Nó chỉ có CLI
-`plan / prepare / worker / launch / finalize`, không có train/generate/official path.
+Chưa tính parity probes. Các số trên không phải thời gian chạy hoặc benchmark T4. Chi tiết: `fresh_workload_counts.json`.
 
-## Chính xác những gì được đo
+## Tối ưu và resume
 
-1. Kiểm tra selected checkpoint SHAs trong ZIP, raw params/head/dataset fingerprints và QA IDs.
-   Đối chiếu cache val/test với nhãn thật và original frame split; không chọn lại gamma/checkpoint.
-2. Với từng target, calibrate lambda từ **validation predictions/costs**, freeze trên test.
-   E4 decode nguyên raw params E3; E7 decode E6. Không cần chạy lại backbone router.
-3. Tạo danh sách duy nhất `(internal QA index, selected K)` cho E4/E7 qua mọi target.
-   Nếu K thuộc `[8,16,32,64,128,256,512]`, reuse NLL gốc.
-   Đo thêm **Fixed K76 và Fixed K153**, vì hai mốc này chưa có trong nhãn gốc.
-4. Lấy cùng generated token IDs baseline; loại terminal EOS, riêng generation rỗng chấm một EOS,
-   giống original NLL worker. Teacher-forcing chấm trung bình các token answer, không chấm prompt/padding.
-5. Mỗi GPU có một VLM và một shard frame. Greedy load balancing theo estimated token workload,
-   exact-K batches, length sorting, FP16 decoder + FP32 logits, chunked lm_head 64 answer positions.
-6. Mỗi GPU chạy parity với `nll_ref`, K8/K64/K512, singleton vs batched replay trước khi đo hàng loạt.
-   Default `atol=rtol=.002`; lưu sai số từng probe, fail nếu vượt. Không tiếp tục bằng số predicted.
-7. Gom NLL mới với K7 cũ, tính degradation/CVaR và xuất Pareto chung **E1–E7, Fixed K, Oracle**.
+- Chia công việc theo frame và estimated workload; mỗi QA có một owner GPU.
+- Gom K trùng giữa model/target; fresh ref/K7 chấm một lần rồi dùng chung cho mọi curve.
+- Exact-K buckets và sort theo prompt+answer length; reuse cùng frame trong batch, CPU memmap và chỉ chuyển selected visual tokens lên GPU khi pruning.
+- Generation batch4 + NLL batch4 mỗi GPU; hai subprocess độc lập, không DDP/gradient synchronization.
+- FP16 VLM, FP32 logits, FP64 reduction; chunk lm_head 64 answer positions, tránh full sequence logits tensor.
+- Một lần load VLM/GPU cho cả generation → ranking → NLL.
+- Generation/NLL journals riêng. NLL receipt gắn hash với actual generated_ids và ranking để không tái sử dụng nhầm phép đo trên đáp án khác.
 
-`nll_ref` là NLL full-1536 của VLM baseline chấm chuỗi do chính baseline sinh; không phải số token hay
-nội dung đáp án. Selected-K teacher-forcing không phải autoregressive generation lại đáp án.
+Output: `/kaggle/working/continuous_rd_internal_fresh_9targets`.
+Để resume, gắn nguyên output folder và đặt RESUME_ROOT. Giữ source build/mode/GPU_COUNT/targets/seeds/batch sizes/generation config và identities dữ liệu. Không trộn output original-reference với fresh-reference. Model/cache mount paths được đổi khi checksums không đổi.
 
-## Oracle và Pareto
+Nếu OOM, giảm GENERATION_BATCH_SIZE hoặc NLL_BATCH_SIZE xuống2 trong output mới.
+RUN_PREFLIGHT_ONLY=True vẫn tạo references/ranking trong fresh mode trước, rồi chỉ kiểm tra NLL batch-vs-singleton và không xuất Pareto.
 
-Oracle giữ đúng **hindsight K7 Lagrangian reference** của các notebook trước. Nó dùng raw test labels
-trên 7 budgets, calibrate upper-bound mean K theo từng target; không phải deployable model, không phải
-dense oracle, không chứng nhận exact global constrained integer optimum.
+## Output và kiểm thử
 
-Fixed K76/153 có quality mới đo thật. E4/E7 dùng NLL selected K đo thật hoặc reuse exact K7.
-Không có interpolated GT hoặc predicted degradation trong cột `true_degradation`.
+- `full_answers/predictions.jsonl`: exact generated_ids cho3.413 internal QA.
+- `labels_fresh.npz`: nll_ref/K7 mới, không ghi đè nhãn cũ.
+- `summary.csv`, `allocation.csv`, `measurements.csv`: quality/cost/provenance.
+- `pareto.png/pdf/svg`, `pareto_cvar95.*`: E1–E7, Fixed K, Oracle; actual K và mean LLM prefill TFLOPs.
+- `gpu_*/generation_batches`, `gpu_*/batches`, reference-bound phase fingerprints và parity/status logs.
 
-`pareto.png/pdf/svg`: internal test theo actual mean K (log axis) và mean LLM prefill TFLOPs,
-style tương tự notebook cũ, Fixed K/Oracle và chấm lớn tại target64.
-`pareto_cvar95.*`: tail risk. Thống kê ở `summary.csv`, từng QA tại `allocation.csv`;
-`measurements.csv` chỉ gồm các `(QA,K)` mới thật sự được forward.
-TFLOPs dùng cùng analytic prefill helper/cost convention với E1, không phải wall-clock measurement.
+Oracle là hindsight K7 Lagrangian reference trên nhãn mới, không phải dense oracle hoặc exact global constrained integer optimum. TFLOPs là analytic prefill convention của E1, không phải latency.
 
-## Resume và tài nguyên
+`REFERENCE_MODE='original'` vẫn có cho người còn original references và ranking đúng checksum. Mode mặc định mới không yêu cầu file references gốc.
 
-Giữ nguyên source build, GPU_COUNT, batch size, targets, seed, precision/tolerances và dữ liệu.
-Bản 9 target dùng output `continuous_rd_selected_k_internal_9targets`; không resume plan/journals
-của bản 8 target vào bản này. Frozen merged model và input datasets vẫn có thể tái sử dụng.
-Gắn **nguyên output folder** rồi đặt `RESUME_ROOT`; mount paths cache/model có thể thay đổi nếu checksums/identities
-giữ nguyên. Rerun Run All để rebuild paths và tiếp tục batch journals.
-
-`NLL_BATCH_SIZE=4` mỗi GPU mặc định. Nếu OOM, dùng batch2 và output mới vì batch parity/protocol đã đổi.
-`RUN_PREFLIGHT_ONLY=True` kiểm tra VLM/reference/K7 trước, chưa xuất Pareto; chuyển False để đo đầy đủ.
-Worker logs: `gpu_0.log`, `gpu_1.log`; progress/journals: `gpu_*/status.json`, `gpu_*/batches/`.
-
-Baseline references/targets checksums bắt buộc. Không có chế độ tự sinh nhãn thay thế khi thiếu dữ liệu gốc.
-
-## Kiểm thử tại máy local
-
-```powershell
-.venv/Scripts/python.exe continuous_rd_router/build_selected_k_notebook.py
-.venv/Scripts/python.exe -m pytest continuous_rd_router/selected_tests -q
-.venv/Scripts/python.exe continuous_rd_router/run_selected_k.py plan --zip 'C:/Users/Admin/Downloads/continuous_rd_results.zip' --nll docs/router-result/data-router-generation/router-generation-34000/router_nll.json --output continuous_rd_router/runs/internal_selected_k_plan_9targets
-```
-
-Đã chạy CPU tests cho exact generated-ID/EOS policy, checksum rejection, job deduplication,
-two-GPU frame partition/batching, chunked NLL vs full logits/singletons, journal integrity/resume,
-unknown-K refusal và notebook source/compile. CPU test dùng decoder tổng hợp, không gọi training.
-Không có CUDA tại máy local; full GPU replay/parity và final E4/E7 quality chỉ có sau khi chạy Kaggle với inputs thật.
-
-Kết quả xác minh bản hiện tại:
-
-- **10 tests passed** trên CPU; transcript: `selected_k_test_results.txt`.
-- Giải source bundle notebook sang thư mục độc lập, chạy **9 passed, 1 skipped**. Test được skip là
-  self-check file notebook vì file notebook không nằm bên trong chính payload của nó;
-  self-check này đã pass ở bộ 10 tests phía trên. Transcript: `selected_k_isolated_test_results.txt`.
-- Đã lập plan từ **ZIP thật bạn cung cấp** và bảng NLL gốc, kiểm tra IDs/labels/checkpoint SHAs:
-  **3.413 QA, 47.898 unique off-grid `(QA,K)` cần đo mới** cho bản 9 target, gồm Fixed K76/K153,
-  chưa tính các parity probes. Không gọi VLM ở bước kiểm tra này.
-- Source bundle độc lập đọc và xác minh được plan thật. Audit: `selected_k_plan_audit.json`.
-- Chưa đo selected-K trên GPU tại máy local; không có hình E4/E7 đo thật được tạo giả trước khi replay hoàn tất.
+Tests kiểm tra EOS/IDs, fresh ref+K7 job union, dedup, partition/batching, chunked NLL vs full logits/singletons, journals và fresh finalization với old NLL cố ý không tương thích để xác nhận không dùng nhãn cũ.
+Máy local chỉ có CPU; chưa chạy VLM generation/teacher-forcing thật trên2 GPU. Không tạo giả số liệu hoặc hình fresh E4/E7 trước khi đo xong.

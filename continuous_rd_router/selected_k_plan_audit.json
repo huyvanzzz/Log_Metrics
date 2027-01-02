@@ -1,7 +1,7 @@
 {
   "schema": "selected-k-internal-v1",
-  "fingerprint": "006f681b7846c290eb733abb12998c089847f4b221a553ae789a76091021e463",
-  "source_sha": "da05060ca73eb08c87ffa5ef8d59ffdca3121efad433ef47848854d638d3443e",
+  "fingerprint": "9d0103870e1853f50ec0fef279aacc1929ac3c3e294c817282223cb292db2189",
+  "source_sha": "e57eb10c227570cc13126aabe44de0602142b9006f72e253e55826b1ebfc0039",
   "seed": 42,
   "targets": [
     8,
@@ -40,14 +40,16 @@
     }
   },
   "unique_forward_jobs": 47898,
-  "naive_dense_requests": 61434,
+  "fresh_baseline_generations": 3413,
+  "fresh_nll_jobs": 75202,
   "fixed_k_new_targets": [
     76,
     153
   ],
   "training": false,
   "official": false,
+  "reference_mode": "regenerate_internal",
   "gpu_measurement_completed": false,
-  "original_reference_sha_required": "cdf001a02dacba7bbeec232215f77603bcd9bcc259f1aec1dbe0fd2c6c7a21ce",
-  "original_targets_sha_required": "82239067397f0ffced2db83d18b96d05df7c667ea5cca005f7a8de8143a8b7f5"
+  "reuse_original_nll": false,
+  "nll_batches_batch4": 19177
 }
