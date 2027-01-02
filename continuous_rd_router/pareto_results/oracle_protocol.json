@@ -1,0 +1,28 @@
+{
+  "oracle": "Label-aware K7 Lagrangian allocation, calibrated per split to largest sampled plateau <= target",
+  "candidate_budgets": [
+    8,
+    16,
+    32,
+    64,
+    128,
+    256,
+    512
+  ],
+  "targets": [
+    8,
+    32,
+    64,
+    128,
+    256,
+    512
+  ],
+  "seed": 42,
+  "not_claimed": "Certified exact integer constrained optimum or dense-budget oracle",
+  "model_protocol": "Selected checkpoints unchanged; calibrate validation prediction/cost only; freeze lambda on test",
+  "compute_axis": "LLM prefill only; exact per-QA question token lengths/router FLOPs are absent from the ZIP",
+  "style_sources": [
+    "internvl_router_independent/report.py",
+    "internvl_router_crb/report.py"
+  ]
+}

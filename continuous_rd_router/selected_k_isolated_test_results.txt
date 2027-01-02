@@ -1,0 +1,4 @@
+........s.                                                               [100%]
+9 passed, 1 skipped in 6.07s
+
+Standalone bundle verified 9-target plan: 3413 47898

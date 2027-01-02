@@ -1,0 +1,16 @@
+{
+  "input_zip": "C:\\Users\\Admin\\Downloads\\continuous_rd_results.zip",
+  "seed": 42,
+  "targets": [
+    8,
+    32,
+    64,
+    128,
+    256,
+    512
+  ],
+  "calibration": "validation predictions/costs only; lambda frozen on test",
+  "prompt_reconstruction": "Exact integer physical-token inversion of saved analytic TFLOPs; round-trip atol1e-12",
+  "verified": "Reproduced original test mean K and measured degradation at target64",
+  "dense_quality": "Unavailable: no new measured intermediate-K labels fabricated"
+}

@@ -1,0 +1,53 @@
+{
+  "schema": "selected-k-internal-v1",
+  "fingerprint": "006f681b7846c290eb733abb12998c089847f4b221a553ae789a76091021e463",
+  "source_sha": "da05060ca73eb08c87ffa5ef8d59ffdca3121efad433ef47848854d638d3443e",
+  "seed": 42,
+  "targets": [
+    8,
+    16,
+    32,
+    64,
+    76,
+    128,
+    153,
+    256,
+    512
+  ],
+  "qa_count": 3413,
+  "split": "internal_test_only",
+  "nll_sha": "ee21f865a0313a50782a46037c6b001364a29c25eca60f250a6f48d40493ca5a",
+  "checkpoints": {
+    "rd_e1": {
+      "checkpoint_sha": "c85ee32e1e67880e77b2890084ecf90f8a2ab58e515d8f81cb39481d2207b9fa",
+      "gamma": 0.0
+    },
+    "rd_e2": {
+      "checkpoint_sha": "d8733bc6b7135c3052f77411ca6632ff9e15778d2c2e0bec4a5a5f3002609133",
+      "gamma": 0.0
+    },
+    "rd_e3": {
+      "checkpoint_sha": "2d2edbefbf8f1b9d2f63f4fd5a3215ca5ac43303fb8d9d6fa55ba968ee77d690",
+      "gamma": 0.0
+    },
+    "rd_e5": {
+      "checkpoint_sha": "7995c95bb5a236b6d0fce976930f01c3f29555ea6307849fb9fd0193ecbce170",
+      "gamma": 0.1
+    },
+    "rd_e6": {
+      "checkpoint_sha": "14d96320696b84fee5a4f004fb214ceaa6e94bc1a8bd50afd04d170f0342ccb6",
+      "gamma": 1.0
+    }
+  },
+  "unique_forward_jobs": 47898,
+  "naive_dense_requests": 61434,
+  "fixed_k_new_targets": [
+    76,
+    153
+  ],
+  "training": false,
+  "official": false,
+  "gpu_measurement_completed": false,
+  "original_reference_sha_required": "cdf001a02dacba7bbeec232215f77603bcd9bcc259f1aec1dbe0fd2c6c7a21ce",
+  "original_targets_sha_required": "82239067397f0ffced2db83d18b96d05df7c667ea5cca005f7a8de8143a8b7f5"
+}
