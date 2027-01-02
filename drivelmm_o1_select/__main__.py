@@ -9,7 +9,7 @@
       -> MEAN_DIR/{attn_mean_q.npy, attn_mean_qa.npy, run.json, ref_attention_mean.npy, ref_meta_mean.json}   (qcts_mean_* only,
                                                                    resumable; `select --attn MEAN_DIR` reads all of them)
   select    --config NAME --attn ATTN_DIR --out SEL_DIR [--cache-dir CACHE]          (CACHE: qcts_mean_q_57_div19, div_76,
-                                                                   div_raw_76, tfps_pre_76; the last three need no --attn)
+                                                                   div_raw_76, tfps_pre_76, agile_*; div_* and tfps_pre_76 need no --attn)
       -> SEL_DIR/<config>.npz, <config>_stats.json                (CPU)
   select    --config prune2drive_76_pre --from-run RUN --out SEL_DIR     (tokens of a finished prune2drive_76 run; already in
                                                                    drivelmm_o1_select/data)
@@ -117,7 +117,7 @@ def cmd_select(args):
         print(f'{method["name"]}: selected {selected.shape} -> {Path(args.out) / (method["name"] + ".npz")}')
         return
     features = None
-    if 'diversity' in method or method['score'] in ('tfps', 'prunesid'):
+    if 'diversity' in method or 'variant' in method or method['score'] in ('tfps', 'prunesid'):
         if not args.cache_dir:
             raise SystemExit(f'{method["name"]} needs --cache-dir')
         from drivelmm_o1.vision_cache.cache import FeatureStore

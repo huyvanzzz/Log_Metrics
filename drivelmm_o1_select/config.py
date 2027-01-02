@@ -2,7 +2,8 @@
 
 family 'scores': the visual tokens are chosen offline from the attention of the full model and removed before layer 0
                  (DIVERSITY_CONFIGS: partly or only from the image features; PRE_CONFIGS: T-FPS on the image features;
-                 REPLAY_CONFIGS: the tokens another run kept; BASELINE_CONFIGS: HAWK and PruneSID).
+                 REPLAY_CONFIGS: the tokens another run kept; BASELINE_CONFIGS: HAWK and PruneSID;
+                 AGILE_CONFIGS: near-duplicates of better tokens skipped).
 family 'tfps'  : Prune2Drive; layer 0 sees every token, T-FPS per camera on the hidden states entering layer 1.
 """
 from drivelmm_o1_prune.config import DTYPE, GENERATION, LAYERS, NUM_VIEWS, VISUAL
@@ -62,7 +63,12 @@ BASELINE_CONFIGS = tuple(dict(_scores(f'hawk_{keep}', 'hawk'), keep=keep) for ke
 # HAWK with the head weights of `hawk-measure --blind-layers all` (the image hidden from the head in every layer, not only layer 0).
 # Everything else, the scores of layer 0 included, is as in hawk_153 / hawk_76.
 HAWK_ALL_CONFIGS = tuple(dict(_scores(f'hawk_all_{keep}', 'hawk'), keep=keep, blind_layers='all') for keep in (153, 76))
-ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS + AVERAGE_CONFIGS + PRE_CONFIGS + REPLAY_CONFIGS + BASELINE_CONFIGS + HAWK_ALL_CONFIGS
+# AgilePruner's rule (agile.py) on the scores of qcts_mean_q_76: a kept token removes the later ones closer than
+# min(rank * slope * factor, cap). `variant` is the factor: 1, erank of the frame / mean, the same stretched, exp(entropy) of the scores / mean.
+# cap 0.55: largest one (step 0.05) at which 95% of the questions still find 76 tokens with factor 1 (agile_report.py on the whole split).
+AGILE_CONFIGS = tuple(dict(_scores(name, 'qcts'), query='mean_q', variant=variant, slope=0.01, cap=0.55) for name, variant in (
+    ('agile_76', 'same'), ('agile_erank_76', 'erank'), ('agile_stretch_76', 'erank_stretch'), ('agile_exph_76', 'exp_entropy')))
+ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS + AVERAGE_CONFIGS + PRE_CONFIGS + REPLAY_CONFIGS + BASELINE_CONFIGS + HAWK_ALL_CONFIGS + AGILE_CONFIGS
 
 
 def method_config(name):

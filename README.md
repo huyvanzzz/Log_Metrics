@@ -167,6 +167,10 @@ locally `python -m drivelmm_o1_select.agile_report --attn DIR --cache DIR`. Outp
 | `hawk_153`, `hawk_76` | 153 / 76 | 0 | HAWK: query / key projections of layer 0 without RoPE, mean over the question and options, unit length per head, weighted sum over the heads; top-k over the six cameras |
 | `hawk_all_153`, `hawk_all_76` | 153 / 76 | 0 | the same with the head weights measured over all layers (`hawk_weights_8b_all_layers.json`) |
 | `prunesid_dyn_153`, `prunesid_dyn_76` | 153 / 76 on average over the questions | 0 | PruneSID, Dyn version, on the image features only: PCA groups, redundant tokens dropped, a share per group. Every frame has its own number of tokens (more for a more varied image) |
+| `agile_76` | 76 | 0 | the scores of `qcts_mean_q_76` with the rule of AgilePruner: from the best token down, a kept token removes the later ones with a cosine distance below `min(0.01 x rank, 0.55)` |
+| `agile_erank_76` | 76 | 0 | as `agile_76`, `0.01 x rank` times the erank of the frame / its mean over the 539 frames. erank on the 1536 tokens, every camera centred on its own mean token |
+| `agile_stretch_76` | 76 | 0 | as `agile_76`, times `1 + 0.2 x` the z-score of that erank (ours; the erank of o1 varies little and mostly separates night from day) |
+| `agile_exph_76` | 76 | 0 | as `agile_76`, times exp(H) / its mean over the questions, H = entropy of the question's scores (the paper's variant uses H itself) |
 
 "Visual tokens kept" is the number after the cut. Layer 0 of Prune2Drive sees all 1536 tokens, so `prune2drive_153` / `prune2drive_76` average 196.2 / 121.6 tokens per layer
 (87.2% / 92.1% pruned). The papers count the average over the layers: `prune2drive_109` / `prune2drive_30` average 153.6 / 77.1, next to 153.5 / 77 of `mvpruner_153` / `mvpruner_76`.
@@ -197,6 +201,8 @@ one GPU runs `tfps_pre_76` then `prune2drive_30`, the other `prune2drive_109` (l
 
 `prune2drive_76_pre`: `scripts/rtx_4090/submit_p2d_76_pre.sh` (one GPU, `--gpu-memory 26000`). Its tokens are in `drivelmm_o1_select/data/`, made by
 `python -m drivelmm_o1_select select --config prune2drive_76_pre --from-run <prune2drive_76 run> --out drivelmm_o1_select/data`.
+
+AgilePruner rule: `scripts/rtx_4090/submit_agile.sh` selects, generates and computes ACC for the four `agile_*` configs (one GPU, `--gpu-memory 26000`).
 
 PruneSID: `scripts/rtx_4090/submit_prunesid.sh` selects, generates and computes ACC for its two configs (one GPU, `--gpu-memory 26000`).
 

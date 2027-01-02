@@ -14,16 +14,27 @@ STRETCH = 0.2        # erank_stretch: one std of erank over the frames moves the
 VARIANTS = ('same', 'erank', 'erank_stretch', 'entropy', 'exp_entropy')      # 'same' = no adaptation (factor 1)
 
 
-def effective_rank(features, centre=True):
+def effective_rank(features, centre=True, views=1):
     """exp of the entropy of the singular values (each divided by their sum) of [tokens, hidden].
-    `centre`: subtract the mean token first, as the authors' code does; the paper's formula does not."""
+    `centre`: subtract the mean token first, as the authors' code does; the paper's formula does not.
+    `views`: the tokens are that many images in a row, and each one loses its own mean token (1: one mean over all of them)."""
     x = torch.as_tensor(np.asarray(features)).double()
+    if len(x) % views:
+        raise ValueError(f'{len(x)} tokens are not {views} images of the same size')
     if centre:
-        x = x - x.mean(0)
+        x = x.reshape(views, -1, x.shape[1])
+        x = (x - x.mean(1, keepdim=True)).flatten(0, 1)
     gram = x @ x.T if x.shape[0] <= x.shape[1] else x.T @ x
     values = torch.linalg.eigvalsh(gram).clamp(min=1e-12).sqrt()
     p = values / values.sum()
     return float(torch.exp(-(p * (p + 1e-12).log()).sum()))
+
+
+def entropy(scores):
+    """[questions] Shannon entropy (nats) of every row of the non-negative [questions, tokens] scores, divided by its sum."""
+    p = np.asarray(scores, dtype=np.float64)
+    p = p / p.sum(1, keepdims=True)
+    return -(p * np.log(np.where(p > 0, p, 1))).sum(1)
 
 
 def distances(features):

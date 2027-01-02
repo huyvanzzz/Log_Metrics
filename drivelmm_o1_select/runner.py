@@ -16,8 +16,8 @@ from drivelmm_o1_prune.engine import generate_batch
 from drivelmm_o1_prune.positions import positions
 from drivelmm_o1_prune.runner import PruneStore, _read_jsonl
 
-from . import diversity, hawk, prunesid, scores
-from .config import LAYERS, VISUAL
+from . import agile, diversity, hawk, prunesid, scores
+from .config import LAYERS, NUM_VIEWS, VISUAL
 from .question_mean import REF_MEAN_META, REF_MEAN_NAME, attention_name
 from .reference import META_NAME, REF_NAME, check_order
 from .session import SelectionSession
@@ -55,6 +55,37 @@ def _farthest_points(method, samples, features, visual):
     return selected
 
 
+def _without_near_duplicates(method, samples, features, values, visual):
+    """AgilePruner's rule on the scores `values` [N, visual]: ([N, keep] ids in image order, arrays for the npz, numbers for the stats)."""
+    by_frame = {}
+    for n, sample in enumerate(samples):
+        by_frame.setdefault(sample['frame'], []).append(n)
+    slot = np.empty(len(samples), dtype=np.int64)
+    for i, rows in enumerate(by_frame.values()):
+        slot[rows] = i
+
+    def tokens(frame):
+        x = np.array(features.get(frame))
+        if len(x) != visual:
+            raise ValueError(f'the feature cache has {len(x)} visual tokens per frame, expected {visual}')
+        return x
+
+    extra, stats, erank = {}, {}, np.ones(len(by_frame))
+    if method['variant'].startswith('erank'):           # one number per frame, every camera centred on its own mean token
+        erank = np.array([agile.effective_rank(tokens(frame), views=NUM_VIEWS) for frame in by_frame])
+        extra, stats = dict(erank=erank[slot]), dict(erank_mean=float(erank.mean()), erank_std=float(erank.std()))
+    factor = agile.factors(erank, slot, agile.entropy(values))[method['variant']]
+    selected, found = np.empty((len(samples), method['keep']), dtype=np.uint16), np.empty(len(samples), dtype=np.int16)
+    for frame, rows in by_frame.items():
+        dist = agile.distances(tokens(frame))
+        for n in rows:
+            ids, found[n] = agile.select(agile.ranking(values[n]), dist, method['keep'], method['slope'], method['cap'], factor[n])
+            selected[n] = np.sort(ids)
+    stats.update(factor_min=float(factor.min()), factor_mean=float(factor.mean()), factor_max=float(factor.max()),
+                 filled_share=float((found < method['keep']).mean()))
+    return selected, dict(extra, factor=factor, found=found), stats
+
+
 def _prunesid(method, samples, features, visual):
     """([N, largest budget] ids in image order, filled with PAD; scale of the budgets): one choice per frame."""
     by_frame = {}
@@ -77,10 +108,10 @@ def _prunesid(method, samples, features, visual):
 def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS, visual=VISUAL, features=None, engine=None, source=None, weights=None):
     """Choose the tokens of every question of the split: <out_dir>/<name>.npz (selected, ids; qcts: layer, js).
     A config with `query` reads the question means of that kind and the reference mean, the others the last-token files.
-    A config with `diversity` also reads `features` (FeatureStore); with target 0 it reads no attention at all.
+    A config with `diversity` or `variant` also reads `features` (FeatureStore); with target 0 it reads no attention at all.
     Scores `tfps` and `prunesid` read only `features`; `hawk` needs the model (`engine`, `source`) and the head weights (`weights`, a file)."""
     out_dir = Path(out_dir)
-    if ('diversity' in method or method['score'] in ('tfps', 'prunesid')) and features is None:
+    if ('diversity' in method or 'variant' in method or method['score'] in ('tfps', 'prunesid')) and features is None:
         raise ValueError(f'{method["name"]} needs the image features (--cache-dir)')
     if method['score'] == 'diversity':
         return _save(method, samples, _fill_with_diverse(method, samples, features, None, visual), out_dir, visual)
@@ -123,6 +154,11 @@ def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS
     if 'diversity' in method:
         top = selected
         selected = _fill_with_diverse(method, samples, features, scores.top_k(values, method['target']), visual)
+        stats['mean_overlap_with_top_k'] = float(np.mean([len(np.intersect1d(a, b)) for a, b in zip(selected, top)]))
+    if 'variant' in method:
+        top = selected
+        selected, more, numbers = _without_near_duplicates(method, samples, features, values, visual)
+        extra, stats = dict(extra, **more), dict(stats, **numbers)
         stats['mean_overlap_with_top_k'] = float(np.mean([len(np.intersect1d(a, b)) for a, b in zip(selected, top)]))
     return _save(method, samples, selected, out_dir, visual, extra, stats)
 
