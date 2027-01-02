@@ -1,0 +1,90 @@
+{
+  "baseline_revision": "cc60b773698c4d95705acb7632256f105105967a",
+  "backbone": {
+    "d_in": 2048,
+    "d_model": 256,
+    "heads": 4,
+    "ffn": 512,
+    "layers": 2,
+    "bottleneck": 64,
+    "dropout": 0.1
+  },
+  "base_recipe": {
+    "epochs": 5,
+    "batch_size": 64,
+    "lr": 0.0001,
+    "weight_decay": 0.05,
+    "gamma": 0.9,
+    "clip": 1.0,
+    "seed": 42,
+    "precision": "fp32",
+    "tf32": false
+  },
+  "actual_crb_epochs": 10,
+  "expected_nll_sha": "ee21f865a0313a50782a46037c6b001364a29c25eca60f250a6f48d40493ca5a",
+  "expected_projected_cache": "cef218ab9d8759ff1a3abf76631eed9b263c53fe702712f7f6d87c6fe0b640c8",
+  "split_counts": [
+    27313,
+    3412,
+    3413
+  ],
+  "torch": "2.16.0+cpu",
+  "cuda": false,
+  "gpu_count": 0,
+  "tables": [
+    {
+      "path": "router_nll.json",
+      "sha": "a02febe4026f9e5cc67c2b6af4b3efffdd579c3315e40d8eddc8319073d8ab45",
+      "count": 34138,
+      "matches_training_protocol": false,
+      "mean_d": [
+        0.06768267475681695,
+        0.05592448868549594,
+        0.04541965796583221,
+        0.03568120635458004,
+        0.023536350040299758,
+        0.013119218180670578,
+        0.0060540680991461
+      ],
+      "finite": true,
+      "manifest": false,
+      "export": false
+    },
+    {
+      "path": "docs/router-result/data-router-gt/router_nll.json",
+      "sha": "f42fe1da02971f0d5ddd873c39914ca200c8a8721a35a56b27f0ed869cf14d0a",
+      "count": 34138,
+      "matches_training_protocol": false,
+      "mean_d": [
+        0.08084500622762741,
+        0.06236990478646665,
+        0.04536380036674515,
+        0.031941032729871754,
+        0.021601314652153578,
+        0.012671386130756896,
+        0.005955331757237792
+      ],
+      "finite": true,
+      "manifest": true,
+      "export": false
+    },
+    {
+      "path": "docs/router-result/data-router-generation/router-generation-34000/router_nll.json",
+      "sha": "ee21f865a0313a50782a46037c6b001364a29c25eca60f250a6f48d40493ca5a",
+      "count": 34138,
+      "matches_training_protocol": true,
+      "mean_d": [
+        0.08065898410308642,
+        0.05990150076390639,
+        0.04140341199706119,
+        0.02805844880804783,
+        0.018660083505557642,
+        0.010684768113035105,
+        0.004624101891928776
+      ],
+      "finite": true,
+      "manifest": true,
+      "export": true
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+...............                                                          [100%]
+============================== warnings summary ===============================
+continuous_rd_router/tests/test_core.py::test_signed_utility_scales_masks_and_gamma_zero
+  C:\23020407\Log_Metrics\continuous_rd_router\rd_router\utility.py:32: UserWarning: Zero utilities or unsupported utility columns; inspect utility_stats.json
+    warnings.warn('Zero utilities or unsupported utility columns; inspect utility_stats.json')
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+15 passed, 1 warning in 39.28s

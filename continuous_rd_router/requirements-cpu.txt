@@ -1,0 +1,7 @@
+# Use the existing workspace .venv for CPU tests; Kaggle keeps its CUDA torch.
+numpy
+torch
+scipy
+pytest
+filelock
+tqdm
