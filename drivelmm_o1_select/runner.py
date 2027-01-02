@@ -106,7 +106,7 @@ def _prunesid(method, samples, features, visual):
 
 
 def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS, visual=VISUAL, features=None, engine=None, source=None, weights=None):
-    """Choose the tokens of every question of the split: <out_dir>/<name>.npz (selected, ids; qcts: layer, js).
+    """Choose the tokens of every question of the split: <out_dir>/<name>.npz (selected, ids; qcts: layer, js; minent: layer, entropy).
     A config with `query` reads the question means of that kind and the reference mean, the others the last-token files.
     A config with `diversity` or `variant` also reads `features` (FeatureStore); with target 0 it reads no attention at all.
     Scores `tfps` and `prunesid` read only `features`; `hawk` needs the model (`engine`, `source`) and the head weights (`weights`, a file)."""
@@ -146,11 +146,16 @@ def select(method, samples, attn_dir, out_dir, reference_dir=None, layers=LAYERS
         reference = scores.load_attention(Path(reference_dir) / ref_name, layers=layers, visual=visual)
         layer, values, js = scores.qcts(attention, reference, [slot[s['frame']] for s in samples])
         extra = dict(layer=layer, js=js)
+        stats = dict(question=meta['question'], layer_histogram=np.bincount(layer, minlength=layers).tolist(), mean_js=float(js.mean()))
+    elif method['score'] == 'minent':
+        layer, values, entropy = scores.lowest_entropy(attention, *method['layers'], top=method.get('top'))
+        extra = dict(layer=layer, entropy=entropy)
+        stats = dict(layer_histogram=np.bincount(layer, minlength=layers).tolist(), mean_entropy=float(entropy.mean()))
+    elif method['score'] == 'layer':
+        values = scores.one_layer(attention, method['layer'])
     else:
         raise ValueError(f'unknown score {method["score"]!r}')
     selected = scores.top_k(values, method['keep'])
-    if extra:
-        stats = dict(question=meta['question'], layer_histogram=np.bincount(extra['layer'], minlength=layers).tolist(), mean_js=float(extra['js'].mean()))
     if 'diversity' in method:
         top = selected
         selected = _fill_with_diverse(method, samples, features, scores.top_k(values, method['target']), visual)

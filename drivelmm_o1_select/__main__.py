@@ -6,7 +6,7 @@
       -> SEL_DIR/{ref_attention.npy, ref_meta.json}               (qcts only; --attn: first compare 8 questions with an export
                                                                    made on another machine -> check.json)
   question-mean --checkpoint-dir CK --cache-dir CACHE --out MEAN_DIR
-      -> MEAN_DIR/{attn_mean_q.npy, attn_mean_qa.npy, run.json, ref_attention_mean.npy, ref_meta_mean.json}   (qcts_mean_* only,
+      -> MEAN_DIR/{attn_mean_q.npy, attn_mean_qa.npy, run.json, ref_attention_mean.npy, ref_meta_mean.json}   (qcts_mean_*, agile_*,
                                                                    resumable; `select --attn MEAN_DIR` reads all of them)
   select    --config NAME --attn ATTN_DIR --out SEL_DIR [--cache-dir CACHE]          (CACHE: qcts_mean_q_57_div19, div_76,
                                                                    div_raw_76, tfps_pre_76, agile_*; div_* and tfps_pre_76 need no --attn)

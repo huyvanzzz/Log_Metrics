@@ -171,6 +171,9 @@ locally `python -m drivelmm_o1_select.agile_report --attn DIR --cache DIR`. Outp
 | `agile_erank_76` | 76 | 0 | as `agile_76`, `0.01 x rank` times the erank of the frame / its mean over the 539 frames. erank on the 1536 tokens, every camera centred on its own mean token |
 | `agile_stretch_76` | 76 | 0 | as `agile_76`, times `1 + 0.2 x` the z-score of that erank (ours; the erank of o1 varies little and mostly separates night from day) |
 | `agile_exph_76` | 76 | 0 | as `agile_76`, times exp(H) / its mean over the questions, H = entropy of the question's scores (the paper's variant uses H itself) |
+| `agile_minent_76` | 76 | 0 | as `agile_76`, on the attention of the layer where the question's attention has the lowest entropy, out of layers 12 to 24 (no reference question) |
+| `agile_minent500_76` | 76 | 0 | as `agile_minent_76`, the entropy of a layer computed on its 500 largest values only |
+| `agile_layer19_76` | 76 | 0 | as `agile_76`, on the attention of layer 19 for every question (the layer `agile_minent_76` takes most often) |
 
 "Visual tokens kept" is the number after the cut. Layer 0 of Prune2Drive sees all 1536 tokens, so `prune2drive_153` / `prune2drive_76` average 196.2 / 121.6 tokens per layer
 (87.2% / 92.1% pruned). The papers count the average over the layers: `prune2drive_109` / `prune2drive_30` average 153.6 / 77.1, next to 153.5 / 77 of `mvpruner_153` / `mvpruner_76`.
@@ -202,7 +205,8 @@ one GPU runs `tfps_pre_76` then `prune2drive_30`, the other `prune2drive_109` (l
 `prune2drive_76_pre`: `scripts/rtx_4090/submit_p2d_76_pre.sh` (one GPU, `--gpu-memory 26000`). Its tokens are in `drivelmm_o1_select/data/`, made by
 `python -m drivelmm_o1_select select --config prune2drive_76_pre --from-run <prune2drive_76 run> --out drivelmm_o1_select/data`.
 
-AgilePruner rule: `scripts/rtx_4090/submit_agile.sh` selects, generates and computes ACC for the four `agile_*` configs (one GPU, `--gpu-memory 26000`).
+AgilePruner rule: `scripts/rtx_4090/submit_agile.sh` selects, generates and computes ACC for `agile_76`, `agile_exph_76`, `agile_stretch_76` and
+`agile_erank_76` (one GPU, `--gpu-memory 26000`); `scripts/rtx_4090/submit_agile_layers.sh` does the same for `agile_minent_76`, `agile_layer19_76` and `agile_minent500_76`.
 
 PruneSID: `scripts/rtx_4090/submit_prunesid.sh` selects, generates and computes ACC for its two configs (one GPU, `--gpu-memory 26000`).
 

@@ -4,6 +4,8 @@ sum_layers : sum over the layers of the head-mean attention, no per-layer normal
 qcts       : MAP Eq. 2 as in the 2B repo internvl_map_qcts/qcts.py, over the 32 layers: per layer the Jensen-Shannon
              divergence between the L1-normalised attention of the question and of the reference question on the same frame;
              the scores are the question's normalised attention at the layer with the largest divergence.
+lowest_entropy : the question's normalised attention at the layer, out of a range, where it has the lowest Shannon entropy.
+one_layer      : the normalised attention of the same layer for every question.
 """
 import numpy as np
 
@@ -59,6 +61,32 @@ def qcts(attention, reference, slots):
         layer[start:stop], best[start:stop] = chosen, divergence[rows, chosen]
         scores[start:stop] = p[rows, chosen]
     return layer, scores, best
+
+
+def lowest_entropy(attention, first, last, top=None):
+    """Layers `first`..`last`, both included; ties: the lower layer. `top`: the entropy of only the `top` largest values of a layer, divided
+    by their sum (None: all tokens); the scores are those of all tokens either way. Returns (layer [N], scores [N, visual], entropy [N], nats)."""
+    visual = attention.shape[2]
+    if not 0 <= first <= last < attention.shape[1] or not (top is None or 1 <= top <= visual):
+        raise ValueError(f'layers {first}..{last} / top {top} do not fit an attention of shape {attention.shape}')
+    layer = np.empty(len(attention), dtype=np.int32)
+    scores = np.empty((len(attention), visual), dtype=np.float32)
+    lowest = np.empty(len(attention), dtype=np.float64)
+    for start in range(0, len(attention), CHUNK):
+        p = _normalise(attention[start:start + CHUNK, first:last + 1])
+        q = p if top is None else _normalise(np.partition(p, visual - top, axis=-1)[..., visual - top:])
+        entropy = -(q * np.log(np.where(q > 0, q, 1))).sum(-1)
+        rows, chosen, stop = np.arange(len(p)), entropy.argmin(1), start + len(p)
+        layer[start:stop], lowest[start:stop] = first + chosen, entropy[rows, chosen]
+        scores[start:stop] = p[rows, chosen]
+    return layer, scores, lowest
+
+
+def one_layer(attention, layer):
+    """[N, visual] scores: the normalised attention of `layer`."""
+    if not 0 <= layer < attention.shape[1]:
+        raise ValueError(f'layer {layer} does not exist, the attention has {attention.shape[1]}')
+    return _normalise(attention[:, layer]).astype(np.float32)
 
 
 def top_k(scores, keep):

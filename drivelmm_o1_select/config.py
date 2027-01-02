@@ -3,7 +3,7 @@
 family 'scores': the visual tokens are chosen offline from the attention of the full model and removed before layer 0
                  (DIVERSITY_CONFIGS: partly or only from the image features; PRE_CONFIGS: T-FPS on the image features;
                  REPLAY_CONFIGS: the tokens another run kept; BASELINE_CONFIGS: HAWK and PruneSID;
-                 AGILE_CONFIGS: near-duplicates of better tokens skipped).
+                 AGILE_CONFIGS: near-duplicates of better tokens skipped; LAYER_CONFIGS: the same on another layer).
 family 'tfps'  : Prune2Drive; layer 0 sees every token, T-FPS per camera on the hidden states entering layer 1.
 """
 from drivelmm_o1_prune.config import DTYPE, GENERATION, LAYERS, NUM_VIEWS, VISUAL
@@ -68,7 +68,12 @@ HAWK_ALL_CONFIGS = tuple(dict(_scores(f'hawk_all_{keep}', 'hawk'), keep=keep, bl
 # cap 0.55: largest one (step 0.05) at which 95% of the questions still find 76 tokens with factor 1 (agile_report.py on the whole split).
 AGILE_CONFIGS = tuple(dict(_scores(name, 'qcts'), query='mean_q', variant=variant, slope=0.01, cap=0.55) for name, variant in (
     ('agile_76', 'same'), ('agile_erank_76', 'erank'), ('agile_stretch_76', 'erank_stretch'), ('agile_exph_76', 'exp_entropy')))
-ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS + AVERAGE_CONFIGS + PRE_CONFIGS + REPLAY_CONFIGS + BASELINE_CONFIGS + HAWK_ALL_CONFIGS + AGILE_CONFIGS
+# agile_76 on the attention of another layer than the one QCTS takes: per question the layer with the lowest entropy among `layers` (both ends
+# included; `top`: entropy of only the largest values), or `layer` for every question (19: the one the first rule takes most often).
+LAYER_CONFIGS = tuple(dict(_scores(name, score), query='mean_q', **choice, variant='same', slope=0.01, cap=0.55) for name, score, choice in (
+    ('agile_minent_76', 'minent', dict(layers=[12, 24])), ('agile_layer19_76', 'layer', dict(layer=19)),
+    ('agile_minent500_76', 'minent', dict(layers=[12, 24], top=500))))
+ALL_CONFIGS = CONFIGS + MEAN_CONFIGS + DIVERSITY_CONFIGS + AVERAGE_CONFIGS + PRE_CONFIGS + REPLAY_CONFIGS + BASELINE_CONFIGS + HAWK_ALL_CONFIGS + AGILE_CONFIGS + LAYER_CONFIGS
 
 
 def method_config(name):
