@@ -132,6 +132,19 @@ Every stage writes disk-used peak / growth, RSS and system-RAM peak, torch VRAM 
 - Kaggle: `notebooks/attention_report_kaggle.ipynb` (built by `scripts/make_notebooks.py`): attach a dataset holding `attn_last.npy` / `attn_mean.npy`, turn Internet on (the code is cloned from the
   `drivelmm-o1` branch, which must be pushed), set `ATTN_FILE` to the one file to draw, run; download `/kaggle/working/attention_<name>.zip`. Change `ATTN_FILE` and run the last cells for the other file.
 
+## AgilePruner token rule: measurements on the saved data (`drivelmm_o1_select/agile_report.py`)
+
+Before any LLM run: how much the rule of AgilePruner (ICLR 2026, Sec. 4.3) changes the 76 tokens of `qcts_mean_q_76`, with the LLM attention scores in place of the [CLS] attention.
+Kaggle, CPU only: `notebooks/agile_report_kaggle.ipynb` (datasets `huyhuy12334/cache-drivelmmo1-test` and `huynguyn12123/attn-mean-2b`, Internet on, the `drivelmm-o1` branch pushed);
+locally `python -m drivelmm_o1_select.agile_report --attn DIR --cache DIR`. Output `agile_report.zip`: `summary.json`, `per_frame.npz`, `per_question.npz`, figures.
+
+- Rule: tokens from the highest score down; a kept token removes those within `tau = min(rank * slope * factor, cap)` (cosine distance on the projected features, all six cameras together);
+  too few survivors are filled with the best-scored rest. `slope`: 0.01 (paper) or `cap / 76` (ours).
+- `factor`: `same` (1), `erank` (erank of the frame / mean over the frames), `erank_stretch` (1 + 0.2 x z-score; ours, o1 erank hardly varies), `entropy` and `exp_entropy`
+  (of the question's scores / mean over all questions). The paper adapts on erank and, as a variant, on attention entropy.
+- `T`: largest cap (step 0.05) at which 95% of the questions get 76 tokens without the fill; measured caps are T/4, T/2, 3T/4, T and 0.25.
+- `data/mcq_hits_76.npz`: right/wrong of the finished `div_76` and `qcts_mean_q_76` runs on the 2391 MCQ questions, only to see whether diversity helps more on some frames.
+
 ## Sum32, MAP (QCTS) and Prune2Drive (`drivelmm_o1_select`)
 
 | Config | Visual tokens kept | Cut before layer | Token choice |
